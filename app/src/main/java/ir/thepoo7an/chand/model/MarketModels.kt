@@ -81,7 +81,18 @@ data class SourceCandidateRecord(
     val sourceName: String,
     val priceToman: Double? = null,
     val rawPrice: Double? = null,
+    /** The provider's own observation instant, in millis. `0` means the provider published none. */
     val sourceTimestampMillis: Long = 0L,
+    /**
+     * Exactly what the provider published for its observation time (`"1405/09/07"`, `"2026-11-28 09:14"`,
+     * `""`). Kept verbatim so a report can distinguish a real instant from a date-only value instead of
+     * trusting a parsed millis that may have invented a time.
+     */
+    val sourceTimestampRaw: String = "",
+    /**
+     * When this app received a successfully parsed payload for the provider. `0` means the provider was
+     * not fetched successfully in this refresh — it never means "fetched at the epoch".
+     */
     val fetchedAtMillis: Long = 0L,
     val isPrimary: Boolean = false,
     val status: CandidateStatus = CandidateStatus.INCLUDED,
@@ -120,6 +131,12 @@ data class MarketAsset(
     val singleSource: Boolean = false,
     val isCalculatedPrice: Boolean = false,
     val candidates: List<SourceCandidateRecord> = emptyList(),
+    /**
+     * When this asset was painted from a stored snapshot instead of a revalidated fetch. Kept apart from
+     * [freshness] on purpose: `freshness` describes the quotes that produced the price, this describes how
+     * the price reached the screen. `0` means the value came from a fetch in this refresh.
+     */
+    val servedFromCacheAtMillis: Long = 0L,
     val intrinsicValueToman: Double? = null,
     val bubbleToman: Double? = null,
     val bubblePercent: Double? = null,

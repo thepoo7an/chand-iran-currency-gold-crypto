@@ -4,8 +4,10 @@ import android.content.Context
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
@@ -265,7 +267,11 @@ class ComparisonAndFreshnessTest {
                 )
             }
         }
+        composeRule.onNodeWithTag("source_breakdown_list")
+            .performScrollToNode(hasTestTag("source_fetched_at_TGJU"))
         composeRule.onNodeWithTag("source_fetched_at_TGJU").assertIsDisplayed()
+        composeRule.onNodeWithTag("source_breakdown_list")
+            .performScrollToNode(hasTestTag("source_fetched_at_Wallex"))
         composeRule.onNodeWithTag("source_fetched_at_Wallex").assertIsDisplayed()
     }
 

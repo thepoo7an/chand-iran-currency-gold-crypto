@@ -14,6 +14,8 @@ import ir.thepoo7an.chand.model.AppPreferences
 import ir.thepoo7an.chand.model.AssetCategory
 import ir.thepoo7an.chand.model.AssetHistoryPoint
 import ir.thepoo7an.chand.model.DataFreshness
+import ir.thepoo7an.chand.network.PriceEvidence
+import ir.thepoo7an.chand.network.MarketValidationConfig
 import ir.thepoo7an.chand.model.MarketAsset
 import ir.thepoo7an.chand.model.MarketUiState
 import ir.thepoo7an.chand.model.PriceAlert
@@ -297,9 +299,20 @@ class MarketViewModel(
                 if (cached != null && cached.assets.isNotEmpty()) {
                     servesFreshCache = SnapshotPolicy.isFresh(cached.updatedAtMillis, clockMillis())
                     _uiState.value = MarketUiState.Ready(
-                        assets = cached.assets.map {
-                            it.copy(
-                                freshness = if (it.hasUsablePrimaryPrice) DataFreshness.CACHED else DataFreshness.UNAVAILABLE
+                        // The snapshot is what we are *serving*, so the state keeps saying CACHED; each
+                        // asset keeps the verdict of the quotes it was built from. Rewriting them all to
+                        // CACHED is exactly what made the sheet claim a cached price while its own rows
+                        // reported stale provider observations.
+                        assets = cached.assets.map { asset ->
+                            val evidence = PriceEvidence.derive(
+                                asset = asset,
+                                nowMillis = clockMillis(),
+                                maxAgeMillis = MarketValidationConfig.liveMaxAgeMillisFor(asset.category),
+                                servedFromCacheAtMillis = cached.updatedAtMillis
+                            )
+                            asset.copy(
+                                freshness = evidence.status,
+                                servedFromCacheAtMillis = cached.updatedAtMillis
                             )
                         },
                         lastUpdatedMillis = cached.updatedAtMillis,
@@ -379,7 +392,8 @@ class MarketViewModel(
 
                 if (incomingUsable && sync != null) {
                     _uiState.value = MarketUiState.Ready(
-                        assets = sync.assets,
+                        // A revalidated payload is no longer "served from the snapshot".
+                        assets = sync.assets.map { it.copy(servedFromCacheAtMillis = 0L) },
                         lastUpdatedMillis = sync.updatedAtMillis,
                         isRefreshing = false,
                         sourceSummary = sync.sourceSummary,

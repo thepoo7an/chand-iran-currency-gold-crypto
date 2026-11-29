@@ -123,6 +123,14 @@ object MarketValidationConfig {
             ?.let { it.toLong() * 60L * 1000L }
             ?: OIL_LIVE_MAX_AGE_MILLIS
 
+    /** The live window used to judge an observation of [category]: one rule for every caller. */
+    fun liveMaxAgeMillisFor(category: AssetCategory): Long = when (category) {
+        AssetCategory.CRYPTO -> effectiveCryptoLiveMaxAgeMillis()
+        AssetCategory.OIL -> effectiveOilLiveMaxAgeMillis()
+        AssetCategory.FIAT, AssetCategory.GOLD, AssetCategory.ALL, AssetCategory.PINNED ->
+            effectiveFiatGoldLiveMaxAgeMillis()
+    }
+
     /**
      * Returns bucket-sized timestamp tolerance (seconds) for cross-provider spike corroboration.
      */

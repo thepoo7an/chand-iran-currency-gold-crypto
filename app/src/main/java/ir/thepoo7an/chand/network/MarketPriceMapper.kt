@@ -50,7 +50,9 @@ object MarketPriceMapper {
         val lowToman: Double? = null,
         val changeToman: Double,
         val changePct: Double,
-        val timestampMillis: Long = 0L
+        val timestampMillis: Long = 0L,
+        /** The provider's raw observation-time field, kept for the source breakdown. */
+        val rawTimestamp: String = ""
     )
 
     data class ExchangeQuote(
@@ -69,6 +71,8 @@ object MarketPriceMapper {
         val price: Double,
         val isPrimary: Boolean = false,
         val timestampMillis: Long = 0L,
+        /** Raw observation-time string published by the provider, `""` when none. */
+        val rawTimestamp: String = "",
         val changePct: Double = 0.0,
         val highToman: Double? = null,
         val lowToman: Double? = null,

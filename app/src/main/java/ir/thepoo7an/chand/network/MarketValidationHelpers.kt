@@ -33,7 +33,16 @@ internal object MarketValidationHelpers {
                         priceToman = cand.price.takeIf { it.isFinite() && it > 0.0 },
                         rawPrice = cand.price.takeIf { it.isFinite() && it > 0.0 },
                         sourceTimestampMillis = cand.timestampMillis.coerceAtLeast(0L),
-                        fetchedAtMillis = nowMillis,
+                        sourceTimestampRaw = cand.rawTimestamp,
+                        // A provider that never answered was not fetched: claiming a fetch time here
+                        // would present an attempt as a successful response.
+                        fetchedAtMillis = if (
+                            cand.unavailabilityReason == CandidateExclusionReason.PROVIDER_FAILURE
+                        ) {
+                            0L
+                        } else {
+                            nowMillis
+                        },
                         isPrimary = cand.isPrimary,
                         status = CandidateStatus.REJECTED,
                         exclusionReason = cand.unavailabilityReason
@@ -46,6 +55,7 @@ internal object MarketValidationHelpers {
                         priceToman = null,
                         rawPrice = cand.price.takeIf { it.isFinite() },
                         sourceTimestampMillis = cand.timestampMillis.coerceAtLeast(0L),
+                        sourceTimestampRaw = cand.rawTimestamp,
                         fetchedAtMillis = nowMillis,
                         isPrimary = cand.isPrimary,
                         status = CandidateStatus.REJECTED,
@@ -73,6 +83,7 @@ internal object MarketValidationHelpers {
                                 priceToman = cand.price,
                                 rawPrice = cand.price,
                                 sourceTimestampMillis = cand.timestampMillis,
+                                sourceTimestampRaw = cand.rawTimestamp,
                                 fetchedAtMillis = nowMillis,
                                 isPrimary = cand.isPrimary,
                                 status = CandidateStatus.REJECTED,
@@ -96,6 +107,7 @@ internal object MarketValidationHelpers {
             priceToman = cand.price,
             rawPrice = cand.price,
             sourceTimestampMillis = cand.timestampMillis.coerceAtLeast(0L),
+            sourceTimestampRaw = cand.rawTimestamp,
             fetchedAtMillis = nowMillis,
             isPrimary = cand.isPrimary,
             status = CandidateStatus.INCLUDED,
@@ -107,6 +119,7 @@ internal object MarketValidationHelpers {
             priceToman = cand.price,
             rawPrice = cand.price,
             sourceTimestampMillis = cand.timestampMillis.coerceAtLeast(0L),
+            sourceTimestampRaw = cand.rawTimestamp,
             fetchedAtMillis = nowMillis,
             isPrimary = cand.isPrimary,
             status = CandidateStatus.REJECTED,

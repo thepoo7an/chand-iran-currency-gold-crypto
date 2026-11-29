@@ -42,6 +42,7 @@ import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -249,7 +250,7 @@ class Stage2SourceBreakdownTest {
         assertEquals(SourceBreakdownStatus.INVALID, badQuote.status)
         assertFalse(badQuote.contributedToFinal)
         assertFalse(badQuote.hasValidTimestamp)
-        assertEquals(EnStrings.sourceTimestampUnavailable, badQuote.timestampText)
+        assertEquals(EnStrings.sourceTimestampUnknown, badQuote.timestampText)
         assertEquals("—", badQuote.reportedPriceText)
         assertEquals(EnStrings.exclusionReasonInvalid, badQuote.exclusionReasonText)
 
@@ -282,11 +283,30 @@ class Stage2SourceBreakdownTest {
             referenceNowMillis = fixedNowMillis
         )
 
-        assertEquals(DataFreshness.CACHED, enModel.freshness)
-        assertEquals(EnStrings.cachedBadge, enModel.freshnessLabel)
+        // A snapshot painted on screen describes *serving*, not the quotes: one of this asset's
+        // contributors is 90 minutes old, so the price itself is DELAYED - and never LIVE.
+        assertEquals(DataFreshness.DELAYED, enModel.freshness)
+        assertEquals(EnStrings.delayedBadge, enModel.freshnessLabel)
         assertNotEquals(EnStrings.liveBadge, enModel.freshnessLabel)
-        assertEquals(FaStrings.cachedBadge, faModel.freshnessLabel)
+        assertEquals(FaStrings.delayedBadge, faModel.freshnessLabel)
         assertNotEquals(FaStrings.liveBadge, faModel.freshnessLabel)
+        assertFalse("no snapshot provenance was recorded for this fixture", enModel.servedFromCache)
+        assertNull(enModel.servedFromCacheAtText)
+
+        val cachedOnScreen = MarketSourceBreakdownBuilder.build(
+            asset = cachedAsset.copy(servedFromCacheAtMillis = fixedNowMillis - 60_000L),
+            isFa = false,
+            usePersianDigits = false,
+            strings = EnStrings,
+            referenceNowMillis = fixedNowMillis
+        )
+        assertTrue(cachedOnScreen.servedFromCache)
+        assertNotNull(cachedOnScreen.servedFromCacheAtText)
+        assertEquals(
+            "serving a snapshot never upgrades the verdict of its quotes",
+            DataFreshness.DELAYED,
+            cachedOnScreen.freshness
+        )
     }
 
     @Test
@@ -487,7 +507,7 @@ class Stage2SourceBreakdownTest {
         composeRule.waitForIdle()
         assertEquals(LayoutDirection.Rtl, capturedFaDir)
         composeRule.onNodeWithText(FaStrings.sourceBreakdownTitle).assertIsDisplayed()
-        composeRule.onNodeWithTag("source_breakdown_freshness").assertTextContains(FaStrings.cachedBadge)
+        composeRule.onNodeWithTag("source_breakdown_freshness").assertTextContains(FaStrings.delayedBadge)
         composeRule.onNodeWithText(FaStrings.liveBadge).assertDoesNotExist()
         composeRule.onNodeWithTag("source_status_Wallex").assertTextContains(FaStrings.sourceStatusIncluded)
         composeRule.onNodeWithTag("source_breakdown_list").performScrollToNode(hasTestTag("source_row_Nobitex"))
@@ -497,7 +517,7 @@ class Stage2SourceBreakdownTest {
         composeRule.waitForIdle()
         assertEquals(LayoutDirection.Ltr, capturedEnDir)
         composeRule.onNodeWithText(EnStrings.sourceBreakdownTitle).assertIsDisplayed()
-        composeRule.onNodeWithTag("source_breakdown_freshness").assertTextContains(EnStrings.cachedBadge)
+        composeRule.onNodeWithTag("source_breakdown_freshness").assertTextContains(EnStrings.delayedBadge)
         composeRule.onNodeWithText(EnStrings.liveBadge).assertDoesNotExist()
     }
 }

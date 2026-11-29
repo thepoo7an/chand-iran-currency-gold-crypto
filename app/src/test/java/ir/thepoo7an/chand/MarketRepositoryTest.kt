@@ -140,7 +140,10 @@ class MarketRepositoryTest {
         assertTrue(fakeRemote.lastCachedAssetsPassed.containsKey("USD"))
         assertFalse(offlineFallback.isLive)
         assertEquals(DataFreshness.CACHED, offlineFallback.freshness)
-        assertEquals(DataFreshness.CACHED, offlineFallback.assets.first().freshness)
+        // The *snapshot* is what we served (CACHED above); the price itself was not revalidated this
+        // refresh, so its own verdict can no longer be LIVE - it is last-known-good, i.e. DELAYED.
+        assertEquals(DataFreshness.DELAYED, offlineFallback.assets.first().freshness)
+        assertTrue(offlineFallback.assets.first().servedFromCacheAtMillis > 0L)
         assertEquals(71_500.0, offlineFallback.assets.first().priceToman, 0.01)
         assertEquals("Free Market (Tehran) • TGJU", offlineFallback.sourceSummary)
     }

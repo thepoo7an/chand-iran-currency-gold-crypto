@@ -1283,7 +1283,8 @@ class MarketRemoteDataSource(
                     diffRial = priceRial - prev
                 }
 
-                val quoteTs = parseTgjuTimestampMillis(obj.optString("ts")) ?: 0L
+                val rawTs = obj.optString("ts")
+                val quoteTs = parseTgjuTimestampMillis(rawTs) ?: 0L
 
                 map[k] = MarketPriceMapper.TgjuQuote(
                     priceToman = priceRial / 10.0,
@@ -1292,7 +1293,8 @@ class MarketRemoteDataSource(
                     lowToman = lowRial?.let { it / 10.0 },
                     changeToman = diffRial / 10.0,
                     changePct = dp,
-                    timestampMillis = quoteTs
+                    timestampMillis = quoteTs,
+                    rawTimestamp = rawTs.trim()
                 )
             }
             map
