@@ -291,7 +291,7 @@ class AppUpdateService(
                     releaseNotes = release.body.trim(),
                     releasePageUrl = safeReleasePageUrl,
                     downloadUrl = fallbackUrl,
-                    matchedApkName = apkAsset?.name ?: "Chand-release.apk",
+                    matchedApkName = apkAsset?.name ?: APK_NAME_PLACEHOLDER,
                     matchedApkSizeBytes = apkAsset?.size ?: 0L,
                     publishedAtIso = release.publishedAt,
                     // No trusted `chand-update-metadata.json` in this release means there is no
@@ -605,6 +605,18 @@ class AppUpdateService(
         private const val PROGRESS_REPORT_STEP_BYTES = 48 * 1024L
         private val REDIRECT_STATUS_CODES = setOf(301, 302, 303, 307, 308)
 
+        /** Artifact prefix published from the Nerkhnama rename onwards. */
+        const val APK_PREFIX_CANONICAL = "Nerkhnama-"
+
+        /**
+         * Artifact prefix of every release published before the rename. Kept as a first-class
+         * alternative, not as a fallback hack: users already on those builds must keep updating.
+         */
+        const val APK_PREFIX_LEGACY = "Chand-"
+
+        /** Label for a release that offers no direct APK asset at all (nothing to download yet). */
+        const val APK_NAME_PLACEHOLDER = "Nerkhnama-release.apk"
+
         fun hasApkZipMagicHeader(file: File): Boolean {
             if (!file.exists() || !file.isFile || file.length() < 4L) return false
             return runCatching {
@@ -710,11 +722,23 @@ class AppUpdateService(
             return parts[0] to parts[1]
         }
 
+        /**
+         * Picks the APK that fits this device, independent of the product name.
+         *
+         * Releases published after the Nerkhnama rename carry `Nerkhnama-*` assets; every release
+         * published before it carries `Chand-*`. Both are accepted on purpose: an install that
+         * already exists must keep updating, and the ABI matching only looks at the architecture
+         * token, so a rename can never redirect a device to the wrong build. When one release
+         * carries both prefixes for the same ABI the canonical `Nerkhnama-*` asset wins, and the
+         * ordering is stable so the choice never depends on the API's asset order.
+         */
         fun pickBestApkAsset(
             assets: List<GitHubReleaseAssetDto>,
             supportedAbis: Array<String>
         ): GitHubReleaseAssetDto? {
-            val apkAssets = assets.filter { it.name.endsWith(".apk", ignoreCase = true) }
+            val apkAssets = assets
+                .filter { it.name.endsWith(".apk", ignoreCase = true) }
+                .sortedBy { apkNameRank(it.name) }
             if (apkAssets.isEmpty()) return null
 
             for (abi in supportedAbis) {
@@ -725,6 +749,16 @@ class AppUpdateService(
 
             return apkAssets.firstOrNull { it.name.contains("universal", ignoreCase = true) }
                 ?: apkAssets.first()
+        }
+
+        /**
+         * Canonical > legacy > anything else. The three ranks are what keeps a mixed release
+         * deterministic; unchanged ordering inside a rank preserves the API's own preference.
+         */
+        private fun apkNameRank(name: String): Int = when {
+            name.startsWith(APK_PREFIX_CANONICAL, ignoreCase = true) -> 0
+            name.startsWith(APK_PREFIX_LEGACY, ignoreCase = true) -> 1
+            else -> 2
         }
 
         fun extractBuildNumber(release: GitHubReleaseDto): Int? {

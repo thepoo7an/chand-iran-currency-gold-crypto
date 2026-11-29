@@ -94,7 +94,7 @@ object AppUpdateInstaller {
     fun targetApkFile(context: Context, info: AppUpdateInfo): File {
         val baseName = File(info.matchedApkName).name
             .replace(Regex("[^A-Za-z0-9._-]"), "_")
-            .ifBlank { "Chand-update.apk" }
+            .ifBlank { "Nerkhnama-update.apk" }
         val versionSuffix = info.latestVersionCode?.let { "b$it" }
             ?: info.latestVersionName.replace(Regex("[^A-Za-z0-9._-]"), "_")
         val fileName = "${versionSuffix}_$baseName"
