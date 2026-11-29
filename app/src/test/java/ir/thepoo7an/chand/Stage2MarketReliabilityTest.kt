@@ -6,6 +6,7 @@ import ir.thepoo7an.chand.model.MarketAsset
 import ir.thepoo7an.chand.network.BitpinMarketService
 import ir.thepoo7an.chand.network.FinancialApiService
 import ir.thepoo7an.chand.network.MarketPriceMapper
+import ir.thepoo7an.chand.network.NobitexMarketService
 import ir.thepoo7an.chand.network.MarketRemoteDataSource
 import ir.thepoo7an.chand.network.WallexMarketService
 import ir.thepoo7an.chand.network.MarketValidationConfig
@@ -149,7 +150,7 @@ class Stage2MarketReliabilityTest {
         assertEquals(now - 60_000L, binance["BTC"]?.timestampMillis)
 
         val udfJson = """{"s":"ok","t":[100,200],"c":["710000","715000"]}"""
-        val nobitexPts = MarketRemoteDataSource.parseNobitexUdfPayload(udfJson)
+        val nobitexPts = NobitexMarketService.parseUdfPayload(udfJson)
         assertEquals(2, nobitexPts.size)
         assertEquals(71_000.0, nobitexPts[0].priceToman, 0.01)
     }
