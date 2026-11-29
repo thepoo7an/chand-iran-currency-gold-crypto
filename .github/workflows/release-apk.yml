@@ -1,3 +1,21 @@
+# Build & Release Android APKs
+#
+# PUBLISH POLICY (fail-closed; see scripts/resolve-publish-policy.sh, which is the single authority and
+# is covered by scripts/test-publish-policy.sh):
+#
+#   * push to main/master, pull requests, any other event -> BUILD ONLY. APKs and the update metadata are
+#     uploaded as workflow artifacts for 30 days. Nothing is published, so an ordinary merge can never
+#     create or overwrite a public release.
+#   * push of a `v*` tag                                  -> OFFICIAL RELEASE. The tag push is the explicit,
+#     documented publish request. It needs all three signing secrets plus a valid `CERT_SHA256`; if any is
+#     missing or mismatched the run fails and nothing is published.
+#   * workflow_dispatch with publish=true, channel=official -> OFFICIAL RELEASE, but only when dispatched
+#     on main, master or a `v*` tag; the same secrets + fingerprint requirements apply.
+#   * workflow_dispatch with publish=true, channel=test     -> TEST PRE-RELEASE signed with an ephemeral
+#     key (tag `test-build-<run>`, prerelease=true). This is the only path that may use an ephemeral key,
+#     and it is refused when the real signing secrets are configured (use channel=official instead).
+#
+# `publish` defaults to false, so clicking "Run workflow" builds without publishing.
 name: Build & Release Android APKs
 
 on:
@@ -15,10 +33,18 @@ on:
   workflow_dispatch:
     inputs:
       publish:
-        description: 'Publish APKs to a GitHub Release'
+        description: 'Publish a GitHub Release (leave false to only build artifacts)'
         required: false
         type: boolean
         default: false
+      channel:
+        description: 'Publish channel when publish=true: official (signed) or test (ephemeral pre-release)'
+        required: false
+        type: choice
+        default: official
+        options:
+          - official
+          - test
 
 permissions:
   contents: write
@@ -39,6 +65,30 @@ jobs:
       # with exit 126. Restore the bit instead of failing the whole release.
       - name: Make the Gradle wrapper and scripts executable
         run: chmod +x gradlew scripts/*.py scripts/*.sh 2>/dev/null || chmod +x gradlew
+
+      # The policy script is the single authority for "may this run publish?", so the release job proves
+      # its own contract before it is allowed to act on it.
+      - name: Run publish policy self-tests
+        run: bash scripts/test-publish-policy.sh
+
+      - name: Resolve publish policy
+        id: policy
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          REF: ${{ github.ref }}
+          REQUESTED_PUBLISH: ${{ github.event_name == 'workflow_dispatch' && inputs.publish || 'false' }}
+          REQUESTED_CHANNEL: ${{ github.event_name == 'workflow_dispatch' && inputs.channel || 'official' }}
+        run: |
+          bash scripts/resolve-publish-policy.sh
+          {
+            echo "### Publish policy"
+            echo ""
+            echo "\`\`\`"
+            echo "official publish: $PUBLISH_OFFICIAL"
+            echo "test pre-release: $PUBLISH_TEST"
+            echo "reason: $PUBLISH_POLICY_REASON"
+            echo "\`\`\`"
+          } >> "$GITHUB_STEP_SUMMARY"
 
       - name: Set up JDK 21
         uses: actions/setup-java@v6
@@ -133,6 +183,10 @@ jobs:
           GITHUB_REF_INPUT: ${{ github.ref }}
         run: |
           KEYSTORE_FILE="$GITHUB_WORKSPACE/my-upload-key.jks"
+          # KEY_PASSWORD falls back to STORE_PASSWORD because a .jks may legitimately use one password for
+          # both; the PKCS12 re-import below proves the alias key actually opens, so a wrong password still
+          # fails the run. Secret values only ever travel through keytool arguments and $GITHUB_ENV - they
+          # are never echoed, and no step prints them.
           EFFECTIVE_KEY_PASSWORD="${SECRET_KEY_PASSWORD:-$SECRET_STORE_PASSWORD}"
           MISSING_SECRETS=""
           [ -z "$KEYSTORE_BASE64" ] && MISSING_SECRETS="$MISSING_SECRETS KEYSTORE_BASE64"
@@ -189,15 +243,25 @@ jobs:
               exit 1
             fi
             rm -f "$VERIFY_P12"
+            if [ "${PUBLISH_TEST:-false}" = "true" ]; then
+              echo "::error::Release signing secrets are configured, so this run must not publish an ephemeral test pre-release. Use publish=true with channel=official."
+              exit 1
+            fi
             echo "KEYSTORE_PATH=$KEYSTORE_FILE" >> "$GITHUB_ENV"
             echo "STORE_PASSWORD=$SECRET_STORE_PASSWORD" >> "$GITHUB_ENV"
             echo "KEY_PASSWORD=$EFFECTIVE_KEY_PASSWORD" >> "$GITHUB_ENV"
             echo "RELEASE_SIGNING_READY=true" >> "$GITHUB_ENV"
-          elif [[ "$GITHUB_REF_INPUT" == refs/tags/v* ]]; then
-            echo "::error::Missing release signing secrets:$MISSING_SECRETS. Refusing to publish a tagged release with an ephemeral key."
+          elif [ "${PUBLISH_OFFICIAL:-false}" = "true" ]; then
+            # Any official publish (tag push or manual channel=official) must be signed with the release
+            # key. There is no downgrade path: failing here is the whole point.
+            echo "::error::Missing release signing secrets:$MISSING_SECRETS. Refusing to publish an official release with an ephemeral key (ref: $GITHUB_REF_INPUT)."
             exit 1
           else
-            echo "::warning::Missing release signing secrets:$MISSING_SECRETS. Building and publishing a test pre-release with an ephemeral key."
+            if [ "${PUBLISH_TEST:-false}" = "true" ]; then
+              echo "::warning::Missing release signing secrets:$MISSING_SECRETS. Publishing a test pre-release with an ephemeral key."
+            else
+              echo "::notice::Missing release signing secrets:$MISSING_SECRETS. Building with an ephemeral key for verification only; this run publishes nothing."
+            fi
             EPHEMERAL_PASS="chand-ci-verify-only"
             keytool -genkeypair -noprompt \
               -keystore "$KEYSTORE_FILE" \
@@ -284,9 +348,24 @@ jobs:
           echo "Verifying debug APK signature: dist/Chand-debug.apk"
           "$BUILD_TOOLS_DIR/apksigner" verify --print-certs dist/Chand-debug.apk
 
+          OFFICIAL_PUBLISH="${PUBLISH_OFFICIAL:-false}"
+          # CERT_SHA256 is normalised (lower-case, no colons or spaces) and must be a full SHA-256 digest.
           EXPECTED_SHA="$(printf '%s' "${CERT_SHA256:-}" | tr '[:upper:]' '[:lower:]' | tr -d ':[:space:]')"
-          WARNED_EMPTY_CERT="false"
+          EXPECTED_VALID="false"
+          if [ -n "$EXPECTED_SHA" ]; then
+            if printf '%s' "$EXPECTED_SHA" | grep -Eq '^[0-9a-f]{64}$'; then
+              EXPECTED_VALID="true"
+            else
+              # A malformed pin can never match, so accepting it would silently disable the check.
+              echo "::error::CERT_SHA256 is malformed: expected 64 hexadecimal characters (SHA-256 of the signing certificate), got a value of length ${#EXPECTED_SHA} after normalisation."
+              exit 1
+            fi
+          elif [ "$OFFICIAL_PUBLISH" = "true" ]; then
+            echo "::error::CERT_SHA256 is required to publish an official release. Set the repository variable to the 64-hex SHA-256 fingerprint of the release signing certificate."
+            exit 1
+          fi
 
+          CERT_VERIFIED="false"
           for apk in dist/Chand-*-release.apk; do
             echo "Verifying release APK signature: $apk"
             CERT_OUTPUT="$("$BUILD_TOOLS_DIR/apksigner" verify --print-certs "$apk")"
@@ -297,18 +376,17 @@ jobs:
               echo "::error::Failed to extract signer SHA-256 digest from $apk"
               exit 1
             fi
-            if [ "${RELEASE_SIGNING_READY:-false}" = "true" ]; then
-              if [ -z "$EXPECTED_SHA" ]; then
-                if [ "$WARNED_EMPTY_CERT" != "true" ]; then
-                  echo "::warning::Repository variable CERT_SHA256 is empty; skipping signer fingerprint check (actual: $ACTUAL_SHA)."
-                  WARNED_EMPTY_CERT="true"
-                fi
-              elif [ "$ACTUAL_SHA" != "$EXPECTED_SHA" ]; then
+            if [ "${RELEASE_SIGNING_READY:-false}" = "true" ] && [ "$EXPECTED_VALID" = "true" ]; then
+              if [ "$ACTUAL_SHA" != "$EXPECTED_SHA" ]; then
                 echo "::error::Signer SHA-256 mismatch for $apk: expected '$EXPECTED_SHA', got '$ACTUAL_SHA'."
                 exit 1
               fi
+              CERT_VERIFIED="true"
+            elif [ "${RELEASE_SIGNING_READY:-false}" = "true" ]; then
+              echo "::warning::Repository variable CERT_SHA256 is empty, so the signer fingerprint was not verified against a pinned value (actual: $ACTUAL_SHA). Official publishing stays blocked until it is set."
             fi
           done
+          echo "RELEASE_CERT_VERIFIED=$CERT_VERIFIED" >> "$GITHUB_ENV"
 
       - name: Guard versionCode and signer continuity against latest release
         if: env.RELEASE_SIGNING_READY == 'true'
@@ -505,13 +583,17 @@ jobs:
           mkdir -p dist
           NOTES_FILE="dist/release-notes.md"
           {
-            if [ "${RELEASE_SIGNING_READY:-false}" = "true" ]; then
+            if [ "${PUBLISH_OFFICIAL:-false}" = "true" ] && [ "${RELEASE_SIGNING_READY:-false}" = "true" ]; then
               echo "### 📲 Download / دانلود فایل نصب"
               echo "- **Most modern Android phones (\`arm64-v8a\`):** \`Chand-arm64-v8a-release.apk\` *(Recommended / پیشنهادی)*"
               echo "- **Older 32-bit devices (\`armeabi-v7a\`):** \`Chand-armeabi-v7a-release.apk\`"
               echo "- **Universal (all CPUs):** \`Chand-universal-release.apk\`"
+            elif [ "${PUBLISH_TEST:-false}" = "true" ]; then
+              echo "⚠️ **Test Pre-Release (Ephemeral Signing):** Release signing secrets (\`KEYSTORE_BASE64\`, \`STORE_PASSWORD\`, \`KEY_PASSWORD\`) are not set, so this pre-release is signed with a throwaway key. If you already have an older APK installed, uninstall it before installing this test build."
             else
-              echo "⚠️ **Test Pre-Release (Ephemeral Signing):** Release signing secrets (\`KEYSTORE_BASE64\`, \`STORE_PASSWORD\`, \`KEY_PASSWORD\`) are not set in this repository yet. If you already have an older APK installed, uninstall it before installing this test build."
+              echo "📦 **Build only — این اجرا هیچ Release منتشر نکرد / this run published no GitHub Release.**"
+              echo ""
+              echo "Publishing is manual: run **Actions → Build & Release Android APKs → Run workflow** with \`publish=true\` and \`channel=official\` (signed), or push a \`v*\` tag. The APKs and \`chand-update-metadata.json\` are attached to this run as artifacts."
             fi
             echo ""
             PREV_TAG="$(git tag --sort=-v:refname | grep -v -F -x "$CURRENT_TAG" | head -n 1 || true)"
@@ -530,8 +612,32 @@ jobs:
           } > "$NOTES_FILE"
           cat "$NOTES_FILE"
 
+      # Final, redundant gate: the publish steps only run when the resolved policy asked for that channel
+      # *and* the artifacts are what that channel promises. A build-only run falls through to here and
+      # publishes nothing.
+      - name: Assert publish preconditions
+        if: env.PUBLISH_OFFICIAL == 'true' || env.PUBLISH_TEST == 'true'
+        run: |
+          echo "Publishing: official=$PUBLISH_OFFICIAL test=$PUBLISH_TEST ($PUBLISH_POLICY_REASON)"
+          if [ "$PUBLISH_OFFICIAL" = "true" ]; then
+            if [ "${RELEASE_SIGNING_READY:-false}" != "true" ]; then
+              echo "::error::An official release requires the release signing secrets; refusing to publish."
+              exit 1
+            fi
+            if [ "${RELEASE_CERT_VERIFIED:-false}" != "true" ]; then
+              echo "::error::An official release requires a signer fingerprint verified against CERT_SHA256; refusing to publish."
+              exit 1
+            fi
+          else
+            if [ "${RELEASE_SIGNING_READY:-false}" = "true" ]; then
+              echo "::error::This run is signed with the release key, so it must not be published as a test pre-release."
+              exit 1
+            fi
+          fi
+          echo "Publish preconditions satisfied."
+
       - name: Publish all 3 APKs to GitHub Release (Signed)
-        if: (github.event_name != 'workflow_dispatch' || inputs.publish == true) && env.RELEASE_SIGNING_READY == 'true'
+        if: env.PUBLISH_OFFICIAL == 'true' && env.RELEASE_SIGNING_READY == 'true' && env.RELEASE_CERT_VERIFIED == 'true'
         uses: softprops/action-gh-release@v3
         with:
           tag_name: ${{ startsWith(github.ref, 'refs/tags/v') && github.ref_name || format('build-{0}', github.run_number) }}
@@ -547,7 +653,7 @@ jobs:
           generate_release_notes: true
 
       - name: Publish test pre-release APKs to GitHub Release (Ephemeral Signing)
-        if: (github.event_name != 'workflow_dispatch' || inputs.publish == true) && env.RELEASE_SIGNING_READY != 'true'
+        if: env.PUBLISH_TEST == 'true' && env.RELEASE_SIGNING_READY != 'true'
         uses: softprops/action-gh-release@v3
         with:
           tag_name: test-build-${{ github.run_number }}
