@@ -218,6 +218,23 @@ CERT_SHA256=<your_release_cert_sha256> \
 ./gradlew :app:assembleRelease -PenableAbiSplits=true
 ```
 
+### انتشار نسخه (Publish policy)
+انتشار در GitHub Releases **دستی و صریح** است و هیچ merge یا push عادی‌ای نمی‌تواند به‌طور ناخواسته نسخهٔ عمومی بسازد یا بازنویسی کند. منطق این تصمیم در `scripts/resolve-publish-policy.sh` است و با `bash scripts/test-publish-policy.sh` (و در CI روی هر PR) تست می‌شود.
+
+| رویداد | نتیجه |
+|---|---|
+| push به `main` / `master`، PR، زمان‌بندی و هر رویداد دیگر | **فقط build**: APKها و `chand-update-metadata.json` به‌عنوان artifact همان اجرا (۳۰ روز) ذخیره می‌شوند و چیزی منتشر نمی‌شود |
+| push تگ `v*` | **انتشار رسمی** (درخواست صریح و مستند) |
+| Run workflow با `publish=true`، `channel=official` (فقط از `main`/`master` یا تگ `v*`) | **انتشار رسمی** |
+| Run workflow با `publish=true`، `channel=test` | **pre-release تستی** با کلید موقت (تگ `test-build-<run>`) |
+
+پیش‌نیازهای انتشار رسمی (همه اجباری، در غیر این صورت job شکست می‌خورد و چیزی منتشر نمی‌شود):
+- هر سه secret امضای ریلیز: `KEYSTORE_BASE64`، `STORE_PASSWORD`، `KEY_PASSWORD` (بدون هیچ fallback به کلید موقت)
+- متغیر مخزن `CERT_SHA256`: اثرانگشت SHA-256 گواهی امضا، نرمال‌شده به **۶۴ کاراکتر hex کوچک**؛ اگر خالی، بدشکل یا ناهمخوان باشد انتشار متوقف می‌شود
+- سبز بودن تست‌ها، بررسی `zipalign`، تطبیق اثرانگشت امضاکننده و گارد `versionCode`/امضا نسبت به آخرین ریلیز
+
+> کانال `test` فقط وقتی مجاز است که secretهای امضای ریلیز تنظیم نشده باشند؛ اگر تنظیم شده باشند، اجرای `channel=test` رد می‌شود تا نسخهٔ عمومی با کلید موقت ساخته نشود.
+
 > **نکته مهم برای فورک‌ها (Forks):** فایل `app/build.gradle.kts` اثرانگشت گواهی `EXPECTED_RELEASE_CERT_SHA256` را هنگام بیلد داخل APK قرار می‌دهد. هنگام ساخت بیلد شخصی، مقدار `CERT_SHA256` را برابر با گواهی امضای خودتان تنظیم کنید؛ در غیر این صورت آپدیت درون‌برنامه‌ای به دلیل تطابق‌نداشتن امضا متوقف می‌شود.
 
 ### پشته فناوری (Tech Stack)

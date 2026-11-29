@@ -33,5 +33,7 @@ out of scope.
   unsigned configs (debug-logged) for local development only.
 - **Third-party data feeds** — provider outages, rate limits or upstream changes can make prices
   stale; the UI surfaces freshness and source attribution instead of hiding it.
-- **Self-signed / ephemeral test builds** published from CI when release secrets are absent are
-  explicitly pre-releases and cannot upgrade a properly signed install.
+- **Self-signed / ephemeral test builds** exist only on the explicit `publish=true, channel=test`
+  path, are published as pre-releases (`test-build-<run>`), and cannot upgrade a properly signed
+  install. Official releases are fail-closed: they require the release signing secrets and a pinned
+  `CERT_SHA256` fingerprint, and a push to `main`/`master` never publishes (`scripts/resolve-publish-policy.sh`).
