@@ -51,7 +51,7 @@ permissions:
 
 jobs:
   build-apk:
-    name: Build & Release Chand?! APKs (Universal, arm64-v8a, armeabi-v7a)
+    name: Build & Release Nerkhnama APKs (Universal, arm64-v8a, armeabi-v7a)
     runs-on: ubuntu-latest
 
     steps:
@@ -302,10 +302,10 @@ jobs:
             exit 1
           fi
           mkdir -p dist
-          cp app/build/outputs/apk/debug/app-debug.apk dist/Chand-debug.apk
-          cp app/build/outputs/apk/release/app-universal-release.apk dist/Chand-universal-release.apk
-          cp app/build/outputs/apk/release/app-arm64-v8a-release.apk dist/Chand-arm64-v8a-release.apk
-          cp app/build/outputs/apk/release/app-armeabi-v7a-release.apk dist/Chand-armeabi-v7a-release.apk
+          cp app/build/outputs/apk/debug/app-debug.apk dist/Nerkhnama-debug.apk
+          cp app/build/outputs/apk/release/app-universal-release.apk dist/Nerkhnama-universal-release.apk
+          cp app/build/outputs/apk/release/app-arm64-v8a-release.apk dist/Nerkhnama-arm64-v8a-release.apk
+          cp app/build/outputs/apk/release/app-armeabi-v7a-release.apk dist/Nerkhnama-armeabi-v7a-release.apk
           if [ -f app/build/outputs/mapping/release/mapping.txt ]; then
             cp app/build/outputs/mapping/release/mapping.txt dist/mapping.txt
             echo "HAS_R8_MAPPING=true" >> "$GITHUB_ENV"
@@ -345,8 +345,8 @@ jobs:
             fi
           done
 
-          echo "Verifying debug APK signature: dist/Chand-debug.apk"
-          "$BUILD_TOOLS_DIR/apksigner" verify --print-certs dist/Chand-debug.apk
+          echo "Verifying debug APK signature: dist/Nerkhnama-debug.apk"
+          "$BUILD_TOOLS_DIR/apksigner" verify --print-certs dist/Nerkhnama-debug.apk
 
           OFFICIAL_PUBLISH="${PUBLISH_OFFICIAL:-false}"
           # CERT_SHA256 is normalised (lower-case, no colons or spaces) and must be a full SHA-256 digest.
@@ -366,7 +366,7 @@ jobs:
           fi
 
           CERT_VERIFIED="false"
-          for apk in dist/Chand-*-release.apk; do
+          for apk in dist/Nerkhnama-*-release.apk; do
             echo "Verifying release APK signature: $apk"
             CERT_OUTPUT="$("$BUILD_TOOLS_DIR/apksigner" verify --print-certs "$apk")"
             printf '%s\n' "$CERT_OUTPUT"
@@ -438,7 +438,7 @@ jobs:
           fi
 
           PREV_APK="$TMP_DIR/$PREV_ASSET_NAME"
-          NEW_APK="dist/Chand-universal-release.apk"
+          NEW_APK="dist/Nerkhnama-universal-release.apk"
           AAPT2="$BUILD_TOOLS_DIR/aapt2"
           APKSIGNER="$BUILD_TOOLS_DIR/apksigner"
 
@@ -487,6 +487,9 @@ jobs:
             exit 1
           fi
 
+      # The file name `chand-update-metadata.json` is part of the update protocol, not branding:
+      # installed builds look it up by that exact name (UpdateSecurityValidator.METADATA_PRIMARY_FILENAME),
+      # so renaming it would strand every existing user. Only the APK names inside follow the rename.
       - name: Generate trusted update metadata (chand-update-metadata.json)
         if: env.RELEASE_SIGNING_READY == 'true'
         env:
@@ -506,9 +509,9 @@ jobs:
           base_url = f"https://github.com/{repo}/releases/download/{tag}"
 
           apk_names = [
-              "Chand-arm64-v8a-release.apk",
-              "Chand-armeabi-v7a-release.apk",
-              "Chand-universal-release.apk",
+              "Nerkhnama-arm64-v8a-release.apk",
+              "Nerkhnama-armeabi-v7a-release.apk",
+              "Nerkhnama-universal-release.apk",
           ]
           artifacts = []
           for name in apk_names:
@@ -555,15 +558,15 @@ jobs:
         with:
           name: chand-release-apks
           path: |
-            dist/Chand-*-release.apk
+            dist/Nerkhnama-*-release.apk
             dist/chand-update-metadata.json
           retention-days: 30
 
       - name: Upload Debug APK artifact
         uses: actions/upload-artifact@v7
         with:
-          name: Chand-debug.apk
-          path: dist/Chand-debug.apk
+          name: Nerkhnama-debug.apk
+          path: dist/Nerkhnama-debug.apk
           retention-days: 30
 
       - name: Upload R8 mapping.txt (if generated)
@@ -585,9 +588,9 @@ jobs:
           {
             if [ "${PUBLISH_OFFICIAL:-false}" = "true" ] && [ "${RELEASE_SIGNING_READY:-false}" = "true" ]; then
               echo "### 📲 Download / دانلود فایل نصب"
-              echo "- **Most modern Android phones (\`arm64-v8a\`):** \`Chand-arm64-v8a-release.apk\` *(Recommended / پیشنهادی)*"
-              echo "- **Older 32-bit devices (\`armeabi-v7a\`):** \`Chand-armeabi-v7a-release.apk\`"
-              echo "- **Universal (all CPUs):** \`Chand-universal-release.apk\`"
+              echo "- **Most modern Android phones (\`arm64-v8a\`):** \`Nerkhnama-arm64-v8a-release.apk\` *(Recommended / پیشنهادی)*"
+              echo "- **Older 32-bit devices (\`armeabi-v7a\`):** \`Nerkhnama-armeabi-v7a-release.apk\`"
+              echo "- **Universal (all CPUs):** \`Nerkhnama-universal-release.apk\`"
             elif [ "${PUBLISH_TEST:-false}" = "true" ]; then
               echo "⚠️ **Test Pre-Release (Ephemeral Signing):** Release signing secrets (\`KEYSTORE_BASE64\`, \`STORE_PASSWORD\`, \`KEY_PASSWORD\`) are not set, so this pre-release is signed with a throwaway key. If you already have an older APK installed, uninstall it before installing this test build."
             else
@@ -642,13 +645,13 @@ jobs:
         with:
           tag_name: ${{ startsWith(github.ref, 'refs/tags/v') && github.ref_name || format('build-{0}', github.run_number) }}
           target_commitish: ${{ github.sha }}
-          name: Chand?! v${{ env.VERSION_NAME }} (Build ${{ env.VERSION_CODE }})
+          name: Nerkhnama v${{ env.VERSION_NAME }} (Build ${{ env.VERSION_CODE }})
           prerelease: false
           body_path: dist/release-notes.md
           files: |
-            dist/Chand-universal-release.apk
-            dist/Chand-arm64-v8a-release.apk
-            dist/Chand-armeabi-v7a-release.apk
+            dist/Nerkhnama-universal-release.apk
+            dist/Nerkhnama-arm64-v8a-release.apk
+            dist/Nerkhnama-armeabi-v7a-release.apk
             dist/chand-update-metadata.json
           generate_release_notes: true
 
@@ -658,11 +661,11 @@ jobs:
         with:
           tag_name: test-build-${{ github.run_number }}
           target_commitish: ${{ github.sha }}
-          name: Chand?! v${{ env.VERSION_NAME }} (Test Build ${{ env.VERSION_CODE }})
+          name: Nerkhnama v${{ env.VERSION_NAME }} (Test Build ${{ env.VERSION_CODE }})
           prerelease: true
           body_path: dist/release-notes.md
           files: |
-            dist/Chand-universal-release.apk
-            dist/Chand-arm64-v8a-release.apk
-            dist/Chand-armeabi-v7a-release.apk
+            dist/Nerkhnama-universal-release.apk
+            dist/Nerkhnama-arm64-v8a-release.apk
+            dist/Nerkhnama-armeabi-v7a-release.apk
           generate_release_notes: true
