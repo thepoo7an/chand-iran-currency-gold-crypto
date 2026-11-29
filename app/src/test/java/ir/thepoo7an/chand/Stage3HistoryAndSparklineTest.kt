@@ -8,6 +8,7 @@ import ir.thepoo7an.chand.model.TimeRange
 import ir.thepoo7an.chand.network.HistoryNormalizer
 import ir.thepoo7an.chand.network.MarketPriceMapper
 import ir.thepoo7an.chand.network.MarketRemoteDataSource
+import ir.thepoo7an.chand.network.NobitexMarketService
 import ir.thepoo7an.chand.network.WallexMarketService
 import ir.thepoo7an.chand.network.MarketValidationConfig
 import kotlinx.coroutines.test.runTest
@@ -200,7 +201,7 @@ class Stage3HistoryAndSparklineTest {
         val nobitexUdf = """
             {"s":"ok","t":[300,100,200,300],"c":["702000","700000","450000","704000"]}
         """.trimIndent()
-        val nobitexPts = MarketRemoteDataSource.parseNobitexUdfPayload(nobitexUdf)
+        val nobitexPts = NobitexMarketService.parseUdfPayload(nobitexUdf)
         assertEquals(listOf(100L, 300L), nobitexPts.map { it.timestampSec })
         assertEquals(listOf(70_000.0, 70_400.0), nobitexPts.map { it.priceToman })
 

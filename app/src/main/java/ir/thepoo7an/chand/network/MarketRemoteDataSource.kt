@@ -30,7 +30,8 @@ class MarketRemoteDataSource(
     private val financialApi: FinancialApiService = FinancialApiService(client),
     private val oilApi: OilApiService = OilApiService(client),
     private val bitpinApi: BitpinMarketService = BitpinMarketService(client),
-    private val wallexApi: WallexMarketService = WallexMarketService(client)
+    private val wallexApi: WallexMarketService = WallexMarketService(client),
+    private val nobitexApi: NobitexMarketService = NobitexMarketService(client)
 ) : MarketDataSource {
 
     private val liveMarketDeduplicator = InFlightRequestDeduplicator<String, RemoteFetchResult>()
@@ -1075,19 +1076,8 @@ class MarketRemoteDataSource(
         return parseCoinGeckoHistoryPayload(raw, spikeThresholdPct = spikeThresholdPct)
     }
 
-    private suspend fun fetchNobitexOrderbook(symbol: String, nowMillis: Long): Pair<Double, Long>? {
-        val tmpl = LiveConfigRegistry.currentConfig().endpoints.nobitexOrderbookUrlTemplate
-        val url = if (tmpl.isNotBlank()) {
-            tmpl.replace("{symbol}", symbol)
-        } else {
-            "https://api.nobitex.ir/v2/orderbook/$symbol"
-        }
-        val raw = executeGet(
-            url = url,
-            profile = NetworkConfig.RequestProfile.FAST_QUOTE
-        ) ?: return null
-        return parseNobitexOrderbookPayload(raw, nowMillis)
-    }
+    private suspend fun fetchNobitexOrderbook(symbol: String, nowMillis: Long): Pair<Double, Long>? =
+        nobitexApi.fetchOrderbookQuote(symbol = symbol, nowMillis = nowMillis)
 
     private suspend fun fetchNobitexUdf(
         symbol: String,
@@ -1096,23 +1086,14 @@ class MarketRemoteDataSource(
         toSec: Long,
         category: AssetCategory = AssetCategory.CRYPTO,
         spikeThresholdPct: Double = MarketValidationConfig.spikeThresholdPct(category, range)
-    ): List<AssetHistoryPoint> {
-        val resolution = range.nobitexResolution
-        val tmpl = LiveConfigRegistry.currentConfig().endpoints.nobitexUdfUrlTemplate
-        val url = if (tmpl.isNotBlank()) {
-            tmpl.replace("{symbol}", symbol)
-                .replace("{resolution}", resolution)
-                .replace("{from}", fromSec.toString())
-                .replace("{to}", toSec.toString())
-        } else {
-            "https://apiv2.nobitex.ir/market/udf/history?symbol=$symbol&resolution=$resolution&from=$fromSec&to=$toSec"
-        }
-        val raw = executeGet(
-            url = url,
-            profile = NetworkConfig.RequestProfile.HISTORY
-        ) ?: return emptyList()
-        return parseNobitexUdfPayload(raw, spikeThresholdPct = spikeThresholdPct)
-    }
+    ): List<AssetHistoryPoint> = nobitexApi.fetchUdfHistory(
+        symbol = symbol,
+        range = range,
+        fromSec = fromSec,
+        toSec = toSec,
+        category = category,
+        spikeThresholdPct = spikeThresholdPct
+    )
 
     private fun combineUsdWithTomanHistory(
         usdSeries: List<AssetHistoryPoint>,
@@ -1377,39 +1358,8 @@ class MarketRemoteDataSource(
             map
         }.getOrDefault(emptyMap())
 
-        internal fun parseNobitexOrderbookPayload(
-            raw: String,
-            nowMillis: Long = System.currentTimeMillis()
-        ): Pair<Double, Long>? = runCatching {
-            val obj = JSONObject(raw)
-            if (obj.optString("status") != "ok") return null
-            val lastRial = parseNumeric(obj.optString("lastTradePrice")) ?: return null
-            val ts = obj.optLong("lastUpdate", 0L).takeIf { it > 0L } ?: 0L
-            (lastRial / 10.0) to ts
-        }.getOrNull()
-
         private fun parseQuoteTimestampMillis(vararg objects: JSONObject?): Long =
             ProviderParsing.parseQuoteTimestampMillis(*objects)
-
-        internal fun parseNobitexUdfPayload(
-            raw: String,
-            spikeThresholdPct: Double = MarketValidationConfig.HISTORY_SPIKE_THRESHOLD_PCT
-        ): List<AssetHistoryPoint> = runCatching {
-            val obj = JSONObject(raw)
-            if (obj.optString("s") != "ok") return emptyList()
-            val tArr = obj.optJSONArray("t") ?: return emptyList()
-            val cArr = obj.optJSONArray("c") ?: return emptyList()
-            val count = minOf(tArr.length(), cArr.length())
-            val list = ArrayList<AssetHistoryPoint>(count)
-            for (i in 0 until count) {
-                val ts = tArr.optLong(i)
-                val closeRial = parseNumeric(cArr.optString(i)) ?: cArr.optDouble(i, -1.0)
-                if (ts > 0 && closeRial > 0.0) {
-                    list.add(AssetHistoryPoint(ts, closeRial / 10.0))
-                }
-            }
-            HistoryNormalizer.normalize(list, spikeThresholdPct = spikeThresholdPct)
-        }.getOrDefault(emptyList())
 
         internal fun parseBinanceKlinesPayload(
             raw: String,

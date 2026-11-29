@@ -50,7 +50,7 @@ degrading across the whole app.
 | Crude oil (`OilApiService`) | done before this effort | already a separate service |
 | Bitpin | **done** | `BitpinMarketService`, fixture `fixtures/bitpin/markets.json` |
 | Wallex | **done** | `WallexMarketService` (quotes + UDF history, incl. the USDT/BTC/ETH sparklines), fixtures `fixtures/wallex/{markets,udf_history}.json` |
-| Nobitex | next | orderbook + UDF history |
-| Binance | pending | quotes, klines, PAXG gold sparkline |
+| Nobitex | **done** | `NobitexMarketService` (Rial→Toman orderbook quote + UDF history), fixtures `fixtures/nobitex/{orderbook,udf_history}.json` |
+| Binance | next | quotes, klines, PAXG gold sparkline |
 | CoinGecko | pending | history only |
 | TGJU | last | the largest surface: quotes, table points, scale rules |
