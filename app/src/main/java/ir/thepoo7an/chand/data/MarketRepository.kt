@@ -25,6 +25,8 @@ import ir.thepoo7an.chand.network.InFlightRequestDeduplicator
 import ir.thepoo7an.chand.network.MarketDataSource
 import ir.thepoo7an.chand.network.MarketPriceMapper
 import ir.thepoo7an.chand.network.MarketRemoteDataSource
+import ir.thepoo7an.chand.network.MarketValidationConfig
+import ir.thepoo7an.chand.network.PriceEvidence
 import ir.thepoo7an.chand.network.RemoteConfigService
 import ir.thepoo7an.chand.util.AppLog
 import ir.thepoo7an.chand.network.RemoteConfigSyncResult
@@ -82,6 +84,7 @@ class MarketRepository(
             // Gold/coin quotes are cross-checked against the XAU/USD benchmark before anything is
             // published: a unit mix-up must be visible, never silently displayed as a real price.
             val verifiedAssets = GoldUnitBenchmark.flagUnitMixups(result.assets)
+                .map { it.copy(servedFromCacheAtMillis = 0L) }
             val snapshot = CachedMarketSnapshot(
                 assets = verifiedAssets,
                 updatedAtMillis = result.fetchedAtMillis,
@@ -113,11 +116,19 @@ class MarketRepository(
 
         if (cached != null && cached.assets.isNotEmpty()) {
             val cachedMarked = cached.assets.map { asset ->
-                if (!asset.hasUsablePrimaryPrice || asset.freshness == DataFreshness.UNAVAILABLE) {
-                    asset.copy(freshness = DataFreshness.UNAVAILABLE)
-                } else {
-                    asset.copy(freshness = DataFreshness.CACHED)
-                }
+                // The quotes keep their own verdict; that this price was served from a stored snapshot is
+                // recorded separately, so a stale quote cannot become "CACHED" (which reads as "fine") and
+                // a fresh-looking row cannot be implied.
+                val evidence = PriceEvidence.derive(
+                    asset = asset,
+                    nowMillis = clockMillis(),
+                    maxAgeMillis = MarketValidationConfig.liveMaxAgeMillisFor(asset.category),
+                    servedFromCacheAtMillis = cached.updatedAtMillis
+                )
+                asset.copy(
+                    freshness = evidence.status,
+                    servedFromCacheAtMillis = cached.updatedAtMillis
+                )
             }
             return@execute MarketSyncResult(
                 assets = cachedMarked,

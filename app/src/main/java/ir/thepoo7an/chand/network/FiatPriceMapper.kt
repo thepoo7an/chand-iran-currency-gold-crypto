@@ -254,7 +254,8 @@ internal object FiatPriceMapper {
                                 sourceName = "TGJU",
                                 price = validTgjuUsd.priceToman,
                                 isPrimary = true,
-                                timestampMillis = usdTs
+                                timestampMillis = usdTs,
+                                rawTimestamp = validTgjuUsd.rawTimestamp
                             ),
                             MarketPriceMapper.PriceCandidate(
                                 sourceName = "USDT (${usdtConsensus.sourceAttributionLabel})",
@@ -274,6 +275,7 @@ internal object FiatPriceMapper {
                                 priceToman = validTgjuUsd.priceToman,
                                 rawPrice = validTgjuUsd.priceToman,
                                 sourceTimestampMillis = usdTs,
+                                sourceTimestampRaw = validTgjuUsd.rawTimestamp,
                                 fetchedAtMillis = nowMillis,
                                 isPrimary = true,
                                 status = CandidateStatus.INCLUDED,
@@ -310,6 +312,7 @@ internal object FiatPriceMapper {
                                 priceToman = validTgjuUsd.priceToman,
                                 rawPrice = validTgjuUsd.priceToman,
                                 sourceTimestampMillis = usdTs,
+                                sourceTimestampRaw = validTgjuUsd.rawTimestamp,
                                 fetchedAtMillis = nowMillis,
                                 isPrimary = true,
                                 status = CandidateStatus.INCLUDED,
@@ -323,6 +326,7 @@ internal object FiatPriceMapper {
                                     priceToman = cand.price.takeIf { it.isFinite() && it > 0.0 },
                                     rawPrice = cand.price.takeIf { it.isFinite() && it > 0.0 },
                                     sourceTimestampMillis = cand.timestampMillis.coerceAtLeast(0L),
+                                    sourceTimestampRaw = cand.rawTimestamp,
                                     fetchedAtMillis = nowMillis,
                                     isPrimary = false,
                                     status = CandidateStatus.REJECTED,
@@ -360,6 +364,7 @@ internal object FiatPriceMapper {
                             priceToman = tgjuUsdQuote?.priceToman?.takeIf { it.isFinite() && it > 0.0 },
                             rawPrice = tgjuUsdQuote?.priceToman?.takeIf { it.isFinite() && it > 0.0 },
                             sourceTimestampMillis = tgjuUsdQuote?.timestampMillis?.coerceAtLeast(0L) ?: 0L,
+                            sourceTimestampRaw = tgjuUsdQuote?.rawTimestamp ?: "",
                             isPrimary = false,
                             status = CandidateStatus.REJECTED,
                             exclusionReason = when {
@@ -387,6 +392,7 @@ internal object FiatPriceMapper {
                             priceToman = tgjuUsdQuote?.priceToman?.takeIf { it.isFinite() && it > 0.0 },
                             rawPrice = tgjuUsdQuote?.priceToman?.takeIf { it.isFinite() && it > 0.0 },
                             sourceTimestampMillis = tgjuUsdQuote?.timestampMillis?.coerceAtLeast(0L) ?: 0L,
+                            sourceTimestampRaw = tgjuUsdQuote?.rawTimestamp ?: "",
                             isPrimary = false,
                             status = CandidateStatus.REJECTED,
                             exclusionReason = when {
@@ -645,7 +651,8 @@ internal object FiatPriceMapper {
                                 priceToman = null,
                                 rawPrice = null,
                                 sourceTimestampMillis = 0L,
-                                fetchedAtMillis = nowMillis,
+                                // It never answered, so there is no fetch time to report.
+                                fetchedAtMillis = 0L,
                                 isPrimary = false,
                                 status = CandidateStatus.REJECTED,
                                 exclusionReason = CandidateExclusionReason.PROVIDER_FAILURE

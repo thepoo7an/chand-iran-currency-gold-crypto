@@ -39,9 +39,16 @@ internal object ProviderParsing {
         return match.value.toDoubleOrNull()
     }
 
-    /** Parses the Tehran-local timestamps TGJU publishes (`yyyy-MM-dd HH:mm[:ss]`). */
+    /**
+     * Parses the Tehran-local timestamps TGJU publishes (`yyyy-MM-dd HH:mm[:ss]`).
+     *
+     * A calendar date is rejected instead of being read as midnight: [SourceTimestampParsing.isDateOnly]
+     * is the single place that decides what "date only" means, and an invented 00:00 would claim an
+     * observation that the provider never published.
+     */
     fun parseTgjuTimestampMillis(raw: String?): Long? {
         if (raw.isNullOrBlank()) return null
+        if (SourceTimestampParsing.isDateOnly(raw)) return null
         val trimmed = raw.trim()
         val tz = TimeZone.getTimeZone("Asia/Tehran")
         val patterns = listOf("yyyy-MM-dd HH:mm:ss", "yyyy-MM-dd HH:mm", "yyyy/MM/dd HH:mm:ss")
@@ -76,6 +83,8 @@ internal object ProviderParsing {
                     is String -> {
                         val trimmed = rawVal.trim()
                         if (trimmed.isEmpty()) continue
+                        // A date is not an instant: report it as unknown rather than as 00:00.
+                        if (SourceTimestampParsing.isDateOnly(trimmed)) continue
                         val numeric = trimmed.toLongOrNull()
                         if (numeric != null && numeric > 0L) {
                             return if (numeric < 10_000_000_000L) numeric * 1000L else numeric

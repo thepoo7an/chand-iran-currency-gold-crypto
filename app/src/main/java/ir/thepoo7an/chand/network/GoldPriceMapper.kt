@@ -363,6 +363,7 @@ internal object GoldPriceMapper {
                                         priceToman = q?.priceToman?.takeIf { it.isFinite() && it > 0.0 },
                                         rawPrice = q?.priceToman?.takeIf { it.isFinite() && it > 0.0 },
                                         sourceTimestampMillis = q?.timestampMillis?.coerceAtLeast(0L) ?: 0L,
+                                        sourceTimestampRaw = q?.rawTimestamp ?: "",
                                         isPrimary = false,
                                         status = CandidateStatus.REJECTED,
                                         exclusionReason = when {
@@ -494,6 +495,7 @@ internal object GoldPriceMapper {
                             priceToman = q?.priceToman?.takeIf { it.isFinite() && it > 0.0 },
                             rawPrice = q?.priceToman?.takeIf { it.isFinite() && it > 0.0 },
                             sourceTimestampMillis = q?.timestampMillis?.coerceAtLeast(0L) ?: 0L,
+                                        sourceTimestampRaw = q?.rawTimestamp ?: "",
                             isPrimary = false,
                             status = CandidateStatus.REJECTED,
                             exclusionReason = when {

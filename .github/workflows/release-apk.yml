@@ -92,6 +92,11 @@ jobs:
                                   gsub(/[\r\n]+/, " ", m)
                                   print n " :: " m } }' "$x"
           done | head -8 | cut -c1-1200 | sed 's/%/%25/g' | sed 's/^/::error::/'
+          # The message alone is often "java.lang.AssertionError"; the first frames say where and why.
+          for x in app/build/test-results/testDebugUnitTest/TEST-*.xml; do
+            [ -f "$x" ] || continue
+            awk '/<failure / { inside = 1; next } /<\/failure>/ { inside = 0 } inside && match($0, /^[[:space:]]*at /) && frames < 4 { print; frames++ }' "$x"
+          done | head -12 | cut -c1-400 | sed 's/%/%25/g' | sed 's/^/::error::/'
           grep -E "^e: " "$RUNNER_TEMP/gradle-tests.log" | head -3 | sed 's/%/%25/g' | sed 's/^/::error::/'
           echo "::error::Unit & Robolectric tests failed (./gradlew :app:testDebugUnitTest)."
           exit 1

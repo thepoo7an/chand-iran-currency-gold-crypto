@@ -17,7 +17,9 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.AccessTime
 import androidx.compose.material.icons.outlined.Block
@@ -64,7 +66,9 @@ fun MarketSourceBreakdownSheet(
     prefs: AppPreferences,
     strings: ChandStrings,
     onDismiss: () -> Unit,
-    referenceNowMillis: Long = System.currentTimeMillis()
+    // Remembered rather than read per frame: a moving "now" invalidated the `remember(model)` below on
+    // every recomposition, rebuilding every row while the sheet was still animating open.
+    referenceNowMillis: Long = remember { System.currentTimeMillis() }
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val isFa = prefs.language == AppLanguage.FA
@@ -120,10 +124,15 @@ internal fun MarketSourceBreakdownContent(
             .testTag("source_breakdown_sheet"),
         contentAlignment = Alignment.TopCenter
     ) {
+        // One scroller for the whole sheet. A fixed-height LazyColumn inside a non-scrolling column
+        // could overflow a 320dp window once the rows carried an explanation line, and it made the
+        // sheet's own height depend on the list's height inside a bottom sheet that measures it.
         Column(
             modifier = Modifier
                 .fillMaxWidth()
                 .widthIn(max = 680.dp)
+                .verticalScroll(rememberScrollState())
+                .testTag("source_breakdown_list")
                 .padding(horizontal = 20.dp)
                 .padding(bottom = 16.dp)
         ) {
@@ -318,6 +327,40 @@ internal fun MarketSourceBreakdownContent(
                             )
                         }
                     }
+
+                    // Where the price came from is a different fact from how good the quotes are: a price
+                    // revalidated from cache can still be built out of stale provider observations, and both
+                    // need to be visible.
+                    model.servedFromCacheAtText?.let { servedAt ->
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = strings.sourceServedFromSnapshotLabel,
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+                                Text(
+                                    text = servedAt,
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.testTag("source_breakdown_served_from_cache")
+                                )
+                            }
+                        }
+                    }
+
+                    model.evidenceSummaryText?.let { summary ->
+                        Text(
+                            text = summary,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.testTag("source_breakdown_evidence_summary")
+                        )
+                    }
                 }
             }
 
@@ -331,16 +374,11 @@ internal fun MarketSourceBreakdownContent(
                 modifier = Modifier.padding(bottom = 8.dp)
             )
 
-            LazyColumn(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .heightIn(max = 420.dp)
-                    .testTag("source_breakdown_list"),
-                contentPadding = PaddingValues(bottom = 12.dp),
+            Column(
+                modifier = Modifier.fillMaxWidth(),
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 if (model.rows.isEmpty()) {
-                    item {
                         Surface(
                             shape = RoundedCornerShape(16.dp),
                             color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f),
@@ -367,12 +405,8 @@ internal fun MarketSourceBreakdownContent(
                                 )
                             }
                         }
-                    }
                 } else {
-                    items(
-                        items = model.rows,
-                        key = { "${it.sourceName}_${it.status.name}_${it.sourceTimestampMillis}" }
-                    ) { row ->
+                    model.rows.forEach { row ->
                         SourceCandidateBreakdownCard(
                             row = row,
                             strings = strings
@@ -556,13 +590,17 @@ private fun SourceCandidateBreakdownCard(
                 )
                 CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
                     Text(
-                        text = row.timestampText,
+                        // The parsed rendering plus, when the provider published one, the raw value it
+                        // published - so a date-only "00:00" can be recognised as a date, not a time.
+                        text = listOfNotNull(row.timestampText, row.rawSourceTimestampText)
+                            .joinToString(" · "),
                         style = MaterialTheme.typography.labelSmall,
                         color = if (row.hasValidTimestamp) {
                             MaterialTheme.colorScheme.onSurfaceVariant
                         } else {
                             marketColors.gold
-                        }
+                        },
+                        modifier = Modifier.testTag("source_timestamp_${row.sourceName}")
                     )
                 }
             }
@@ -605,6 +643,17 @@ private fun SourceCandidateBreakdownCard(
                     color = if (row.contributedToFinal) statusFg else MaterialTheme.colorScheme.onSurfaceVariant,
                     fontWeight = if (row.contributedToFinal) FontWeight.SemiBold else FontWeight.Normal
                 )
+            }
+
+            if (row.contributedToFinal) {
+                row.contributionReasonText?.let { reason ->
+                    Text(
+                        text = reason,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.testTag("source_contribution_reason_${row.sourceName}")
+                    )
+                }
             }
 
             // Row 5: Exclusion Reason (when applicable)

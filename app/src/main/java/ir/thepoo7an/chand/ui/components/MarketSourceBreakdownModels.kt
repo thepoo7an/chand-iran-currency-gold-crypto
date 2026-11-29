@@ -1,12 +1,13 @@
 package ir.thepoo7an.chand.ui.components
 
-import ir.thepoo7an.chand.model.AssetCategory
 import ir.thepoo7an.chand.model.CandidateExclusionReason
 import ir.thepoo7an.chand.model.CandidateStatus
 import ir.thepoo7an.chand.model.DataFreshness
 import ir.thepoo7an.chand.model.MarketAsset
 import ir.thepoo7an.chand.model.SourceCandidateRecord
 import ir.thepoo7an.chand.network.MarketValidationConfig
+import ir.thepoo7an.chand.network.ObservationKind
+import ir.thepoo7an.chand.network.PriceEvidence
 import ir.thepoo7an.chand.ui.strings.ChandStrings
 import ir.thepoo7an.chand.ui.strings.NumberFormatters
 
@@ -28,6 +29,11 @@ data class SourceBreakdownRow(
     val sourceTimestampMillis: Long,
     val hasValidTimestamp: Boolean,
     val timestampText: String,
+    /** What the provider actually published for its observation time, verbatim. */
+    val rawSourceTimestamp: String,
+    val rawSourceTimestampText: String?,
+    /** The judgement behind [timestampText]: observed, date-only, unknown, future or stale. */
+    val observationKind: ObservationKind,
     val fetchedAtMillis: Long,
     val hasValidFetchedAt: Boolean,
     val fetchedAtText: String,
@@ -35,6 +41,8 @@ data class SourceBreakdownRow(
     val statusLabel: String,
     val contributedToFinal: Boolean,
     val contributionLabel: String,
+    /** Why this provider is in (or out of) the final price, in the user's language. */
+    val contributionReasonText: String?,
     val exclusionReason: CandidateExclusionReason?,
     val exclusionReasonText: String?
 )
@@ -50,8 +58,18 @@ data class MarketSourceBreakdownModel(
     val isCalculatedPrice: Boolean,
     val priceKindLabel: String,
     val sourceAttributionLabel: String,
+    /**
+     * The status of the quotes that produced the main price — not of the fetch that delivered them. A
+     * price backed by a stale, date-only or timestamp-less quote is [DataFreshness.DELAYED] here even
+     * when the request itself just succeeded.
+     */
     val freshness: DataFreshness,
     val freshnessLabel: String,
+    /** True when this price was painted from the stored snapshot instead of a revalidated fetch. */
+    val servedFromCache: Boolean,
+    val servedFromCacheAtText: String?,
+    /** "Which sources were used, and which of them could not state when they observed the price." */
+    val evidenceSummaryText: String?,
     val lastSuccessfulUpdateMillis: Long,
     val lastSuccessfulUpdateText: String,
     val hasLastSuccessfulUpdate: Boolean,
@@ -92,39 +110,23 @@ object MarketSourceBreakdownBuilder {
             strings.sourceTimestampUnavailable
         }
 
-        val freshnessLabel = when (asset.freshness) {
+        val maxAgeMillis = MarketValidationConfig.liveMaxAgeMillisFor(asset.category)
+        // The headline status comes from the quotes themselves, so it can never say "fresh" for a price
+        // built out of a stale or timestamp-less quote, and it never reports the cache state as freshness.
+        val evidence = PriceEvidence.derive(
+            asset = asset,
+            nowMillis = referenceNowMillis,
+            maxAgeMillis = maxAgeMillis
+        )
+
+        val freshnessLabel = when (evidence.status) {
             DataFreshness.LIVE -> strings.liveBadge
             DataFreshness.DELAYED -> strings.delayedBadge
             DataFreshness.CACHED -> strings.cachedBadge
             DataFreshness.UNAVAILABLE -> strings.unavailableBadge
         }
 
-        val maxAgeMillis = when (asset.category) {
-            AssetCategory.CRYPTO -> MarketValidationConfig.effectiveCryptoLiveMaxAgeMillis()
-            AssetCategory.OIL -> MarketValidationConfig.effectiveOilLiveMaxAgeMillis()
-            AssetCategory.FIAT, AssetCategory.GOLD, AssetCategory.ALL, AssetCategory.PINNED ->
-                MarketValidationConfig.effectiveFiatGoldLiveMaxAgeMillis()
-        }
-
-        val effectiveCandidates: List<SourceCandidateRecord> = if (asset.candidates.isNotEmpty()) {
-            asset.candidates
-        } else if (!isMainUnavailable && asset.sourceLabel.isNotBlank()) {
-            listOf(
-                SourceCandidateRecord(
-                    sourceName = asset.sourceLabel,
-                    priceToman = asset.priceToman.takeIf { it > 0.0 },
-                    rawPrice = if (isOilUsd) asset.priceUsd else asset.priceToman,
-                    sourceTimestampMillis = asset.sourceTimestampMillis.coerceAtLeast(0L),
-                    fetchedAtMillis = asset.fetchedAtMillis.coerceAtLeast(0L),
-                    isPrimary = true,
-                    status = CandidateStatus.INCLUDED,
-                    exclusionReason = null,
-                    detail = if (isOilUsd && asset.priceUsd != null) "usdBbl=${asset.priceUsd}" else ""
-                )
-            )
-        } else {
-            emptyList()
-        }
+        val effectiveCandidates: List<SourceCandidateRecord> = PriceEvidence.effectiveCandidates(asset)
 
         val rows = effectiveCandidates.mapIndexed { index, candidate ->
             index to mapRow(
@@ -167,14 +169,45 @@ object MarketSourceBreakdownBuilder {
                 strings.primaryMainPriceLabel
             },
             sourceAttributionLabel = asset.sourceLabel.ifBlank { strings.unavailableBadge },
-            freshness = asset.freshness,
+            freshness = evidence.status,
             freshnessLabel = freshnessLabel,
+            servedFromCache = evidence.servedFromCache,
+            servedFromCacheAtText = if (evidence.servedFromCache) {
+                NumberFormatters.formatJalaliDateTime(evidence.servedFromCacheAtMillis, usePersianDigits)
+            } else {
+                null
+            },
+            evidenceSummaryText = evidenceSummary(evidence.sourcesWithUnknownTime.size +
+                evidence.sourcesWithDateOnlyTime.size, evidence.sourcesStale.size, rows, usePersianDigits, strings),
             lastSuccessfulUpdateMillis = lastUpdatedMillis,
             lastSuccessfulUpdateText = lastUpdateText,
             hasLastSuccessfulUpdate = hasLastUpdate,
             disputed = asset.disputed,
             rows = rows
         )
+    }
+
+    private fun evidenceSummary(
+        unverifiedTimeCount: Int,
+        staleCount: Int,
+        rows: List<SourceBreakdownRow>,
+        usePersianDigits: Boolean,
+        strings: ChandStrings
+    ): String? {
+        val contributing = rows.count { it.contributedToFinal }
+        if (rows.isEmpty()) return null
+        val used = NumberFormatters.applyDigits(contributing.toString(), usePersianDigits)
+        val total = NumberFormatters.applyDigits(rows.size.toString(), usePersianDigits)
+        val parts = mutableListOf("${strings.sourceEvidenceUsedPrefix} $used/$total")
+        if (unverifiedTimeCount > 0) {
+            val count = NumberFormatters.applyDigits(unverifiedTimeCount.toString(), usePersianDigits)
+            parts += "$count ${strings.sourceEvidenceWithoutTimestampSuffix}"
+        }
+        if (staleCount > 0) {
+            val count = NumberFormatters.applyDigits(staleCount.toString(), usePersianDigits)
+            parts += "$count ${strings.sourceEvidenceStaleSuffix}"
+        }
+        return parts.joinToString(" • ")
     }
 
     private fun mapRow(
@@ -193,16 +226,15 @@ object MarketSourceBreakdownBuilder {
             else -> validPriceToman?.let { NumberFormatters.formatToman(it, usePersianDigits) } ?: "—"
         }
 
-        val ts = candidate.sourceTimestampMillis
-        val isFutureTs = ts > referenceNowMillis + MarketValidationConfig.FUTURE_TIMESTAMP_REJECT_TOLERANCE_MILLIS
-        val hasValidTimestamp = ts > 0L && !isFutureTs
-        val isTimestampStale = hasValidTimestamp &&
-            (referenceNowMillis - ts).coerceAtLeast(0L) > maxAgeMillis
-
-        val timestampText = if (hasValidTimestamp) {
-            NumberFormatters.formatJalaliDateTime(ts, usePersianDigits)
-        } else {
-            strings.sourceTimestampUnavailable
+        val observationKind = PriceEvidence.classify(candidate, referenceNowMillis, maxAgeMillis)
+        val hasValidTimestamp = candidate.sourceTimestampMillis > 0L &&
+            observationKind != ObservationKind.FUTURE
+        val timestampText = when (observationKind) {
+            ObservationKind.OBSERVED, ObservationKind.STALE ->
+                NumberFormatters.formatJalaliDateTime(candidate.sourceTimestampMillis, usePersianDigits)
+            ObservationKind.DATE_ONLY -> strings.sourceTimestampDateOnly
+            ObservationKind.FUTURE -> strings.sourceTimestampFuture
+            ObservationKind.UNKNOWN -> strings.sourceTimestampUnknown
         }
 
         val fetchedTs = candidate.fetchedAtMillis
@@ -220,19 +252,28 @@ object MarketSourceBreakdownBuilder {
         val status: SourceBreakdownStatus
         val contributed: Boolean
         val exclusionText: String?
+        val contributionReasonText: String?
 
         if (candidate.status == CandidateStatus.INCLUDED && !assetIsUnavailable && hasReportedPrimaryPrice) {
             contributed = true
-            status = if (!hasValidTimestamp || isTimestampStale || asset.freshness == DataFreshness.DELAYED) {
-                SourceBreakdownStatus.DELAYED
-            } else {
+            status = if (observationKind == ObservationKind.OBSERVED) {
                 SourceBreakdownStatus.INCLUDED
+            } else {
+                SourceBreakdownStatus.DELAYED
             }
             exclusionText = null
+            contributionReasonText = when (observationKind) {
+                ObservationKind.OBSERVED -> strings.contributionReasonFresh
+                ObservationKind.STALE -> strings.contributionReasonStale
+                ObservationKind.DATE_ONLY -> strings.contributionReasonDateOnly
+                ObservationKind.FUTURE -> strings.contributionReasonFuture
+                ObservationKind.UNKNOWN -> strings.contributionReasonUnknownTime
+            }
         } else if (candidate.status == CandidateStatus.INCLUDED) {
             contributed = false
             status = SourceBreakdownStatus.UNAVAILABLE
             exclusionText = strings.exclusionReasonMissingData
+            contributionReasonText = strings.exclusionReasonMissingData
         } else {
             contributed = false
             status = when (candidate.exclusionReason) {
@@ -251,6 +292,7 @@ object MarketSourceBreakdownBuilder {
                 CandidateExclusionReason.PROVIDER_FAILURE -> strings.exclusionReasonProviderFailure
                 null -> strings.exclusionReasonValidationFailure
             }
+            contributionReasonText = exclusionText
         }
 
         val statusLabel = when (status) {
@@ -262,7 +304,6 @@ object MarketSourceBreakdownBuilder {
         }
 
         val unitCurrencyText = when {
-            isOilUsd -> strings.sourceUnitCurrencyUsdPerBarrel
             validPriceToman != null -> strings.sourceUnitCurrencyToman
             candidate.rawPrice != null && candidate.detail.startsWith("xauUsd=") -> "USD / oz"
             candidate.rawPrice != null && candidate.detail.startsWith("fx=") -> "FX / USD"
@@ -287,6 +328,7 @@ object MarketSourceBreakdownBuilder {
                 }
         }
 
+        val rawTimestamp = candidate.sourceTimestampRaw.trim()
         return SourceBreakdownRow(
             sourceName = candidate.sourceName,
             isPrimary = candidate.isPrimary,
@@ -294,9 +336,13 @@ object MarketSourceBreakdownBuilder {
             reportedPriceText = reportedPriceText,
             unitCurrencyText = unitCurrencyText,
             rawQuoteText = rawQuoteText,
-            sourceTimestampMillis = ts.coerceAtLeast(0L),
+            sourceTimestampMillis = candidate.sourceTimestampMillis.coerceAtLeast(0L),
             hasValidTimestamp = hasValidTimestamp,
             timestampText = timestampText,
+            rawSourceTimestamp = rawTimestamp,
+            rawSourceTimestampText = rawTimestamp.takeIf { it.isNotEmpty() }
+                ?.let { "${strings.sourceRawTimestampLabel} $it" },
+            observationKind = observationKind,
             fetchedAtMillis = fetchedTs.coerceAtLeast(0L),
             hasValidFetchedAt = hasValidFetchedAt,
             fetchedAtText = fetchedAtText,
@@ -304,6 +350,7 @@ object MarketSourceBreakdownBuilder {
             statusLabel = statusLabel,
             contributedToFinal = contributed,
             contributionLabel = if (contributed) strings.sourceContributedYes else strings.sourceContributedNo,
+            contributionReasonText = contributionReasonText,
             exclusionReason = candidate.exclusionReason,
             exclusionReasonText = exclusionText
         )
