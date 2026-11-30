@@ -22,6 +22,7 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -286,7 +287,9 @@ class MarketRepositoryTest {
             (1..5).map {
                 async(Dispatchers.Default) { repo.refreshMarket() }
             }.also {
-                delay(40)
+                // runTest skips delay() in virtual time, so the gate used to open before the five callers
+                // (on Dispatchers.Default, real time) had all joined the in-flight call. Wait in real time.
+                withContext(Dispatchers.Default) { delay(250) }
                 fakeRemote.liveGate?.complete(Unit)
             }.awaitAll()
         }
@@ -298,7 +301,7 @@ class MarketRepositoryTest {
             (1..5).map {
                 async(Dispatchers.Default) { repo.fetchHistory(usd, TimeRange.H24, forceRefresh = false) }
             }.also {
-                delay(40)
+                withContext(Dispatchers.Default) { delay(250) }
                 fakeRemote.historyGate?.complete(Unit)
             }.awaitAll()
         }

@@ -252,8 +252,15 @@ class PreferencesRepository(
      * 30-minute cooldown outlives the process and the widget worker does not re-probe a provider that
      * blocked us, and so the breakdown sheet can state when a source last answered.
      */
-    suspend fun loadProviderHealth(): List<ProviderHealthRecord> {
-        val raw = runCatching { safeDataFlow.first()[Keys.PROVIDER_HEALTH_JSON] }.getOrNull()
+    suspend fun loadProviderHealth(): List<ProviderHealthRecord> =
+        decodeProviderHealth(runCatching { safeDataFlow.first()[Keys.PROVIDER_HEALTH_JSON] }.getOrNull())
+
+    /** The persisted provider health as it changes; the sources sheet reads outages from it. */
+    val providerHealthFlow: Flow<List<ProviderHealthRecord>> = safeDataFlow.map { prefs ->
+        decodeProviderHealth(prefs[Keys.PROVIDER_HEALTH_JSON])
+    }
+
+    private fun decodeProviderHealth(raw: String?): List<ProviderHealthRecord> {
         if (raw.isNullOrBlank()) return emptyList()
         return runCatching {
             json.decodeFromString<List<ProviderHealthRecord>>(raw)

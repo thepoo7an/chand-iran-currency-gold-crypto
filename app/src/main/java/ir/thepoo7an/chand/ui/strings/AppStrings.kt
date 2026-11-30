@@ -2,6 +2,7 @@ package ir.thepoo7an.chand.ui.strings
 
 import ir.thepoo7an.chand.model.AppLanguage
 import ir.thepoo7an.chand.model.AssetCategory
+import ir.thepoo7an.chand.network.ProviderFailureKind
 import ir.thepoo7an.chand.network.UpdateErrorReason
 import java.text.DecimalFormat
 import java.text.DecimalFormatSymbols
@@ -260,8 +261,17 @@ data class ChandStrings(
     /** Label for a dollar-pegged stablecoin, e.g. "$1 = peg" / «ثابت $۱». */
     val stablecoinPegLabel: String = "\$1 = peg",
     /** One-word marker for a quote that is not fresh, used by the widgets instead of a clock. */
-    val staleShortLabel: String = "stale"
+    val staleShortLabel: String = "stale",
+    /**
+     * The sources sheet's "not answering right now" section. Grouped in one value on purpose: ChandStrings
+     * already sits near the JVM's 255-slot limit for its synthetic default-arguments constructor, so new
+     * strings must not be added as individual parameters.
+     */
+    val outage: SourceOutageStrings = SourceOutageStrings()
 ) {
+    /** Why a provider is listed under [SourceOutageStrings.title]. */
+    fun outageReason(kind: ProviderFailureKind): String = outage.reason(kind)
+
     /** "+3" suffix for a provider row that feeds more assets than the row can list. */
     fun sourcesMoreCount(count: Int): String = "+" + count
     fun categoryLabel(category: AssetCategory): String = when (category) {
@@ -532,7 +542,22 @@ val FaStrings = ChandStrings(
     sourcesInfoAction = "نمایش منابع داده",
     sourcesListSeparator = "، ",
     stablecoinPegLabel = "ثابت \$۱",
-    staleShortLabel = "کهنه"
+    staleShortLabel = "کهنه",
+    outage = SourceOutageStrings(
+        title = "منابعی که الان پاسخ نمی‌دهند",
+        hint = "قیمت این منابع ممکن است قدیمی‌تر باشد؛ آخرین قیمت معتبر نگه داشته می‌شود.",
+        lastSuccessLabel = "آخرین پاسخ موفق",
+        neverSucceeded = "ثبت نشده",
+        pausedUntilLabel = "تلاش دوباره بعد از",
+        blocked = "دسترسی رد شد (HTTP 403/451)",
+        unreachable = "در دسترس نیست (احتمالاً فیلتر)",
+        offline = "اتصال اینترنت برقرار نیست",
+        timeout = "زمان پاسخ تمام شد",
+        serverError = "خطای سرور",
+        malformed = "پاسخ قابل استفاده نبود",
+        empty = "قیمتی منتشر نشد",
+        unknown = "خطای نامشخص"
+    )
 )
 
 val EnStrings = ChandStrings(
@@ -777,8 +802,37 @@ val EnStrings = ChandStrings(
     sourcesInfoAction = "Show data sources",
     sourcesListSeparator = ", ",
     stablecoinPegLabel = "\$1 = peg",
-    staleShortLabel = "stale"
+    staleShortLabel = "stale",
+    outage = SourceOutageStrings()
 )
+
+/** Strings for the sources sheet's "not answering right now" section; the defaults are English. */
+data class SourceOutageStrings(
+    val title: String = "Not answering right now",
+    val hint: String = "Prices from these providers may be older; the last valid price is kept.",
+    val lastSuccessLabel: String = "Last success",
+    val neverSucceeded: String = "not recorded",
+    val pausedUntilLabel: String = "Retry after",
+    val blocked: String = "Access refused (HTTP 403/451)",
+    val unreachable: String = "Unreachable (possibly filtered)",
+    val offline: String = "No internet connection",
+    val timeout: String = "Timed out",
+    val serverError: String = "Server error",
+    val malformed: String = "Unusable response",
+    val empty: String = "No price published",
+    val unknown: String = "Unknown error"
+) {
+    fun reason(kind: ProviderFailureKind): String = when (kind) {
+        ProviderFailureKind.BLOCKED -> blocked
+        ProviderFailureKind.UNREACHABLE -> unreachable
+        ProviderFailureKind.OFFLINE -> offline
+        ProviderFailureKind.TIMEOUT -> timeout
+        ProviderFailureKind.HTTP_5XX -> serverError
+        ProviderFailureKind.MALFORMED -> malformed
+        ProviderFailureKind.EMPTY -> empty
+        ProviderFailureKind.UNKNOWN -> unknown
+    }
+}
 
 fun stringsFor(language: AppLanguage): ChandStrings =
     if (language == AppLanguage.FA) FaStrings else EnStrings

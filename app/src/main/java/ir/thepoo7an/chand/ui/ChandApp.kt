@@ -96,6 +96,7 @@ fun ChandApp(
 ) {
     val prefs by viewModel.preferences.collectAsStateWithLifecycle()
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+    val providerHealth by viewModel.providerHealth.collectAsStateWithLifecycle()
     val filteredAssets by viewModel.filteredAssets.collectAsStateWithLifecycle()
     val selectedCategory by viewModel.selectedCategory.collectAsStateWithLifecycle()
     val searchQuery by viewModel.searchQuery.collectAsStateWithLifecycle()
@@ -290,6 +291,7 @@ fun ChandApp(
                                     MarketFeedScreen(
                                         uiState = uiState,
                                         filteredAssets = filteredAssets,
+                                        providerHealth = providerHealth,
                                         prefs = prefs,
                                         strings = strings,
                                         selectedCategory = selectedCategory,
