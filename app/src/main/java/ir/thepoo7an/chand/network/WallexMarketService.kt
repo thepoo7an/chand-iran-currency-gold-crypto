@@ -23,7 +23,9 @@ import org.json.JSONObject
  * `0L` instead of borrowing the fetch time.
  */
 class WallexMarketService(
-    private val client: OkHttpClient = NetworkConfig.sharedClient
+    private val client: OkHttpClient = NetworkConfig.sharedClient,
+    /** Cooldown bookkeeping for the tracked refresh pipeline; `null` keeps the service stateless. */
+    private val health: ProviderHealthRegistry? = null
 ) {
 
     /** Live Toman/USD quotes keyed by base asset code (e.g. `BTC`, `USDT`). */
@@ -34,13 +36,17 @@ class WallexMarketService(
             val outcome = NetworkConfig.executeGetWithRetry(
                 client = client,
                 url = url,
-                profile = NetworkConfig.RequestProfile.FAST_QUOTE
+                profile = NetworkConfig.RequestProfile.FAST_QUOTE,
+                providerId = ProviderHealth.WALLEX,
+                health = health
             )
         ) {
             is NetworkOutcome.Success -> outcome.data
             is NetworkOutcome.HttpError, is NetworkOutcome.Failure -> return emptyMap()
         }
-        return parseQuotesPayload(raw, nowMillis)
+        return parseQuotesPayload(raw, nowMillis).also { quotes ->
+            health?.recordParsedPayload(ProviderHealth.WALLEX, raw, usable = quotes.isNotEmpty())
+        }
     }
 
     /** UDF history points in **Toman** for [symbol] (e.g. `BTCTMN`), oldest first. */
@@ -70,13 +76,17 @@ class WallexMarketService(
             val outcome = NetworkConfig.executeGetWithRetry(
                 client = client,
                 url = url,
-                profile = NetworkConfig.RequestProfile.HISTORY
+                profile = NetworkConfig.RequestProfile.HISTORY,
+                providerId = ProviderHealth.WALLEX,
+                health = health
             )
         ) {
             is NetworkOutcome.Success -> outcome.data
             is NetworkOutcome.HttpError, is NetworkOutcome.Failure -> return emptyList()
         }
-        return parseUdfPayload(raw, spikeThresholdPct = spikeThresholdPct)
+        return parseUdfPayload(raw, spikeThresholdPct = spikeThresholdPct).also { points ->
+            health?.recordParsedPayload(ProviderHealth.WALLEX, raw, usable = points.isNotEmpty())
+        }
     }
 
     companion object {

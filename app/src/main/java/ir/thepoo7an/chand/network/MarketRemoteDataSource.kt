@@ -27,11 +27,17 @@ import kotlin.math.abs
 
 class MarketRemoteDataSource(
     private val client: OkHttpClient = NetworkConfig.sharedClient,
+    /**
+     * Provider cooldown bookkeeping. The app's refresh pipeline passes [ProviderHealth.registry]; a
+     * standalone transport (tests, one-off probes) leaves it `null` and is never suppressed by a cooldown
+     * that another part of the process recorded.
+     */
+    private val health: ProviderHealthRegistry? = null,
     private val financialApi: FinancialApiService = FinancialApiService(client),
-    private val oilApi: OilApiService = OilApiService(client),
-    private val bitpinApi: BitpinMarketService = BitpinMarketService(client),
-    private val wallexApi: WallexMarketService = WallexMarketService(client),
-    private val nobitexApi: NobitexMarketService = NobitexMarketService(client)
+    private val oilApi: OilApiService = OilApiService(client, health = health),
+    private val bitpinApi: BitpinMarketService = BitpinMarketService(client, health = health),
+    private val wallexApi: WallexMarketService = WallexMarketService(client, health = health),
+    private val nobitexApi: NobitexMarketService = NobitexMarketService(client, health = health)
 ) : MarketDataSource {
 
     private val liveMarketDeduplicator = InFlightRequestDeduplicator<String, RemoteFetchResult>()
@@ -939,9 +945,18 @@ class MarketRemoteDataSource(
 
     private suspend fun executeGet(
         url: String,
-        profile: NetworkConfig.RequestProfile = NetworkConfig.profileForUrl(url)
+        profile: NetworkConfig.RequestProfile = NetworkConfig.profileForUrl(url),
+        providerId: String? = null
     ): String? =
-        when (val outcome = NetworkConfig.executeGetWithRetry(client = client, url = url, profile = profile)) {
+        when (
+            val outcome = NetworkConfig.executeGetWithRetry(
+                client = client,
+                url = url,
+                profile = profile,
+                providerId = providerId,
+                health = health
+            )
+        ) {
             is NetworkOutcome.Success -> outcome.data
             is NetworkOutcome.HttpError, is NetworkOutcome.Failure -> null
         }
@@ -952,9 +967,12 @@ class MarketRemoteDataSource(
             .replace("{ts}", nowMillis.toString())
         val raw = executeGet(
             url = url,
-            profile = NetworkConfig.RequestProfile.FAST_QUOTE
+            profile = NetworkConfig.RequestProfile.FAST_QUOTE,
+            providerId = ProviderHealth.TGJU
         ) ?: return emptyMap()
-        return parseTgjuQuotesPayload(raw, nowMillis)
+        return parseTgjuQuotesPayload(raw, nowMillis).also { quotes ->
+            health?.recordParsedPayload(ProviderHealth.TGJU, raw, usable = quotes.isNotEmpty())
+        }
     }
 
     private suspend fun fetchTgjuTablePoints(
@@ -975,9 +993,12 @@ class MarketRemoteDataSource(
         }
         val raw = executeGet(
             url = url,
-            profile = NetworkConfig.RequestProfile.HISTORY
+            profile = NetworkConfig.RequestProfile.HISTORY,
+            providerId = ProviderHealth.TGJU
         ) ?: return emptyList()
-        return parseTgjuTablePayload(raw, slug = slug, spikeThresholdPct = spikeThresholdPct)
+        return parseTgjuTablePayload(raw, slug = slug, spikeThresholdPct = spikeThresholdPct).also { points ->
+            health?.recordParsedPayload(ProviderHealth.TGJU, raw, usable = points.isNotEmpty())
+        }
     }
 
     private suspend fun fetchWallexQuotes(nowMillis: Long): Map<String, ExchangeQuote> =
@@ -1018,9 +1039,12 @@ class MarketRemoteDataSource(
         }
         val raw = executeGet(
             url = url,
-            profile = NetworkConfig.RequestProfile.FAST_QUOTE
+            profile = NetworkConfig.RequestProfile.FAST_QUOTE,
+            providerId = ProviderHealth.BINANCE
         ) ?: return emptyMap()
-        return parseBinanceQuotesPayload(raw, nowMillis)
+        return parseBinanceQuotesPayload(raw, nowMillis).also { quotes ->
+            health?.recordParsedPayload(ProviderHealth.BINANCE, raw, usable = quotes.isNotEmpty())
+        }
     }
 
     private suspend fun fetchBinanceKlines(
@@ -1045,9 +1069,12 @@ class MarketRemoteDataSource(
         }
         val raw = executeGet(
             url = url,
-            profile = NetworkConfig.RequestProfile.HISTORY
+            profile = NetworkConfig.RequestProfile.HISTORY,
+            providerId = ProviderHealth.BINANCE
         ) ?: return emptyList()
-        return parseBinanceKlinesPayload(raw, spikeThresholdPct = spikeThresholdPct)
+        return parseBinanceKlinesPayload(raw, spikeThresholdPct = spikeThresholdPct).also { points ->
+            health?.recordParsedPayload(ProviderHealth.BINANCE, raw, usable = points.isNotEmpty())
+        }
     }
 
     private suspend fun fetchCoinGeckoHistory(
@@ -1071,9 +1098,12 @@ class MarketRemoteDataSource(
         }
         val raw = executeGet(
             url = url,
-            profile = NetworkConfig.RequestProfile.HISTORY
+            profile = NetworkConfig.RequestProfile.HISTORY,
+            providerId = ProviderHealth.COINGECKO
         ) ?: return emptyList()
-        return parseCoinGeckoHistoryPayload(raw, spikeThresholdPct = spikeThresholdPct)
+        return parseCoinGeckoHistoryPayload(raw, spikeThresholdPct = spikeThresholdPct).also { points ->
+            health?.recordParsedPayload(ProviderHealth.COINGECKO, raw, usable = points.isNotEmpty())
+        }
     }
 
     private suspend fun fetchNobitexOrderbook(symbol: String, nowMillis: Long): Pair<Double, Long>? =

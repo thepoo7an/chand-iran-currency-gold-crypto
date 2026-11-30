@@ -377,7 +377,7 @@ class MarketViewModel(
         refreshJob = viewModelScope.launch {
             try {
                 val sync = try {
-                    repository.refreshMarket()
+                    repository.refreshMarket(manualBypass = !silent)
                 } catch (ce: CancellationException) {
                     throw ce
                 } catch (t: Throwable) {

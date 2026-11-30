@@ -25,7 +25,9 @@ import org.json.JSONObject
  * Contract fixtures: `app/src/test/resources/fixtures/nobitex/{orderbook,udf_history}.json`.
  */
 class NobitexMarketService(
-    private val client: OkHttpClient = NetworkConfig.sharedClient
+    private val client: OkHttpClient = NetworkConfig.sharedClient,
+    /** Cooldown bookkeeping for the tracked refresh pipeline; `null` keeps the service stateless. */
+    private val health: ProviderHealthRegistry? = null
 ) {
 
     /**
@@ -49,13 +51,17 @@ class NobitexMarketService(
             val outcome = NetworkConfig.executeGetWithRetry(
                 client = client,
                 url = url,
-                profile = NetworkConfig.RequestProfile.FAST_QUOTE
+                profile = NetworkConfig.RequestProfile.FAST_QUOTE,
+                providerId = ProviderHealth.NOBITEX,
+                health = health
             )
         ) {
             is NetworkOutcome.Success -> outcome.data
             is NetworkOutcome.HttpError, is NetworkOutcome.Failure -> return null
         }
-        return parseOrderbookPayload(raw, nowMillis)
+        return parseOrderbookPayload(raw, nowMillis).also { quote ->
+            health?.recordParsedPayload(ProviderHealth.NOBITEX, raw, usable = quote != null)
+        }
     }
 
     /**
@@ -84,13 +90,17 @@ class NobitexMarketService(
             val outcome = NetworkConfig.executeGetWithRetry(
                 client = client,
                 url = url,
-                profile = NetworkConfig.RequestProfile.HISTORY
+                profile = NetworkConfig.RequestProfile.HISTORY,
+                providerId = ProviderHealth.NOBITEX,
+                health = health
             )
         ) {
             is NetworkOutcome.Success -> outcome.data
             is NetworkOutcome.HttpError, is NetworkOutcome.Failure -> return emptyList()
         }
-        return parseUdfPayload(raw, spikeThresholdPct = spikeThresholdPct)
+        return parseUdfPayload(raw, spikeThresholdPct = spikeThresholdPct).also { points ->
+            health?.recordParsedPayload(ProviderHealth.NOBITEX, raw, usable = points.isNotEmpty())
+        }
     }
 
     companion object {

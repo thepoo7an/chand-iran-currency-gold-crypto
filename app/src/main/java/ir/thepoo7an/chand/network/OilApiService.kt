@@ -31,6 +31,8 @@ import kotlin.math.abs
  */
 class OilApiService(
     private val client: OkHttpClient = NetworkConfig.sharedClient,
+    /** Cooldown bookkeeping for the tracked refresh pipeline; `null` keeps the service stateless. */
+    private val health: ProviderHealthRegistry? = null,
     private val eiaApiKeyProvider: () -> String = { resolveConfiguredEiaApiKey() }
 ) {
     data class OilQuoteSnapshot(
@@ -148,13 +150,20 @@ class OilApiService(
                 val outcome = NetworkConfig.executeGetWithRetry(
                     client = client,
                     url = url,
-                    profile = NetworkConfig.RequestProfile.HISTORY
+                    profile = NetworkConfig.RequestProfile.HISTORY,
+                    providerId = ProviderHealth.OIL_YAHOO,
+                    health = health
                 )
                 if (outcome is NetworkOutcome.Success) {
                     val parsed = parseYahooChartHistoryPayload(
                         raw = outcome.data,
                         range = range,
                         nowMillis = nowMillis
+                    )
+                    health?.recordParsedPayload(
+                        ProviderHealth.OIL_YAHOO,
+                        outcome.data,
+                        usable = parsed.size >= 3
                     )
                     if (parsed.size >= 3) {
                         return@execute parsed to SOURCE_YAHOO
@@ -187,11 +196,18 @@ class OilApiService(
         val outcome = NetworkConfig.executeGetWithRetry(
             client = client,
             url = url,
-            profile = NetworkConfig.RequestProfile.FAST_QUOTE
+            profile = NetworkConfig.RequestProfile.FAST_QUOTE,
+            providerId = ProviderHealth.OIL_CNBC,
+            health = health
         )
         return when (outcome) {
             is NetworkOutcome.Success -> {
                 val parsed = parseCnbcQuotesPayload(outcome.data, nowMillis)
+                health?.recordParsedPayload(
+                    ProviderHealth.OIL_CNBC,
+                    outcome.data,
+                    usable = parsed.isNotEmpty()
+                )
                 parsed.takeIf { it.isNotEmpty() }
             }
             is NetworkOutcome.HttpError, is NetworkOutcome.Failure -> null
@@ -213,7 +229,9 @@ class OilApiService(
             val outcome = NetworkConfig.executeGetWithRetry(
                 client = client,
                 url = url,
-                profile = NetworkConfig.RequestProfile.FAST_QUOTE
+                profile = NetworkConfig.RequestProfile.FAST_QUOTE,
+                providerId = ProviderHealth.OIL_YAHOO,
+                health = health
             )
             if (outcome is NetworkOutcome.Success) {
                 val snap = parseYahooChartQuotePayload(
@@ -221,6 +239,11 @@ class OilApiService(
                     assetId = assetId,
                     nowMillis = nowMillis,
                     isPrimary = true
+                )
+                health?.recordParsedPayload(
+                    ProviderHealth.OIL_YAHOO,
+                    outcome.data,
+                    usable = snap != null
                 )
                 if (snap != null) return snap
             }
