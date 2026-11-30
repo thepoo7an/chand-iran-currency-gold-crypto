@@ -29,6 +29,7 @@ import ir.thepoo7an.chand.network.MarketValidationConfig
 import ir.thepoo7an.chand.network.NetworkAvailability
 import ir.thepoo7an.chand.network.PriceEvidence
 import ir.thepoo7an.chand.network.ProviderHealth
+import ir.thepoo7an.chand.network.ProviderHealthRecord
 import ir.thepoo7an.chand.network.ProviderHealthRegistry
 import ir.thepoo7an.chand.network.RemoteConfigService
 import ir.thepoo7an.chand.util.AppLog
@@ -71,6 +72,7 @@ class MarketRepository(
     val preferencesFlow: Flow<AppPreferences> = prefsRepo.preferencesFlow
     val remoteConfigFlow: Flow<RemoteAppConfig> = prefsRepo.remoteConfigFlow
     val priceAlertsFlow: Flow<List<PriceAlert>> = prefsRepo.priceAlertsFlow
+    val providerHealthFlow: Flow<List<ProviderHealthRecord>> = prefsRepo.providerHealthFlow
 
     suspend fun loadCached(): CachedMarketSnapshot? = prefsRepo.loadCachedSnapshot()
 

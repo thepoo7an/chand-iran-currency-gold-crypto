@@ -14,6 +14,7 @@ import ir.thepoo7an.chand.model.AppPreferences
 import ir.thepoo7an.chand.model.AssetCategory
 import ir.thepoo7an.chand.model.AssetHistoryPoint
 import ir.thepoo7an.chand.model.DataFreshness
+import ir.thepoo7an.chand.network.ProviderHealthRecord
 import ir.thepoo7an.chand.network.PriceEvidence
 import ir.thepoo7an.chand.network.MarketValidationConfig
 import ir.thepoo7an.chand.model.MarketAsset
@@ -110,6 +111,13 @@ class MarketViewModel(
     )
 
     val priceAlerts: StateFlow<List<PriceAlert>> = repository.priceAlertsFlow.stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.Eagerly,
+        initialValue = emptyList()
+    )
+
+    /** Persisted provider health; the sources sheet derives "not answering right now" from it. */
+    val providerHealth: StateFlow<List<ProviderHealthRecord>> = repository.providerHealthFlow.stateIn(
         scope = viewModelScope,
         started = SharingStarted.Eagerly,
         initialValue = emptyList()

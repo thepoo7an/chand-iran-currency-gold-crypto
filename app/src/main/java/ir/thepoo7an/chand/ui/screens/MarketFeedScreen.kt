@@ -98,6 +98,7 @@ import ir.thepoo7an.chand.model.MarketAsset
 import ir.thepoo7an.chand.model.MarketUiState
 import ir.thepoo7an.chand.model.RemoteLiveNotice
 import ir.thepoo7an.chand.model.ThemeMode
+import ir.thepoo7an.chand.network.ProviderHealthRecord
 import ir.thepoo7an.chand.network.FreshnessAgeTier
 import ir.thepoo7an.chand.network.FreshnessTimeFormatter
 import ir.thepoo7an.chand.network.MarketComparisonHelper
@@ -106,6 +107,7 @@ import ir.thepoo7an.chand.ui.components.AssetBadge
 import ir.thepoo7an.chand.ui.components.AssetTrendPresentation
 import ir.thepoo7an.chand.ui.components.MarketSourcesSheet
 import ir.thepoo7an.chand.ui.components.MarketSourcesSummary
+import ir.thepoo7an.chand.ui.components.ProviderOutageSummary
 import ir.thepoo7an.chand.ui.components.MiniSparkline
 import ir.thepoo7an.chand.ui.strings.ChandStrings
 import ir.thepoo7an.chand.ui.strings.NumberFormatters
@@ -125,6 +127,7 @@ fun MarketFeedScreen(
     prefs: AppPreferences,
     strings: ChandStrings,
     selectedCategory: AssetCategory,
+    providerHealth: List<ProviderHealthRecord> = emptyList(),
     searchQuery: String,
     liveNotice: RemoteLiveNotice? = null,
     dismissedNoticeId: String = "",
@@ -769,8 +772,14 @@ fun MarketFeedScreen(
         // The provider list, with fetch times and the assets each provider feeds, lives behind the
         // info button so the feed itself only ever says "Sources: N".
         if (showSourcesSheet) {
+            // Read once when the sheet opens: an outage list that reshuffles under the user's finger is worse
+            // than one that is a few seconds old.
+            val outages = remember(providerHealth, isFa) {
+                ProviderOutageSummary.build(providerHealth, nowMillis = System.currentTimeMillis(), isFa = isFa)
+            }
             MarketSourcesSheet(
                 groups = providerGroups,
+                outages = outages,
                 prefs = prefs,
                 strings = strings,
                 onDismiss = { showSourcesSheet = false }

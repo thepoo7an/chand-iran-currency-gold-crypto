@@ -2,6 +2,7 @@ package ir.thepoo7an.chand.ui.strings
 
 import ir.thepoo7an.chand.model.AppLanguage
 import ir.thepoo7an.chand.model.AssetCategory
+import ir.thepoo7an.chand.network.ProviderFailureKind
 import ir.thepoo7an.chand.network.UpdateErrorReason
 import java.text.DecimalFormat
 import java.text.DecimalFormatSymbols
@@ -260,8 +261,34 @@ data class ChandStrings(
     /** Label for a dollar-pegged stablecoin, e.g. "$1 = peg" / «ثابت $۱». */
     val stablecoinPegLabel: String = "\$1 = peg",
     /** One-word marker for a quote that is not fresh, used by the widgets instead of a clock. */
-    val staleShortLabel: String = "stale"
+    val staleShortLabel: String = "stale",
+    /** Section of the sources sheet listing providers whose latest attempt failed. */
+    val sourcesOutageTitle: String = "Not answering right now",
+    val sourcesOutageHint: String = "Prices from these providers may be older; the last valid price is kept.",
+    val sourcesLastSuccessLabel: String = "Last success",
+    val sourcesNeverSucceeded: String = "not recorded",
+    val sourcesPausedUntilLabel: String = "Retry after",
+    val outageBlocked: String = "Access refused (HTTP 403/451)",
+    val outageUnreachable: String = "Unreachable (possibly filtered)",
+    val outageOffline: String = "No internet connection",
+    val outageTimeout: String = "Timed out",
+    val outageServerError: String = "Server error",
+    val outageMalformed: String = "Unusable response",
+    val outageEmpty: String = "No price published",
+    val outageUnknown: String = "Unknown error"
 ) {
+    /** Why a provider is listed under [sourcesOutageTitle]. */
+    fun outageReason(kind: ProviderFailureKind): String = when (kind) {
+        ProviderFailureKind.BLOCKED -> outageBlocked
+        ProviderFailureKind.UNREACHABLE -> outageUnreachable
+        ProviderFailureKind.OFFLINE -> outageOffline
+        ProviderFailureKind.TIMEOUT -> outageTimeout
+        ProviderFailureKind.HTTP_5XX -> outageServerError
+        ProviderFailureKind.MALFORMED -> outageMalformed
+        ProviderFailureKind.EMPTY -> outageEmpty
+        ProviderFailureKind.UNKNOWN -> outageUnknown
+    }
+
     /** "+3" suffix for a provider row that feeds more assets than the row can list. */
     fun sourcesMoreCount(count: Int): String = "+" + count
     fun categoryLabel(category: AssetCategory): String = when (category) {
@@ -532,7 +559,20 @@ val FaStrings = ChandStrings(
     sourcesInfoAction = "نمایش منابع داده",
     sourcesListSeparator = "، ",
     stablecoinPegLabel = "ثابت \$۱",
-    staleShortLabel = "کهنه"
+    staleShortLabel = "کهنه",
+    sourcesOutageTitle = "منابعی که الان پاسخ نمی‌دهند",
+    sourcesOutageHint = "قیمت این منابع ممکن است قدیمی‌تر باشد؛ آخرین قیمت معتبر نگه داشته می‌شود.",
+    sourcesLastSuccessLabel = "آخرین پاسخ موفق",
+    sourcesNeverSucceeded = "ثبت نشده",
+    sourcesPausedUntilLabel = "تلاش دوباره بعد از",
+    outageBlocked = "دسترسی رد شد (HTTP 403/451)",
+    outageUnreachable = "در دسترس نیست (احتمالاً فیلتر)",
+    outageOffline = "اتصال اینترنت برقرار نیست",
+    outageTimeout = "زمان پاسخ تمام شد",
+    outageServerError = "خطای سرور",
+    outageMalformed = "پاسخ قابل استفاده نبود",
+    outageEmpty = "قیمتی منتشر نشد",
+    outageUnknown = "خطای نامشخص"
 )
 
 val EnStrings = ChandStrings(
@@ -777,7 +817,20 @@ val EnStrings = ChandStrings(
     sourcesInfoAction = "Show data sources",
     sourcesListSeparator = ", ",
     stablecoinPegLabel = "\$1 = peg",
-    staleShortLabel = "stale"
+    staleShortLabel = "stale",
+    sourcesOutageTitle = "Not answering right now",
+    sourcesOutageHint = "Prices from these providers may be older; the last valid price is kept.",
+    sourcesLastSuccessLabel = "Last success",
+    sourcesNeverSucceeded = "not recorded",
+    sourcesPausedUntilLabel = "Retry after",
+    outageBlocked = "Access refused (HTTP 403/451)",
+    outageUnreachable = "Unreachable (possibly filtered)",
+    outageOffline = "No internet connection",
+    outageTimeout = "Timed out",
+    outageServerError = "Server error",
+    outageMalformed = "Unusable response",
+    outageEmpty = "No price published",
+    outageUnknown = "Unknown error"
 )
 
 fun stringsFor(language: AppLanguage): ChandStrings =
