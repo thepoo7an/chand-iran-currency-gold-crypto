@@ -262,32 +262,15 @@ data class ChandStrings(
     val stablecoinPegLabel: String = "\$1 = peg",
     /** One-word marker for a quote that is not fresh, used by the widgets instead of a clock. */
     val staleShortLabel: String = "stale",
-    /** Section of the sources sheet listing providers whose latest attempt failed. */
-    val sourcesOutageTitle: String = "Not answering right now",
-    val sourcesOutageHint: String = "Prices from these providers may be older; the last valid price is kept.",
-    val sourcesLastSuccessLabel: String = "Last success",
-    val sourcesNeverSucceeded: String = "not recorded",
-    val sourcesPausedUntilLabel: String = "Retry after",
-    val outageBlocked: String = "Access refused (HTTP 403/451)",
-    val outageUnreachable: String = "Unreachable (possibly filtered)",
-    val outageOffline: String = "No internet connection",
-    val outageTimeout: String = "Timed out",
-    val outageServerError: String = "Server error",
-    val outageMalformed: String = "Unusable response",
-    val outageEmpty: String = "No price published",
-    val outageUnknown: String = "Unknown error"
+    /**
+     * The sources sheet's "not answering right now" section. Grouped in one value on purpose: ChandStrings
+     * already sits near the JVM's 255-slot limit for its synthetic default-arguments constructor, so new
+     * strings must not be added as individual parameters.
+     */
+    val outage: SourceOutageStrings = SourceOutageStrings()
 ) {
-    /** Why a provider is listed under [sourcesOutageTitle]. */
-    fun outageReason(kind: ProviderFailureKind): String = when (kind) {
-        ProviderFailureKind.BLOCKED -> outageBlocked
-        ProviderFailureKind.UNREACHABLE -> outageUnreachable
-        ProviderFailureKind.OFFLINE -> outageOffline
-        ProviderFailureKind.TIMEOUT -> outageTimeout
-        ProviderFailureKind.HTTP_5XX -> outageServerError
-        ProviderFailureKind.MALFORMED -> outageMalformed
-        ProviderFailureKind.EMPTY -> outageEmpty
-        ProviderFailureKind.UNKNOWN -> outageUnknown
-    }
+    /** Why a provider is listed under [SourceOutageStrings.title]. */
+    fun outageReason(kind: ProviderFailureKind): String = outage.reason(kind)
 
     /** "+3" suffix for a provider row that feeds more assets than the row can list. */
     fun sourcesMoreCount(count: Int): String = "+" + count
@@ -560,19 +543,21 @@ val FaStrings = ChandStrings(
     sourcesListSeparator = "، ",
     stablecoinPegLabel = "ثابت \$۱",
     staleShortLabel = "کهنه",
-    sourcesOutageTitle = "منابعی که الان پاسخ نمی‌دهند",
-    sourcesOutageHint = "قیمت این منابع ممکن است قدیمی‌تر باشد؛ آخرین قیمت معتبر نگه داشته می‌شود.",
-    sourcesLastSuccessLabel = "آخرین پاسخ موفق",
-    sourcesNeverSucceeded = "ثبت نشده",
-    sourcesPausedUntilLabel = "تلاش دوباره بعد از",
-    outageBlocked = "دسترسی رد شد (HTTP 403/451)",
-    outageUnreachable = "در دسترس نیست (احتمالاً فیلتر)",
-    outageOffline = "اتصال اینترنت برقرار نیست",
-    outageTimeout = "زمان پاسخ تمام شد",
-    outageServerError = "خطای سرور",
-    outageMalformed = "پاسخ قابل استفاده نبود",
-    outageEmpty = "قیمتی منتشر نشد",
-    outageUnknown = "خطای نامشخص"
+    outage = SourceOutageStrings(
+        title = "منابعی که الان پاسخ نمی‌دهند",
+        hint = "قیمت این منابع ممکن است قدیمی‌تر باشد؛ آخرین قیمت معتبر نگه داشته می‌شود.",
+        lastSuccessLabel = "آخرین پاسخ موفق",
+        neverSucceeded = "ثبت نشده",
+        pausedUntilLabel = "تلاش دوباره بعد از",
+        blocked = "دسترسی رد شد (HTTP 403/451)",
+        unreachable = "در دسترس نیست (احتمالاً فیلتر)",
+        offline = "اتصال اینترنت برقرار نیست",
+        timeout = "زمان پاسخ تمام شد",
+        serverError = "خطای سرور",
+        malformed = "پاسخ قابل استفاده نبود",
+        empty = "قیمتی منتشر نشد",
+        unknown = "خطای نامشخص"
+    )
 )
 
 val EnStrings = ChandStrings(
@@ -818,20 +803,36 @@ val EnStrings = ChandStrings(
     sourcesListSeparator = ", ",
     stablecoinPegLabel = "\$1 = peg",
     staleShortLabel = "stale",
-    sourcesOutageTitle = "Not answering right now",
-    sourcesOutageHint = "Prices from these providers may be older; the last valid price is kept.",
-    sourcesLastSuccessLabel = "Last success",
-    sourcesNeverSucceeded = "not recorded",
-    sourcesPausedUntilLabel = "Retry after",
-    outageBlocked = "Access refused (HTTP 403/451)",
-    outageUnreachable = "Unreachable (possibly filtered)",
-    outageOffline = "No internet connection",
-    outageTimeout = "Timed out",
-    outageServerError = "Server error",
-    outageMalformed = "Unusable response",
-    outageEmpty = "No price published",
-    outageUnknown = "Unknown error"
+    outage = SourceOutageStrings()
 )
+
+/** Strings for the sources sheet's "not answering right now" section; the defaults are English. */
+data class SourceOutageStrings(
+    val title: String = "Not answering right now",
+    val hint: String = "Prices from these providers may be older; the last valid price is kept.",
+    val lastSuccessLabel: String = "Last success",
+    val neverSucceeded: String = "not recorded",
+    val pausedUntilLabel: String = "Retry after",
+    val blocked: String = "Access refused (HTTP 403/451)",
+    val unreachable: String = "Unreachable (possibly filtered)",
+    val offline: String = "No internet connection",
+    val timeout: String = "Timed out",
+    val serverError: String = "Server error",
+    val malformed: String = "Unusable response",
+    val empty: String = "No price published",
+    val unknown: String = "Unknown error"
+) {
+    fun reason(kind: ProviderFailureKind): String = when (kind) {
+        ProviderFailureKind.BLOCKED -> blocked
+        ProviderFailureKind.UNREACHABLE -> unreachable
+        ProviderFailureKind.OFFLINE -> offline
+        ProviderFailureKind.TIMEOUT -> timeout
+        ProviderFailureKind.HTTP_5XX -> serverError
+        ProviderFailureKind.MALFORMED -> malformed
+        ProviderFailureKind.EMPTY -> empty
+        ProviderFailureKind.UNKNOWN -> unknown
+    }
+}
 
 fun stringsFor(language: AppLanguage): ChandStrings =
     if (language == AppLanguage.FA) FaStrings else EnStrings

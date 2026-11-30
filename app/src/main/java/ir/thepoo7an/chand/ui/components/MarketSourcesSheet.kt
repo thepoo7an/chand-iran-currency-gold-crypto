@@ -348,7 +348,7 @@ internal fun MarketSourcesContent(
                             .testTag("sources_outage_header")
                     ) {
                         Text(
-                            text = strings.sourcesOutageTitle,
+                            text = strings.outage.title,
                             style = MaterialTheme.typography.titleSmall,
                             fontWeight = FontWeight.SemiBold,
                             color = MaterialTheme.colorScheme.error,
@@ -356,7 +356,7 @@ internal fun MarketSourcesContent(
                             modifier = Modifier.fillMaxWidth()
                         )
                         Text(
-                            text = strings.sourcesOutageHint,
+                            text = strings.outage.hint,
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             textAlign = textAlign,
@@ -367,7 +367,7 @@ internal fun MarketSourcesContent(
                 items(outages, key = { it.key }) { outage ->
                     val lastSuccess = ProviderOutageSummary
                         .formatMoment(outage.lastSuccessMillis, nowMillis, usePersianDigits)
-                        .ifEmpty { strings.sourcesNeverSucceeded }
+                        .ifEmpty { strings.outage.neverSucceeded }
                     val pausedUntil = ProviderOutageSummary
                         .formatMoment(outage.pausedUntilMillis, nowMillis, usePersianDigits)
                     Column(
@@ -395,10 +395,10 @@ internal fun MarketSourcesContent(
                         )
                         Text(
                             text = buildString {
-                                append(strings.sourcesLastSuccessLabel).append(": ").append(lastSuccess)
+                                append(strings.outage.lastSuccessLabel).append(": ").append(lastSuccess)
                                 if (pausedUntil.isNotEmpty()) {
                                     append(strings.sourcesListSeparator)
-                                    append(strings.sourcesPausedUntilLabel).append(": ").append(pausedUntil)
+                                    append(strings.outage.pausedUntilLabel).append(": ").append(pausedUntil)
                                 }
                             },
                             style = MaterialTheme.typography.bodySmall,
