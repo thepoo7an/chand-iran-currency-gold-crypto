@@ -75,6 +75,26 @@ android {
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
   }
 
+  // One APK per distribution channel. Both flavors keep the same applicationId, signing key and
+  // versionCode scheme, so a store install and a GitHub install are the same app to Android (they
+  // cannot be installed side by side). See docs/store-distribution.md.
+  flavorDimensions += "distribution"
+  productFlavors {
+    create("github") {
+      dimension = "distribution"
+      isDefault = true
+      buildConfigField("String", "DISTRIBUTION", "\"github\"")
+      buildConfigField("boolean", "SELF_UPDATE_ENABLED", "true")
+    }
+    create("store") {
+      dimension = "distribution"
+      // Cafe Bazaar / Myket own updates: no GitHub release checks, no APK downloads, and no
+      // REQUEST_INSTALL_PACKAGES (removed in src/store/AndroidManifest.xml).
+      buildConfigField("String", "DISTRIBUTION", "\"store\"")
+      buildConfigField("boolean", "SELF_UPDATE_ENABLED", "false")
+    }
+  }
+
   // Do not remove or modify these signingConfigs. They are necessary for building, installing,
   // and updating Android apps in AI Studio.
   signingConfigs {

@@ -207,17 +207,17 @@
 ### دستورات ساخت و تست
 ```bash
 # اجرای تست‌های واحد و Robolectric
-./gradlew :app:testDebugUnitTest
+./gradlew :app:testGithubDebugUnitTest
 
 # ساخت نسخه دیباگ (APK)
-./gradlew :app:assembleDebug
+./gradlew :app:assembleGithubDebug
 
 # ساخت نسخه‌های انتشار با تفکیک معماری (Universal + arm64-v8a + armeabi-v7a)
 KEYSTORE_PATH=/path/to/your-upload-key.jks \
 STORE_PASSWORD=your_store_password \
 KEY_PASSWORD=your_key_password \
 CERT_SHA256=<your_release_cert_sha256> \
-./gradlew :app:assembleRelease -PenableAbiSplits=true
+./gradlew :app:assembleGithubRelease -PenableAbiSplits=true
 ```
 
 ### انتشار نسخه (Publish policy)

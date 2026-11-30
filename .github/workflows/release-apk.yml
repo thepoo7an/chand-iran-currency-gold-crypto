@@ -126,7 +126,7 @@ jobs:
         continue-on-error: true
         run: |
           set -o pipefail
-          ./gradlew :app:testDebugUnitTest --stacktrace 2>&1 | tee "$RUNNER_TEMP/gradle-tests.log"
+          ./gradlew :app:testGithubDebugUnitTest --stacktrace 2>&1 | tee "$RUNNER_TEMP/gradle-tests.log"
 
       # Raw job logs are not always retrievable through the API (the step log download fails with an
       # opaque EOF), so the failing test/compiler errors are surfaced as annotations. Same contract as
@@ -134,7 +134,7 @@ jobs:
       - name: Summarise test failures as annotations
         if: steps.unit_tests.outcome == 'failure'
         run: |
-          for x in app/build/test-results/testDebugUnitTest/TEST-*.xml; do
+          for x in app/build/test-results/testGithubDebugUnitTest/TEST-*.xml; do
             [ -f "$x" ] || continue
             awk '/<testcase / { if (match($0, /name="[^"]*"/)) n = substr($0, RSTART + 6, RLENGTH - 7) }
                  /<failure /  { if (match($0, /message="[^"]*"/)) {
@@ -143,12 +143,12 @@ jobs:
                                   print n " :: " m } }' "$x"
           done | head -8 | cut -c1-1200 | sed 's/%/%25/g' | sed 's/^/::error::/'
           # The message alone is often "java.lang.AssertionError"; the first frames say where and why.
-          for x in app/build/test-results/testDebugUnitTest/TEST-*.xml; do
+          for x in app/build/test-results/testGithubDebugUnitTest/TEST-*.xml; do
             [ -f "$x" ] || continue
             awk '/<failure / { inside = 1; next } /<\/failure>/ { inside = 0 } inside && match($0, /^[[:space:]]*at /) && frames < 4 { print; frames++ }' "$x"
           done | head -12 | cut -c1-400 | sed 's/%/%25/g' | sed 's/^/::error::/'
           grep -E "^e: " "$RUNNER_TEMP/gradle-tests.log" | head -3 | sed 's/%/%25/g' | sed 's/^/::error::/'
-          echo "::error::Unit & Robolectric tests failed (./gradlew :app:testDebugUnitTest)."
+          echo "::error::Unit & Robolectric tests failed (./gradlew :app:testGithubDebugUnitTest)."
           exit 1
 
       - name: Upload test reports (failure only)
@@ -293,21 +293,21 @@ jobs:
 
       - name: Build Universal, arm64-v8a, armeabi-v7a Release APKs & Debug APK
         run: |
-          if ! ./gradlew :app:assembleDebug --stacktrace; then
-            echo "::error::Debug APK build failed (./gradlew :app:assembleDebug). Expand this step log for details."
+          if ! ./gradlew :app:assembleGithubDebug --stacktrace; then
+            echo "::error::Debug APK build failed (./gradlew :app:assembleGithubDebug). Expand this step log for details."
             exit 1
           fi
-          if ! ./gradlew :app:assembleRelease -PenableAbiSplits=true --stacktrace; then
-            echo "::error::Release APK build failed (./gradlew :app:assembleRelease -PenableAbiSplits=true). Expand this step log for details."
+          if ! ./gradlew :app:assembleGithubRelease -PenableAbiSplits=true --stacktrace; then
+            echo "::error::Release APK build failed (./gradlew :app:assembleGithubRelease -PenableAbiSplits=true). Expand this step log for details."
             exit 1
           fi
           mkdir -p dist
-          cp app/build/outputs/apk/debug/app-debug.apk dist/Nerkhnama-debug.apk
-          cp app/build/outputs/apk/release/app-universal-release.apk dist/Nerkhnama-universal-release.apk
-          cp app/build/outputs/apk/release/app-arm64-v8a-release.apk dist/Nerkhnama-arm64-v8a-release.apk
-          cp app/build/outputs/apk/release/app-armeabi-v7a-release.apk dist/Nerkhnama-armeabi-v7a-release.apk
-          if [ -f app/build/outputs/mapping/release/mapping.txt ]; then
-            cp app/build/outputs/mapping/release/mapping.txt dist/mapping.txt
+          cp app/build/outputs/apk/github/debug/app-github-debug.apk dist/Nerkhnama-debug.apk
+          cp app/build/outputs/apk/github/release/app-github-universal-release.apk dist/Nerkhnama-universal-release.apk
+          cp app/build/outputs/apk/github/release/app-github-arm64-v8a-release.apk dist/Nerkhnama-arm64-v8a-release.apk
+          cp app/build/outputs/apk/github/release/app-github-armeabi-v7a-release.apk dist/Nerkhnama-armeabi-v7a-release.apk
+          if [ -f app/build/outputs/mapping/githubRelease/mapping.txt ]; then
+            cp app/build/outputs/mapping/githubRelease/mapping.txt dist/mapping.txt
             echo "HAS_R8_MAPPING=true" >> "$GITHUB_ENV"
           else
             echo "HAS_R8_MAPPING=false" >> "$GITHUB_ENV"

@@ -70,6 +70,7 @@ import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.minimumInteractiveComponentSize
 import ir.thepoo7an.chand.BuildConfig
+import ir.thepoo7an.chand.DistributionChannel
 import ir.thepoo7an.chand.model.AppLanguage
 import ir.thepoo7an.chand.model.AppPreferences
 import ir.thepoo7an.chand.model.DataFreshness
@@ -1107,276 +1108,280 @@ fun SettingsSheet(
                                     )
                                 }
                             }
-                            Button(
-                                onClick = { onCheckForUpdates(repoInput) },
-                                enabled = updateState !is AppUpdateState.Checking,
-                                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
-                                modifier = Modifier.testTag("check_updates_button")
-                            ) {
-                                if (updateState is AppUpdateState.Checking) {
-                                    CircularProgressIndicator(
-                                        strokeWidth = 2.dp,
-                                        modifier = Modifier
-                                            .width(16.dp)
-                                            .height(16.dp)
-                                    )
-                                    Spacer(modifier = Modifier.width(6.dp))
-                                    Text(text = strings.checkingUpdatesLabel, fontSize = 12.sp)
-                                } else {
-                                    Text(text = strings.checkUpdatesButton, fontSize = 12.sp)
+                            if (DistributionChannel.selfUpdateEnabled) {
+                                Button(
+                                    onClick = { onCheckForUpdates(repoInput) },
+                                    enabled = updateState !is AppUpdateState.Checking,
+                                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
+                                    modifier = Modifier.testTag("check_updates_button")
+                                ) {
+                                    if (updateState is AppUpdateState.Checking) {
+                                        CircularProgressIndicator(
+                                            strokeWidth = 2.dp,
+                                            modifier = Modifier
+                                                .width(16.dp)
+                                                .height(16.dp)
+                                        )
+                                        Spacer(modifier = Modifier.width(6.dp))
+                                        Text(text = strings.checkingUpdatesLabel, fontSize = 12.sp)
+                                    } else {
+                                        Text(text = strings.checkUpdatesButton, fontSize = 12.sp)
+                                    }
                                 }
                             }
                         }
 
-                        OutlinedTextField(
-                            value = repoInput,
-                            onValueChange = { newVal ->
-                                repoInput = newVal
-                                if (AppUpdateService.parseRepoSlug(newVal) != null &&
-                                    newVal.trim() != prefs.githubRepoSlug
-                                ) {
-                                    onSetGithubRepoSlug(newVal.trim())
-                                }
-                            },
-                            singleLine = true,
-                            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
-                            keyboardActions = KeyboardActions(
-                                onDone = {
-                                    if (repoInput.trim().isNotBlank()) {
-                                        onSetGithubRepoSlug(repoInput.trim())
+                        if (DistributionChannel.selfUpdateEnabled) {
+                            OutlinedTextField(
+                                value = repoInput,
+                                onValueChange = { newVal ->
+                                    repoInput = newVal
+                                    if (AppUpdateService.parseRepoSlug(newVal) != null &&
+                                        newVal.trim() != prefs.githubRepoSlug
+                                    ) {
+                                        onSetGithubRepoSlug(newVal.trim())
                                     }
-                                }
-                            ),
-                            label = { Text(strings.githubRepoLabel, fontSize = 12.sp) },
-                            placeholder = { Text(strings.githubRepoPlaceholder, fontSize = 12.sp) },
-                            shape = RoundedCornerShape(12.dp),
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .testTag("github_repo_input")
-                        )
+                                },
+                                singleLine = true,
+                                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                                keyboardActions = KeyboardActions(
+                                    onDone = {
+                                        if (repoInput.trim().isNotBlank()) {
+                                            onSetGithubRepoSlug(repoInput.trim())
+                                        }
+                                    }
+                                ),
+                                label = { Text(strings.githubRepoLabel, fontSize = 12.sp) },
+                                placeholder = { Text(strings.githubRepoPlaceholder, fontSize = 12.sp) },
+                                shape = RoundedCornerShape(12.dp),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .testTag("github_repo_input")
+                            )
 
-                        when (updateState) {
-                            is AppUpdateState.UpdateAvailable -> {
-                                val info = updateState.info
-                                val sizeLabel = formatApkBytes(info.matchedApkSizeBytes, prefs.usePersianDigits)
-                                val parsedSections = remember(info.releaseNotes) {
-                                    AppUpdateService.parseReleaseNotes(info.releaseNotes)
-                                }
-                                val previewItems = remember(parsedSections) {
-                                    parsedSections.flatMap { it.items }.take(4)
-                                }
-                                val isDownloadingThis = updateDownloadState is AppUpdateDownloadState.Downloading &&
-                                    updateDownloadState.info.latestVersionName == info.latestVersionName
-                                val readyThis = (updateDownloadState as? AppUpdateDownloadState.ReadyToInstall)?.takeIf {
-                                    it.info.latestVersionName == info.latestVersionName
-                                }
-                                val errorThis = (updateDownloadState as? AppUpdateDownloadState.Error)?.takeIf {
-                                    it.info.latestVersionName == info.latestVersionName
-                                }
-                                val canInstallApps = AppUpdateInstaller.canRequestPackageInstalls(context)
+                            when (updateState) {
+                                is AppUpdateState.UpdateAvailable -> {
+                                    val info = updateState.info
+                                    val sizeLabel = formatApkBytes(info.matchedApkSizeBytes, prefs.usePersianDigits)
+                                    val parsedSections = remember(info.releaseNotes) {
+                                        AppUpdateService.parseReleaseNotes(info.releaseNotes)
+                                    }
+                                    val previewItems = remember(parsedSections) {
+                                        parsedSections.flatMap { it.items }.take(4)
+                                    }
+                                    val isDownloadingThis = updateDownloadState is AppUpdateDownloadState.Downloading &&
+                                        updateDownloadState.info.latestVersionName == info.latestVersionName
+                                    val readyThis = (updateDownloadState as? AppUpdateDownloadState.ReadyToInstall)?.takeIf {
+                                        it.info.latestVersionName == info.latestVersionName
+                                    }
+                                    val errorThis = (updateDownloadState as? AppUpdateDownloadState.Error)?.takeIf {
+                                        it.info.latestVersionName == info.latestVersionName
+                                    }
+                                    val canInstallApps = AppUpdateInstaller.canRequestPackageInstalls(context)
 
-                                Text(
-                                    text = "${strings.updateAvailableTitle}: v${info.latestVersionName}" +
-                                        (info.latestVersionCode?.let { " (Build $it)" } ?: ""),
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    fontWeight = FontWeight.Bold,
-                                    color = marketColors.gain
-                                )
-                                Text(
-                                    text = if (sizeLabel.isNotBlank()) "${info.matchedApkName} • $sizeLabel" else info.matchedApkName,
-                                    style = MaterialTheme.typography.labelMedium,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
+                                    Text(
+                                        text = "${strings.updateAvailableTitle}: v${info.latestVersionName}" +
+                                            (info.latestVersionCode?.let { " (Build $it)" } ?: ""),
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        fontWeight = FontWeight.Bold,
+                                        color = marketColors.gain
+                                    )
+                                    Text(
+                                        text = if (sizeLabel.isNotBlank()) "${info.matchedApkName} • $sizeLabel" else info.matchedApkName,
+                                        style = MaterialTheme.typography.labelMedium,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
 
-                                if (previewItems.isNotEmpty()) {
-                                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                                        Text(
-                                            text = strings.changelogTitle,
-                                            style = MaterialTheme.typography.labelMedium,
-                                            fontWeight = FontWeight.Bold,
-                                            color = MaterialTheme.colorScheme.onSurface
-                                        )
-                                        previewItems.forEach { item ->
+                                    if (previewItems.isNotEmpty()) {
+                                        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                            Text(
+                                                text = strings.changelogTitle,
+                                                style = MaterialTheme.typography.labelMedium,
+                                                fontWeight = FontWeight.Bold,
+                                                color = MaterialTheme.colorScheme.onSurface
+                                            )
+                                            previewItems.forEach { item ->
+                                                Row(
+                                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                                    verticalAlignment = Alignment.Top
+                                                ) {
+                                                    Box(
+                                                        modifier = Modifier
+                                                            .padding(top = 6.dp)
+                                                            .size(5.dp)
+                                                            .clip(CircleShape)
+                                                            .background(marketColors.gain)
+                                                    )
+                                                    Text(
+                                                        text = item,
+                                                        style = MaterialTheme.typography.bodySmall,
+                                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                        maxLines = 2
+                                                    )
+                                                }
+                                            }
+                                        }
+                                    }
+
+                                    if (isDownloadingThis) {
+                                        val downloading = updateDownloadState as AppUpdateDownloadState.Downloading
+                                        val fraction = downloading.progressFraction
+                                        if (fraction != null) {
+                                            LinearProgressIndicator(
+                                                progress = { fraction },
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .height(6.dp)
+                                                    .clip(RoundedCornerShape(99.dp))
+                                            )
+                                        } else {
+                                            LinearProgressIndicator(
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .height(6.dp)
+                                                    .clip(RoundedCornerShape(99.dp))
+                                            )
+                                        }
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            horizontalArrangement = Arrangement.SpaceBetween,
+                                            verticalAlignment = Alignment.CenterVertically
+                                        ) {
+                                            val pctLabel = downloading.progressPercent?.let {
+                                                NumberFormatters.applyDigits("$it%", prefs.usePersianDigits)
+                                            } ?: strings.downloadingUpdateLabel
+                                            Text(
+                                                text = pctLabel,
+                                                style = MaterialTheme.typography.labelMedium,
+                                                fontWeight = FontWeight.SemiBold,
+                                                color = MaterialTheme.colorScheme.primary
+                                            )
+                                            TextButton(onClick = onCancelUpdateDownload) {
+                                                Text(strings.cancelDownloadButton, fontSize = 12.sp)
+                                            }
+                                        }
+                                    } else {
+                                        if (errorThis != null) {
+                                            Text(
+                                                text = strings.updateErrorMessage(errorThis.reason),
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = marketColors.loss,
+                                                modifier = Modifier.testTag("settings_update_download_error")
+                                            )
+                                        } else if (readyThis != null) {
                                             Row(
-                                                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                                verticalAlignment = Alignment.Top
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.spacedBy(6.dp)
                                             ) {
-                                                Box(
-                                                    modifier = Modifier
-                                                        .padding(top = 6.dp)
-                                                        .size(5.dp)
-                                                        .clip(CircleShape)
-                                                        .background(marketColors.gain)
+                                                Icon(
+                                                    imageVector = Icons.Outlined.CheckCircle,
+                                                    contentDescription = null,
+                                                    tint = marketColors.gain,
+                                                    modifier = Modifier.size(16.dp)
                                                 )
                                                 Text(
-                                                    text = item,
+                                                    text = strings.downloadCompleteLabel,
                                                     style = MaterialTheme.typography.bodySmall,
-                                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                                    maxLines = 2
+                                                    fontWeight = FontWeight.SemiBold,
+                                                    color = marketColors.gain
                                                 )
+                                            }
+                                        }
+
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                        ) {
+                                            val safeFallbackUrl = info.releasePageUrl
+                                                .takeIf { UpdateSecurityValidator.isSafeExternalHttpsUrl(it) }
+                                                ?: info.downloadUrl.takeIf { UpdateSecurityValidator.isSafeExternalHttpsUrl(it) }
+                                            Button(
+                                                onClick = {
+                                                    when {
+                                                        readyThis != null -> {
+                                                            onInstallUpdateApk(File(readyThis.apkFilePath), info)
+                                                        }
+                                                        info.hasDirectApkAsset -> {
+                                                            onStartUpdateDownload(info)
+                                                        }
+                                                        !safeFallbackUrl.isNullOrBlank() -> {
+                                                            runCatching {
+                                                                context.startActivity(
+                                                                    Intent(Intent.ACTION_VIEW, Uri.parse(safeFallbackUrl))
+                                                                )
+                                                            }
+                                                        }
+                                                    }
+                                                },
+                                                modifier = Modifier
+                                                    .weight(1f)
+                                                    .minimumInteractiveComponentSize()
+                                                    .testTag("download_update_button")
+                                            ) {
+                                                Icon(
+                                                    imageVector = when {
+                                                        readyThis != null && canInstallApps -> Icons.Outlined.InstallMobile
+                                                        readyThis != null -> Icons.Outlined.Security
+                                                        else -> Icons.Outlined.Download
+                                                    },
+                                                    contentDescription = null,
+                                                    modifier = Modifier.size(16.dp)
+                                                )
+                                                Spacer(modifier = Modifier.width(6.dp))
+                                                Text(
+                                                    text = when {
+                                                        readyThis != null && canInstallApps -> strings.installUpdateButton
+                                                        readyThis != null -> strings.grantInstallPermissionButton
+                                                        errorThis != null && info.hasDirectApkAsset -> strings.retryDownloadButton
+                                                        info.hasDirectApkAsset -> strings.downloadUpdateButton
+                                                        else -> strings.openInBrowserFallback
+                                                    },
+                                                    fontSize = 12.sp,
+                                                    maxLines = 1
+                                                )
+                                            }
+                                            OutlinedButton(
+                                                onClick = onOpenUpdateCatalog,
+                                                modifier = Modifier.minimumInteractiveComponentSize()
+                                            ) {
+                                                Text(strings.updateCatalogTitle, fontSize = 12.sp, maxLines = 1)
                                             }
                                         }
                                     }
                                 }
 
-                                if (isDownloadingThis) {
-                                    val downloading = updateDownloadState as AppUpdateDownloadState.Downloading
-                                    val fraction = downloading.progressFraction
-                                    if (fraction != null) {
-                                        LinearProgressIndicator(
-                                            progress = { fraction },
-                                            modifier = Modifier
-                                                .fillMaxWidth()
-                                                .height(6.dp)
-                                                .clip(RoundedCornerShape(99.dp))
-                                        )
+                                is AppUpdateState.UpToDate -> {
+                                    Text(
+                                        text = strings.upToDateLabel,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = marketColors.gain
+                                    )
+                                }
+
+                                is AppUpdateState.RepoNotConfigured -> {
+                                    Text(
+                                        text = strings.updateRepoMissingHint,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+
+                                is AppUpdateState.Error -> {
+                                    val errMsg = if (updateState.reason == UpdateErrorReason.NETWORK_FAILURE) {
+                                        strings.updateCheckErrorLabel
                                     } else {
-                                        LinearProgressIndicator(
-                                            modifier = Modifier
-                                                .fillMaxWidth()
-                                                .height(6.dp)
-                                                .clip(RoundedCornerShape(99.dp))
-                                        )
+                                        strings.updateErrorMessage(updateState.reason)
                                     }
-                                    Row(
-                                        modifier = Modifier.fillMaxWidth(),
-                                        horizontalArrangement = Arrangement.SpaceBetween,
-                                        verticalAlignment = Alignment.CenterVertically
-                                    ) {
-                                        val pctLabel = downloading.progressPercent?.let {
-                                            NumberFormatters.applyDigits("$it%", prefs.usePersianDigits)
-                                        } ?: strings.downloadingUpdateLabel
-                                        Text(
-                                            text = pctLabel,
-                                            style = MaterialTheme.typography.labelMedium,
-                                            fontWeight = FontWeight.SemiBold,
-                                            color = MaterialTheme.colorScheme.primary
-                                        )
-                                        TextButton(onClick = onCancelUpdateDownload) {
-                                            Text(strings.cancelDownloadButton, fontSize = 12.sp)
-                                        }
-                                    }
-                                } else {
-                                    if (errorThis != null) {
-                                        Text(
-                                            text = strings.updateErrorMessage(errorThis.reason),
-                                            style = MaterialTheme.typography.bodySmall,
-                                            color = marketColors.loss,
-                                            modifier = Modifier.testTag("settings_update_download_error")
-                                        )
-                                    } else if (readyThis != null) {
-                                        Row(
-                                            verticalAlignment = Alignment.CenterVertically,
-                                            horizontalArrangement = Arrangement.spacedBy(6.dp)
-                                        ) {
-                                            Icon(
-                                                imageVector = Icons.Outlined.CheckCircle,
-                                                contentDescription = null,
-                                                tint = marketColors.gain,
-                                                modifier = Modifier.size(16.dp)
-                                            )
-                                            Text(
-                                                text = strings.downloadCompleteLabel,
-                                                style = MaterialTheme.typography.bodySmall,
-                                                fontWeight = FontWeight.SemiBold,
-                                                color = marketColors.gain
-                                            )
-                                        }
-                                    }
-
-                                    Row(
-                                        modifier = Modifier.fillMaxWidth(),
-                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                                    ) {
-                                        val safeFallbackUrl = info.releasePageUrl
-                                            .takeIf { UpdateSecurityValidator.isSafeExternalHttpsUrl(it) }
-                                            ?: info.downloadUrl.takeIf { UpdateSecurityValidator.isSafeExternalHttpsUrl(it) }
-                                        Button(
-                                            onClick = {
-                                                when {
-                                                    readyThis != null -> {
-                                                        onInstallUpdateApk(File(readyThis.apkFilePath), info)
-                                                    }
-                                                    info.hasDirectApkAsset -> {
-                                                        onStartUpdateDownload(info)
-                                                    }
-                                                    !safeFallbackUrl.isNullOrBlank() -> {
-                                                        runCatching {
-                                                            context.startActivity(
-                                                                Intent(Intent.ACTION_VIEW, Uri.parse(safeFallbackUrl))
-                                                            )
-                                                        }
-                                                    }
-                                                }
-                                            },
-                                            modifier = Modifier
-                                                .weight(1f)
-                                                .minimumInteractiveComponentSize()
-                                                .testTag("download_update_button")
-                                        ) {
-                                            Icon(
-                                                imageVector = when {
-                                                    readyThis != null && canInstallApps -> Icons.Outlined.InstallMobile
-                                                    readyThis != null -> Icons.Outlined.Security
-                                                    else -> Icons.Outlined.Download
-                                                },
-                                                contentDescription = null,
-                                                modifier = Modifier.size(16.dp)
-                                            )
-                                            Spacer(modifier = Modifier.width(6.dp))
-                                            Text(
-                                                text = when {
-                                                    readyThis != null && canInstallApps -> strings.installUpdateButton
-                                                    readyThis != null -> strings.grantInstallPermissionButton
-                                                    errorThis != null && info.hasDirectApkAsset -> strings.retryDownloadButton
-                                                    info.hasDirectApkAsset -> strings.downloadUpdateButton
-                                                    else -> strings.openInBrowserFallback
-                                                },
-                                                fontSize = 12.sp,
-                                                maxLines = 1
-                                            )
-                                        }
-                                        OutlinedButton(
-                                            onClick = onOpenUpdateCatalog,
-                                            modifier = Modifier.minimumInteractiveComponentSize()
-                                        ) {
-                                            Text(strings.updateCatalogTitle, fontSize = 12.sp, maxLines = 1)
-                                        }
-                                    }
+                                    Text(
+                                        text = errMsg,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = marketColors.loss,
+                                        modifier = Modifier.testTag("settings_update_check_error")
+                                    )
                                 }
-                            }
 
-                            is AppUpdateState.UpToDate -> {
-                                Text(
-                                    text = strings.upToDateLabel,
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = marketColors.gain
-                                )
+                                AppUpdateState.Idle, AppUpdateState.Checking -> Unit
                             }
-
-                            is AppUpdateState.RepoNotConfigured -> {
-                                Text(
-                                    text = strings.updateRepoMissingHint,
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                            }
-
-                            is AppUpdateState.Error -> {
-                                val errMsg = if (updateState.reason == UpdateErrorReason.NETWORK_FAILURE) {
-                                    strings.updateCheckErrorLabel
-                                } else {
-                                    strings.updateErrorMessage(updateState.reason)
-                                }
-                                Text(
-                                    text = errMsg,
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = marketColors.loss,
-                                    modifier = Modifier.testTag("settings_update_check_error")
-                                )
-                            }
-
-                            AppUpdateState.Idle, AppUpdateState.Checking -> Unit
                         }
                     }
                 }
