@@ -26,6 +26,7 @@ import ir.thepoo7an.chand.network.MarketDataSource
 import ir.thepoo7an.chand.network.MarketPriceMapper
 import ir.thepoo7an.chand.network.MarketRemoteDataSource
 import ir.thepoo7an.chand.network.MarketValidationConfig
+import ir.thepoo7an.chand.network.NetworkAvailability
 import ir.thepoo7an.chand.network.PriceEvidence
 import ir.thepoo7an.chand.network.ProviderHealth
 import ir.thepoo7an.chand.network.ProviderHealthRegistry
@@ -82,11 +83,16 @@ class MarketRepository(
      * even in a fresh process that has not learned about the cooldown yet.
      */
     suspend fun refreshMarket(manualBypass: Boolean = false): MarketSyncResult = try {
+        providerHealth?.beginCycle()
         runRefreshCycle(manualBypass)
     } finally {
-        // A bypass belongs to the tap that created it: once the cycle is over, any grant it did not spend
-        // is dropped, so a later background cycle can never inherit a bypass the user did not ask for.
+        // Decide first whether these failures belong to the providers or to the connection, then persist the
+        // settled picture, then drop whatever of this cycle's bypass grants was not spent - a grant belongs
+        // to the tap that created it and must never be inherited by a background cycle.
+        providerHealth?.finishCycle(deviceOnline = NetworkAvailability.isOnline(context))
         providerHealth?.clearManualAttempts()
+        runCatching { providerHealth?.snapshot()?.let { prefsRepo.saveProviderHealth(it) } }
+            .onFailure { AppLog.w("Could not persist provider health", it) }
     }
 
     private suspend fun runRefreshCycle(manualBypass: Boolean): MarketSyncResult {
@@ -183,8 +189,6 @@ class MarketRepository(
                 freshness = DataFreshness.UNAVAILABLE
             )
         }
-        runCatching { providerHealth?.snapshot()?.let { prefsRepo.saveProviderHealth(it) } }
-            .onFailure { AppLog.w("Could not persist provider health", it) }
         return sync
     }
 

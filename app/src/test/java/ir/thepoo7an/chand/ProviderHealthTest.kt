@@ -175,11 +175,130 @@ class ProviderHealthTest {
     }
 
     @Test
-    fun `a DNS failure is recorded as OFFLINE without a cooldown`() = runBlocking {
+    fun `a DNS failure is UNREACHABLE per request; only the cycle can call it OFFLINE`() = runBlocking {
+        registry.beginCycle()
         call(URL_DNS, client(failure = UnknownHostException("api.example.test")))
 
-        assertEquals(ProviderFailureKind.OFFLINE, registry.record(provider).lastFailureKind)
+        assertEquals(ProviderFailureKind.UNREACHABLE, registry.record(provider).lastFailureKind)
         assertFalse(registry.isCoolingDown(provider, now))
+    }
+
+    @Test
+    fun `a TLS handshake failure and a connection reset are UNREACHABLE, not OFFLINE`() = runBlocking {
+        registry.beginCycle()
+        call(URL_DNS, client(failure = javax.net.ssl.SSLHandshakeException("unexpected end of stream")))
+        assertEquals(ProviderFailureKind.UNREACHABLE, registry.record(provider).lastFailureKind)
+
+        call(URL_DNS, client(failure = java.net.SocketException("Connection reset")))
+        assertEquals(ProviderFailureKind.UNREACHABLE, registry.record(provider).lastFailureKind)
+    }
+
+    @Test
+    fun `a connect timeout is UNREACHABLE while a read timeout stays TIMEOUT`() {
+        assertEquals(
+            ProviderFailureKind.UNREACHABLE,
+            ProviderCooldownPolicy.kindForThrowable(
+                SocketTimeoutException("failed to connect to api.example.test/1.2.3.4:443")
+            )
+        )
+        assertEquals(
+            ProviderFailureKind.TIMEOUT,
+            ProviderCooldownPolicy.kindForThrowable(SocketTimeoutException("read timed out"))
+        )
+    }
+
+    @Test
+    fun `three consecutive unreachable cycles cost a short window, and a success resets the strikes`() {
+        registry.beginCycle()
+        repeat(ProviderCooldownPolicy.UNREACHABLE_STRIKES_BEFORE_COOLDOWN - 1) { strike ->
+            now += 60_000L
+            registry.recordFailure(provider, ProviderFailureKind.UNREACHABLE, now)
+            assertFalse(
+                "strike ${strike + 1} must not cool the provider down",
+                registry.isCoolingDown(provider, now)
+            )
+        }
+
+        now += 60_000L
+        registry.recordFailure(provider, ProviderFailureKind.UNREACHABLE, now)
+
+        assertEquals(
+            "the third strike is a short window, never the block window",
+            now + ProviderCooldownPolicy.UNREACHABLE_COOLDOWN_MILLIS,
+            registry.cooldownUntilMillis(provider)
+        )
+        assertTrue(registry.cooldownUntilMillis(provider) < now + ProviderCooldownPolicy.MAX_COOLDOWN_MILLIS)
+        assertEquals(ProviderFailureKind.UNREACHABLE, registry.record(provider).cooldownReason)
+
+        registry.recordParsedPayload(provider, """{"price":"1"}""", usable = true)
+        assertEquals(0, registry.record(provider).consecutiveUnreachable)
+        assertFalse(registry.isCoolingDown(provider, now))
+    }
+
+    @Test
+    fun `an offline cycle relabels UNREACHABLE as OFFLINE and clears its strikes and short window`() {
+        registry.beginCycle()
+        registry.recordFailure(provider, ProviderFailureKind.UNREACHABLE, now)
+        registry.recordFailure(provider, ProviderFailureKind.UNREACHABLE, now)
+        registry.recordFailure(provider, ProviderFailureKind.UNREACHABLE, now)
+        assertTrue(registry.isCoolingDown(provider, now))
+
+        registry.finishCycle(deviceOnline = false)
+
+        assertEquals(ProviderFailureKind.OFFLINE, registry.record(provider).lastFailureKind)
+        assertEquals(0, registry.record(provider).consecutiveUnreachable)
+        assertFalse(
+            "a window opened by the user's own connection must not sideline the provider",
+            registry.isCoolingDown(provider, now)
+        )
+    }
+
+    @Test
+    fun `an offline cycle never touches a block window`() {
+        registry.beginCycle()
+        registry.recordFailure(provider, ProviderFailureKind.BLOCKED, now)
+        registry.recordFailure(provider, ProviderFailureKind.UNREACHABLE, now)
+
+        registry.finishCycle(deviceOnline = false)
+
+        assertEquals(
+            "a 403 stays a 403 even if the connection dies in the same cycle",
+            now + ProviderCooldownPolicy.MAX_COOLDOWN_MILLIS,
+            registry.cooldownUntilMillis(provider)
+        )
+        assertEquals(
+            "the window keeps saying why it was opened",
+            ProviderFailureKind.BLOCKED,
+            registry.record(provider).cooldownReason
+        )
+    }
+
+    @Test
+    fun `every provider failing at DNS level with nothing succeeding means the cycle is OFFLINE`() {
+        registry.beginCycle()
+        registry.recordFailure(provider, ProviderFailureKind.UNREACHABLE, now)
+        registry.recordDnsFailure(provider)
+        registry.recordFailure("Second", ProviderFailureKind.UNREACHABLE, now)
+        registry.recordDnsFailure("Second")
+
+        registry.finishCycle(deviceOnline = true)
+
+        assertEquals(ProviderFailureKind.OFFLINE, registry.record(provider).lastFailureKind)
+        assertEquals(ProviderFailureKind.OFFLINE, registry.record("Second").lastFailureKind)
+    }
+
+    @Test
+    fun `a mix of unreachable reasons keeps them UNREACHABLE even without a success`() {
+        registry.beginCycle()
+        registry.recordFailure(provider, ProviderFailureKind.UNREACHABLE, now)
+        registry.recordDnsFailure(provider)
+        registry.recordFailure("Second", ProviderFailureKind.UNREACHABLE, now)
+        // "Second" failed at the TCP layer, not at DNS.
+
+        registry.finishCycle(deviceOnline = true)
+
+        assertEquals(ProviderFailureKind.UNREACHABLE, registry.record(provider).lastFailureKind)
+        assertEquals(ProviderFailureKind.UNREACHABLE, registry.record("Second").lastFailureKind)
     }
 
     @Test

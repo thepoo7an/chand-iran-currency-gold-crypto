@@ -26,6 +26,7 @@ import ir.thepoo7an.chand.network.GoldUnitBenchmark
 import ir.thepoo7an.chand.model.CachedMarketSnapshot
 import ir.thepoo7an.chand.network.InFlightRequestDeduplicator
 import ir.thepoo7an.chand.network.MarketRemoteDataSource
+import ir.thepoo7an.chand.network.NetworkAvailability
 import ir.thepoo7an.chand.network.ProviderHealth
 import ir.thepoo7an.chand.util.AppLog
 import kotlinx.coroutines.CancellationException
@@ -208,6 +209,7 @@ object WidgetSyncCoordinator {
             // in-app refresh honours.
             runCatching { ProviderHealth.registry.restore(prefsRepo.loadProviderHealth()) }
                 .onFailure { AppLog.w("Could not restore provider health for the widget sync", it) }
+            ProviderHealth.registry.beginCycle()
             try {
                 val remote = MarketRemoteDataSource(health = ProviderHealth.registry)
                 prefsRepo.hydrateLiveConfig()
@@ -249,6 +251,9 @@ object WidgetSyncCoordinator {
                 if (rolledBack) updateAllWidgets(appContext)
                 false
             } finally {
+                ProviderHealth.registry.finishCycle(
+                    deviceOnline = NetworkAvailability.isOnline(appContext)
+                )
                 runCatching { prefsRepo.saveProviderHealth(ProviderHealth.registry.snapshot()) }
                     .onFailure { AppLog.w("Could not persist provider health after the widget sync", it) }
             }

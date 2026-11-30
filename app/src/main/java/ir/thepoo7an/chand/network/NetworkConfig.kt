@@ -11,6 +11,7 @@ import okhttp3.Request
 import okhttp3.Response
 import retrofit2.HttpException
 import java.io.IOException
+import java.net.UnknownHostException
 import java.util.concurrent.TimeUnit
 import kotlin.coroutines.resume
 
@@ -295,6 +296,11 @@ object NetworkConfig {
                     // (that would keep pushing the cooldown forward forever).
                     if (result.cause !is ProviderSuppressedException) {
                         health.recordFailure(providerId, ProviderCooldownPolicy.kindForThrowable(result.cause))
+                        if (result.cause is UnknownHostException) {
+                            // The cycle decides whether a pile of DNS failures means the user's connection
+                            // is down; a single one is just unreachable.
+                            health.recordDnsFailure(providerId)
+                        }
                     }
                 }
             }

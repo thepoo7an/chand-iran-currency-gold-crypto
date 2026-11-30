@@ -2,9 +2,12 @@ package ir.thepoo7an.chand.network
 
 import kotlinx.serialization.Serializable
 import java.io.IOException
+import java.net.ConnectException
+import java.net.SocketException
 import java.net.SocketTimeoutException
 import java.net.UnknownHostException
 import java.util.concurrent.ConcurrentHashMap
+import javax.net.ssl.SSLException
 
 /**
  * Why a provider failed to contribute a price in this cycle.
@@ -30,7 +33,20 @@ enum class ProviderFailureKind {
     /** The provider answered correctly but published no price for the requested symbol. */
     EMPTY,
 
-    /** No usable network at all (DNS failure / connection refused). */
+    /**
+     * The network could not deliver the request at all: TLS handshake failure, refused/reset connection, a
+     * connect timeout or a DNS lookup failure. In Iran this is what filtering usually looks like, so it is
+     * kept apart from a 403. Repeated UNREACHABLE cycles eventually cost a short window (see
+     * [ProviderCooldownPolicy.UNREACHABLE_STRIKES_BEFORE_COOLDOWN]) instead of the full block.
+     */
+    UNREACHABLE,
+
+    /**
+     * The device itself has no usable connection. This is a **cycle-level** verdict, decided in
+     * [ProviderHealthRegistry.finishCycle] from the platform's connectivity state (or from every provider
+     * failing at DNS level with nothing succeeding), never guessed from one failed request - so a blocked
+     * provider is not blamed on the user's connection, and a broken connection is not blamed on a provider.
+     */
     OFFLINE,
 
     /** Anything else; kept so an unknown error is still visible instead of being lost. */
@@ -48,7 +64,11 @@ data class ProviderHealthRecord(
     val lastSuccessAtMillis: Long = 0L,
     val lastFailureAtMillis: Long = 0L,
     val lastFailureKind: ProviderFailureKind? = null,
-    val cooldownUntilMillis: Long = 0L
+    val cooldownUntilMillis: Long = 0L,
+    /** Consecutive cycles lost to [ProviderFailureKind.UNREACHABLE]; reset by any success. */
+    val consecutiveUnreachable: Int = 0,
+    /** Which failure opened [cooldownUntilMillis]; `null` when nothing is cooling down. */
+    val cooldownReason: ProviderFailureKind? = null
 )
 
 /**
@@ -73,6 +93,16 @@ object ProviderCooldownPolicy {
     /** Manual refreshes may bypass a cooldown, but not faster than this (anti "refresh spam" floor). */
     const val MANUAL_OVERRIDE_MIN_INTERVAL_MILLIS: Long = 60L * 1000L
 
+    /**
+     * How many cycles in a row may be lost to [ProviderFailureKind.UNREACHABLE] before the provider is left
+     * alone for a while. Filtering is deterministic, so hammering it every cycle is pointless; but a single
+     * reset or a bad cell hand-off must not sideline a source.
+     */
+    const val UNREACHABLE_STRIKES_BEFORE_COOLDOWN: Int = 3
+
+    /** Deliberately far shorter than [MAX_COOLDOWN_MILLIS]: unreachability is often the network, not a block. */
+    const val UNREACHABLE_COOLDOWN_MILLIS: Long = 10L * 60L * 1000L
+
     /** 403/451 are explicit refusals; everything else is not a reason to stop trying next cycle. */
     fun cooldownMillisFor(kind: ProviderFailureKind): Long = when (kind) {
         ProviderFailureKind.BLOCKED -> MAX_COOLDOWN_MILLIS
@@ -87,12 +117,25 @@ object ProviderCooldownPolicy {
 
     fun kindForThrowable(cause: Throwable): ProviderFailureKind = when {
         cause is ProviderSuppressedException -> ProviderFailureKind.UNKNOWN
-        cause is SocketTimeoutException -> ProviderFailureKind.TIMEOUT
-        cause is UnknownHostException -> ProviderFailureKind.OFFLINE
+        // A connect timeout means nothing answered at the TCP/TLS layer - the shape of filtering, not of a
+        // slow provider. A read timeout is a provider that accepted the connection and then stalled.
+        cause is SocketTimeoutException ->
+            if (isConnectTimeout(cause)) ProviderFailureKind.UNREACHABLE else ProviderFailureKind.TIMEOUT
+        cause is SSLException -> ProviderFailureKind.UNREACHABLE
+        cause is ConnectException -> ProviderFailureKind.UNREACHABLE
+        cause is UnknownHostException -> ProviderFailureKind.UNREACHABLE
+        cause is SocketException -> ProviderFailureKind.UNREACHABLE
         cause is IOException && cause.message?.contains("timeout", ignoreCase = true) == true ->
             ProviderFailureKind.TIMEOUT
-        cause is IOException -> ProviderFailureKind.OFFLINE
+        // Anything else that is still an IO failure never reached a usable provider: it is not OFFLINE,
+        // because the device may well be online; the cycle decides whether the connection is to blame.
+        cause is IOException -> ProviderFailureKind.UNREACHABLE
         else -> ProviderFailureKind.UNKNOWN
+    }
+
+    private fun isConnectTimeout(cause: SocketTimeoutException): Boolean {
+        val message = cause.message?.lowercase().orEmpty()
+        return message.contains("connect") || message.contains("failed to connect")
     }
 }
 
@@ -106,6 +149,12 @@ class ProviderHealthRegistry(
 ) {
     private val records = ConcurrentHashMap<String, ProviderHealthRecord>()
     private val manualAttempts = ConcurrentHashMap<String, Int>()
+
+    // Per-cycle bookkeeping, so "the network is down" is decided once per cycle from the whole picture
+    // instead of being guessed from a single failed request.
+    private val unreachableThisCycle = ConcurrentHashMap.newKeySet<String>()
+    private val dnsFailuresThisCycle = ConcurrentHashMap.newKeySet<String>()
+    private val successesThisCycle = ConcurrentHashMap.newKeySet<String>()
 
     @Volatile
     private var lastManualGrantAtMillis: Long = Long.MIN_VALUE / 2
@@ -133,9 +182,66 @@ class ProviderHealthRegistry(
             base.copy(
                 lastSuccessAtMillis = nowMillis,
                 // A success clears the cooldown: the provider is demonstrably reachable again.
-                cooldownUntilMillis = 0L
+                cooldownUntilMillis = 0L,
+                cooldownReason = null,
+                consecutiveUnreachable = 0
             )
         }
+        successesThisCycle.add(providerId)
+    }
+
+    /**
+     * Notes that [providerId] failed at the DNS level in this cycle. When every unreachable provider of a
+     * cycle failed that way and nothing succeeded, the connection is broken rather than the providers.
+     */
+    fun recordDnsFailure(providerId: String) {
+        dnsFailuresThisCycle.add(providerId)
+    }
+
+    /**
+     * Starts a refresh cycle. Called by the refresh pipeline before it touches any provider.
+     *
+     * The bookkeeping is per process, not per caller: if an in-app refresh and a widget sync overlap, the
+     * worst case is that the OFFLINE verdict is not reached and the failures stay UNREACHABLE - which is
+     * exactly the conservative answer, never a wrongly sidelined provider.
+     */
+    fun beginCycle() {
+        unreachableThisCycle.clear()
+        dnsFailuresThisCycle.clear()
+        successesThisCycle.clear()
+    }
+
+    /**
+     * Ends a refresh cycle and decides whether its failures belong to the providers or to the connection.
+     *
+     * @param deviceOnline result of the platform connectivity check. When it is false - or when every
+     * provider that failed in this cycle failed at DNS level and nothing succeeded - those failures are
+     * relabelled [ProviderFailureKind.OFFLINE], their strike counter is reset and a short window opened by
+     * those strikes is dropped: a broken connection is neither the provider's fault nor a reason to keep it
+     * sidelined. A [ProviderFailureKind.BLOCKED] window is never touched here.
+     */
+    fun finishCycle(deviceOnline: Boolean) {
+        val dnsOnly = unreachableThisCycle.isNotEmpty() &&
+            successesThisCycle.isEmpty() &&
+            unreachableThisCycle.all { it in dnsFailuresThisCycle }
+        if (!deviceOnline || dnsOnly) {
+            unreachableThisCycle.forEach { providerId ->
+                records.computeIfPresent(providerId) { _, previous ->
+                    if (previous.lastFailureKind != ProviderFailureKind.UNREACHABLE) {
+                        previous
+                    } else {
+                        val strikeWindow = previous.cooldownReason == ProviderFailureKind.UNREACHABLE
+                        previous.copy(
+                            lastFailureKind = ProviderFailureKind.OFFLINE,
+                            consecutiveUnreachable = 0,
+                            cooldownUntilMillis = if (strikeWindow) 0L else previous.cooldownUntilMillis,
+                            cooldownReason = if (strikeWindow) null else previous.cooldownReason
+                        )
+                    }
+                }
+            }
+        }
+        beginCycle()
     }
 
     /**
@@ -168,20 +274,33 @@ class ProviderHealthRegistry(
         kind: ProviderFailureKind,
         nowMillis: Long = clock()
     ) {
-        val cooldown = ProviderCooldownPolicy.cooldownMillisFor(kind)
+        val blockWindow = ProviderCooldownPolicy.cooldownMillisFor(kind)
         records.compute(providerId) { _, previous ->
             val base = previous ?: ProviderHealthRecord(providerId = providerId)
+            val strikes = if (kind == ProviderFailureKind.UNREACHABLE) base.consecutiveUnreachable + 1 else 0
+            val strikeWindow = kind == ProviderFailureKind.UNREACHABLE &&
+                strikes >= ProviderCooldownPolicy.UNREACHABLE_STRIKES_BEFORE_COOLDOWN
+            val windowMillis = when {
+                blockWindow > 0L -> blockWindow
+                strikeWindow -> ProviderCooldownPolicy.UNREACHABLE_COOLDOWN_MILLIS
+                else -> 0L
+            }
             base.copy(
                 lastFailureAtMillis = nowMillis,
                 lastFailureKind = kind,
+                consecutiveUnreachable = strikes,
                 // A fresh refusal re-arms the window from now, so a failed manual override does not leave
                 // a stale, almost-expired cooldown behind.
-                cooldownUntilMillis = if (cooldown > 0L) {
-                    (nowMillis + cooldown).coerceAtMost(nowMillis + ProviderCooldownPolicy.MAX_COOLDOWN_MILLIS)
+                cooldownUntilMillis = if (windowMillis > 0L) {
+                    (nowMillis + windowMillis).coerceAtMost(nowMillis + ProviderCooldownPolicy.MAX_COOLDOWN_MILLIS)
                 } else {
                     base.cooldownUntilMillis
-                }
+                },
+                cooldownReason = if (windowMillis > 0L) kind else base.cooldownReason
             )
+        }
+        if (kind == ProviderFailureKind.UNREACHABLE) {
+            unreachableThisCycle.add(providerId)
         }
     }
 
@@ -237,12 +356,15 @@ class ProviderHealthRegistry(
         val older = if (newer === b) a else b
         val successAt = maxOf(a.lastSuccessAtMillis, b.lastSuccessAtMillis)
         val failureAt = maxOf(a.lastFailureAtMillis, b.lastFailureAtMillis)
+        val stillCooling = successAt < failureAt
         return newer.copy(
             lastSuccessAtMillis = successAt,
             lastFailureAtMillis = failureAt,
             lastFailureKind = newer.lastFailureKind ?: older.lastFailureKind,
             // A window only survives while the refusal that opened it is still the most recent event.
-            cooldownUntilMillis = if (successAt >= failureAt) 0L else newer.cooldownUntilMillis
+            cooldownUntilMillis = if (stillCooling) newer.cooldownUntilMillis else 0L,
+            cooldownReason = if (stillCooling) newer.cooldownReason else null,
+            consecutiveUnreachable = if (stillCooling) newer.consecutiveUnreachable else 0
         )
     }
 
