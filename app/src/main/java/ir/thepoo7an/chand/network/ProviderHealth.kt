@@ -94,7 +94,8 @@ object ProviderCooldownPolicy {
     const val MANUAL_OVERRIDE_MIN_INTERVAL_MILLIS: Long = 60L * 1000L
 
     /**
-     * How many cycles in a row may be lost to [ProviderFailureKind.UNREACHABLE] before the provider is left
+     * How many cycles in a row (cycles, not requests: see [ProviderHealthRegistry.recordFailure]) may be lost
+     * to [ProviderFailureKind.UNREACHABLE] before the provider is left
      * alone for a while. Filtering is deterministic, so hammering it every cycle is pointless; but a single
      * reset or a bad cell hand-off must not sideline a source.
      */
@@ -275,9 +276,18 @@ class ProviderHealthRegistry(
         nowMillis: Long = clock()
     ) {
         val blockWindow = ProviderCooldownPolicy.cooldownMillisFor(kind)
+        // A strike is a *cycle* lost to unreachability, not a request: one cycle sends several requests to the
+        // same provider (quotes, history, one order book per symbol), and counting each of them would open the
+        // window inside a single cycle. Only the first UNREACHABLE of a provider in a cycle adds a strike.
+        val firstUnreachableThisCycle =
+            kind == ProviderFailureKind.UNREACHABLE && unreachableThisCycle.add(providerId)
         records.compute(providerId) { _, previous ->
             val base = previous ?: ProviderHealthRecord(providerId = providerId)
-            val strikes = if (kind == ProviderFailureKind.UNREACHABLE) base.consecutiveUnreachable + 1 else 0
+            val strikes = when {
+                kind != ProviderFailureKind.UNREACHABLE -> 0
+                firstUnreachableThisCycle -> base.consecutiveUnreachable + 1
+                else -> base.consecutiveUnreachable
+            }
             val strikeWindow = kind == ProviderFailureKind.UNREACHABLE &&
                 strikes >= ProviderCooldownPolicy.UNREACHABLE_STRIKES_BEFORE_COOLDOWN
             val windowMillis = when {
@@ -298,9 +308,6 @@ class ProviderHealthRegistry(
                 },
                 cooldownReason = if (windowMillis > 0L) kind else base.cooldownReason
             )
-        }
-        if (kind == ProviderFailureKind.UNREACHABLE) {
-            unreachableThisCycle.add(providerId)
         }
     }
 
