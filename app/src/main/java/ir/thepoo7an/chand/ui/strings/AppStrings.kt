@@ -267,7 +267,9 @@ data class ChandStrings(
      * already sits near the JVM's 255-slot limit for its synthetic default-arguments constructor, so new
      * strings must not be added as individual parameters.
      */
-    val outage: SourceOutageStrings = SourceOutageStrings()
+    val outage: SourceOutageStrings = SourceOutageStrings(),
+    /** USD/USDT spread section of the USD and USDT detail sheets (grouped for the same reason). */
+    val spread: SpreadStrings = SpreadStrings()
 ) {
     /** Why a provider is listed under [SourceOutageStrings.title]. */
     fun outageReason(kind: ProviderFailureKind): String = outage.reason(kind)
@@ -557,6 +559,14 @@ val FaStrings = ChandStrings(
         malformed = "پاسخ قابل استفاده نبود",
         empty = "قیمتی منتشر نشد",
         unknown = "خطای نامشخص"
+    ),
+    spread = SpreadStrings(
+        title = "فاصله دلار آزاد و تتر",
+        hint = "از قیمت‌هایی که همین گوشی ثبت کرده؛ فقط وقتی هر دو نرخ تازه بوده‌اند.",
+        latestLabel = "آخرین",
+        lowLabel = "کمترین",
+        highLabel = "بیشترین",
+        collecting = "در حال جمع‌آوری داده"
     )
 )
 
@@ -803,7 +813,8 @@ val EnStrings = ChandStrings(
     sourcesListSeparator = ", ",
     stablecoinPegLabel = "\$1 = peg",
     staleShortLabel = "stale",
-    outage = SourceOutageStrings()
+    outage = SourceOutageStrings(),
+    spread = SpreadStrings()
 )
 
 /** Strings for the sources sheet's "not answering right now" section; the defaults are English. */
@@ -833,6 +844,16 @@ data class SourceOutageStrings(
         ProviderFailureKind.UNKNOWN -> unknown
     }
 }
+
+/** Strings for the USD/USDT spread section; the defaults are English. */
+data class SpreadStrings(
+    val title: String = "Free-market dollar vs USDT",
+    val hint: String = "From prices this phone recorded, only when both rates were fresh.",
+    val latestLabel: String = "Latest",
+    val lowLabel: String = "Low",
+    val highLabel: String = "High",
+    val collecting: String = "Collecting data"
+)
 
 fun stringsFor(language: AppLanguage): ChandStrings =
     if (language == AppLanguage.FA) FaStrings else EnStrings

@@ -53,6 +53,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
+import ir.thepoo7an.chand.data.SpreadSummary
 import ir.thepoo7an.chand.model.AppLanguage
 import ir.thepoo7an.chand.model.AppPreferences
 import ir.thepoo7an.chand.model.AssetHistoryPoint
@@ -65,6 +66,7 @@ import ir.thepoo7an.chand.network.HistoryNormalizer.ChartDisplayMode
 import ir.thepoo7an.chand.ui.strings.ChandStrings
 import ir.thepoo7an.chand.ui.strings.NumberFormatters
 import ir.thepoo7an.chand.ui.strings.ProviderLabels
+import ir.thepoo7an.chand.ui.strings.SpreadStrings
 import ir.thepoo7an.chand.ui.theme.LocalMarketColors
 import ir.thepoo7an.chand.ui.theme.resolvePriceTrend
 
@@ -86,6 +88,7 @@ fun AssetDetailSheet(
     onConvertClick: () -> Unit,
     onSourceBreakdownClick: () -> Unit = {},
     onSetAlertClick: () -> Unit = {},
+    spread: SpreadSummary? = null,
     onDismiss: () -> Unit
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
@@ -627,6 +630,17 @@ fun AssetDetailSheet(
                 )
             }
 
+            if (spread != null) {
+                Spacer(modifier = Modifier.height(10.dp))
+                SpreadSection(
+                    spread = spread,
+                    strings = strings.spread,
+                    usePersianDigits = prefs.usePersianDigits,
+                    hairline = marketColors.hairline,
+                    lineColor = MaterialTheme.colorScheme.primary
+                )
+            }
+
             if (features.enableCoinBubbleEstimate && asset.intrinsicValueToman != null) {
                 Spacer(modifier = Modifier.height(10.dp))
                 val bubbleDisplay = if (asset.bubbleToman != null && asset.bubblePercent != null) {
@@ -815,3 +829,85 @@ private fun ChartModeChip(
     }
 }
 
+@Composable
+private fun SpreadSection(
+    spread: SpreadSummary,
+    strings: SpreadStrings,
+    usePersianDigits: Boolean,
+    hairline: Color,
+    lineColor: Color
+) {
+    Surface(
+        shape = RoundedCornerShape(16.dp),
+        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
+        border = BorderStroke(1.dp, hairline),
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag("spread_section")
+    ) {
+        Column(
+            modifier = Modifier.padding(12.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = strings.title,
+                    style = MaterialTheme.typography.labelLarge,
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+                spread.latest?.let { latest ->
+                    CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+                        Text(
+                            text = NumberFormatters.formatPercent(latest.spreadPercent, usePersianDigits),
+                            style = MaterialTheme.typography.labelLarge,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.onSurface,
+                            modifier = Modifier.testTag("spread_latest_value")
+                        )
+                    }
+                }
+            }
+            if (spread.hasEnoughData && spread.minPercent != null && spread.maxPercent != null) {
+                MiniSparkline(
+                    points = spread.points.map { it.spreadPercent },
+                    lineColor = lineColor,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(56.dp)
+                        .testTag("spread_chart")
+                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    StatPillCard(
+                        label = strings.lowLabel,
+                        value = NumberFormatters.formatPercent(spread.minPercent, usePersianDigits),
+                        modifier = Modifier.weight(1f)
+                    )
+                    StatPillCard(
+                        label = strings.highLabel,
+                        value = NumberFormatters.formatPercent(spread.maxPercent, usePersianDigits),
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+            } else {
+                Text(
+                    text = strings.collecting,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.testTag("spread_collecting")
+                )
+            }
+            Text(
+                text = strings.hint,
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+    }
+}

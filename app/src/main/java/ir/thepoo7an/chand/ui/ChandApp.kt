@@ -105,6 +105,7 @@ fun ChandApp(
     val selectedSourceBreakdownAsset by viewModel.selectedAssetForSourceBreakdown.collectAsStateWithLifecycle()
     val selectedTimeRange by viewModel.selectedTimeRange.collectAsStateWithLifecycle()
     val historyPoints by viewModel.historyPoints.collectAsStateWithLifecycle()
+    val spreadSummary by viewModel.spreadSummary.collectAsStateWithLifecycle()
     val historySourceLabel by viewModel.historySourceLabel.collectAsStateWithLifecycle()
     val isHistoryLoading by viewModel.isHistoryLoading.collectAsStateWithLifecycle()
     val updateState by viewModel.updateState.collectAsStateWithLifecycle()
@@ -412,6 +413,7 @@ fun ChandApp(
                     viewModel.closeAssetDetail()
                     navigateTo(ChandRoute.Alerts)
                 },
+                spread = spreadSummary,
                 onDismiss = viewModel::closeAssetDetail
             )
         }

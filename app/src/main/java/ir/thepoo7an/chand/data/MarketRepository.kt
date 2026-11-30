@@ -62,7 +62,9 @@ class MarketRepository(
     private val remoteConfigService: RemoteConfigService = RemoteConfigService(),
     private val clockMillis: () -> Long = { System.currentTimeMillis() },
     /** Cooldown bookkeeping shared with [remote]; `null` disables it for a standalone repository. */
-    private val providerHealth: ProviderHealthRegistry? = ProviderHealth.registry
+    private val providerHealth: ProviderHealthRegistry? = ProviderHealth.registry,
+    /** On-device USD/USDT pairs for the spread chart; written only from live refreshes. */
+    val spreadStore: SpreadSampleStore = SpreadSampleStore { File(context.filesDir, "spread_samples.json") }
 ) {
     private val json = Json { ignoreUnknownKeys = true }
     private val historyCacheDir by lazy { File(context.filesDir, "history_cache").apply { mkdirs() } }
@@ -133,6 +135,10 @@ class MarketRepository(
                 freshness = result.freshness
             )
             prefsRepo.saveCachedSnapshot(snapshot)
+            SpreadSamplePolicy.pairFrom(verifiedAssets, result.fetchedAtMillis)?.let { pair ->
+                runCatching { spreadStore.record(pair, nowMillis = clockMillis()) }
+                    .onFailure { AppLog.w("Could not record the USD/USDT spread sample", it) }
+            }
             // Any live snapshot proves the active (possibly remote) config still works.
             runCatching { prefsRepo.recordMarketRefreshOutcome(success = true) }
                 .onFailure { AppLog.w("Could not reset the live-config failure streak", it) }
