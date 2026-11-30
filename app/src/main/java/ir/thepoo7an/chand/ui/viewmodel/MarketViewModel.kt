@@ -8,6 +8,8 @@ import androidx.lifecycle.viewModelScope
 import ir.thepoo7an.chand.DistributionChannel
 import ir.thepoo7an.chand.data.MarketRepository
 import ir.thepoo7an.chand.data.SnapshotPolicy
+import ir.thepoo7an.chand.data.SpreadSamplePolicy
+import ir.thepoo7an.chand.data.SpreadSummary
 import ir.thepoo7an.chand.data.PreferencesRepository
 import ir.thepoo7an.chand.alerts.PriceAlertEvaluator
 import ir.thepoo7an.chand.model.AppLanguage
@@ -153,6 +155,22 @@ class MarketViewModel(
 
     private val _historyPoints = MutableStateFlow<List<AssetHistoryPoint>>(emptyList())
     val historyPoints: StateFlow<List<AssetHistoryPoint>> = _historyPoints.asStateFlow()
+
+    /**
+     * USD/USDT spread for the open detail sheet, built from pairs this device recorded. Null for any
+     * asset other than USD and USDT.
+     */
+    val spreadSummary: StateFlow<SpreadSummary?> = combine(
+        _selectedAssetForDetail,
+        _selectedTimeRange,
+        repository.spreadStore.samples
+    ) { asset, range, samples ->
+        if (asset != null && isSpreadAsset(asset.id)) {
+            SpreadSamplePolicy.summarize(samples, range, clockMillis())
+        } else {
+            null
+        }
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
 
     private val _historySourceLabel = MutableStateFlow("")
     val historySourceLabel: StateFlow<String> = _historySourceLabel.asStateFlow()
@@ -862,7 +880,17 @@ class MarketViewModel(
         _historyPoints.value = emptyList()
         _historySourceLabel.value = ""
         loadHistoryFor(asset, TimeRange.H24, forceRefresh = false)
+        if (isSpreadAsset(asset.id)) {
+            // The widget worker records pairs in its own process; pick those up.
+            viewModelScope.launch {
+                runCatching { repository.spreadStore.reload(clockMillis()) }
+                    .onFailure { AppLog.w("Could not load spread samples", it) }
+            }
+        }
     }
+
+    private fun isSpreadAsset(id: String): Boolean =
+        id == SpreadSamplePolicy.USD_ID || id == SpreadSamplePolicy.USDT_ID
 
     fun closeAssetDetail() {
         _selectedAssetForDetail.value = null
