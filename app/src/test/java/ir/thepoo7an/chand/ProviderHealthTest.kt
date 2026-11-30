@@ -207,12 +207,18 @@ class ProviderHealthTest {
         )
     }
 
+    /** One refresh cycle in which [provider] could not be reached; the device itself stays online. */
+    private fun unreachableCycle(deviceOnline: Boolean = true) {
+        registry.beginCycle()
+        registry.recordFailure(provider, ProviderFailureKind.UNREACHABLE, now)
+        registry.finishCycle(deviceOnline = deviceOnline)
+    }
+
     @Test
     fun `three consecutive unreachable cycles cost a short window, and a success resets the strikes`() {
-        registry.beginCycle()
         repeat(ProviderCooldownPolicy.UNREACHABLE_STRIKES_BEFORE_COOLDOWN - 1) { strike ->
             now += 60_000L
-            registry.recordFailure(provider, ProviderFailureKind.UNREACHABLE, now)
+            unreachableCycle()
             assertFalse(
                 "strike ${strike + 1} must not cool the provider down",
                 registry.isCoolingDown(provider, now)
@@ -220,7 +226,7 @@ class ProviderHealthTest {
         }
 
         now += 60_000L
-        registry.recordFailure(provider, ProviderFailureKind.UNREACHABLE, now)
+        unreachableCycle()
 
         assertEquals(
             "the third strike is a short window, never the block window",
@@ -236,10 +242,26 @@ class ProviderHealthTest {
     }
 
     @Test
-    fun `an offline cycle relabels UNREACHABLE as OFFLINE and clears its strikes and short window`() {
+    fun `several unreachable requests inside one cycle are a single strike`() {
         registry.beginCycle()
-        registry.recordFailure(provider, ProviderFailureKind.UNREACHABLE, now)
-        registry.recordFailure(provider, ProviderFailureKind.UNREACHABLE, now)
+        // Quotes, history and one order book per symbol: many requests, one lost cycle.
+        repeat(ProviderCooldownPolicy.UNREACHABLE_STRIKES_BEFORE_COOLDOWN + 2) {
+            registry.recordFailure(provider, ProviderFailureKind.UNREACHABLE, now)
+        }
+
+        assertEquals(1, registry.record(provider).consecutiveUnreachable)
+        assertFalse(
+            "one bad cycle must never open the window on its own",
+            registry.isCoolingDown(provider, now)
+        )
+        registry.finishCycle(deviceOnline = true)
+        assertEquals(1, registry.record(provider).consecutiveUnreachable)
+    }
+
+    @Test
+    fun `an offline cycle relabels UNREACHABLE as OFFLINE and clears its strikes and short window`() {
+        repeat(ProviderCooldownPolicy.UNREACHABLE_STRIKES_BEFORE_COOLDOWN - 1) { unreachableCycle() }
+        registry.beginCycle()
         registry.recordFailure(provider, ProviderFailureKind.UNREACHABLE, now)
         assertTrue(registry.isCoolingDown(provider, now))
 

@@ -82,114 +82,117 @@ class MarketRepository(
      * restarts its window. The grant is issued *after* the persisted health is restored, so a tap works
      * even in a fresh process that has not learned about the cooldown yet.
      */
-    suspend fun refreshMarket(manualBypass: Boolean = false): MarketSyncResult = try {
-        providerHealth?.beginCycle()
-        runRefreshCycle(manualBypass)
-    } finally {
-        // Decide first whether these failures belong to the providers or to the connection, then persist the
-        // settled picture, then drop whatever of this cycle's bypass grants was not spent - a grant belongs
-        // to the tap that created it and must never be inherited by a background cycle.
-        providerHealth?.finishCycle(deviceOnline = NetworkAvailability.isOnline(context))
-        providerHealth?.clearManualAttempts()
-        runCatching { providerHealth?.snapshot()?.let { prefsRepo.saveProviderHealth(it) } }
-            .onFailure { AppLog.w("Could not persist provider health", it) }
-    }
+    suspend fun refreshMarket(manualBypass: Boolean = false): MarketSyncResult =
+        refreshDeduplicator.execute("refresh") {
+            // The cycle bookkeeping lives inside the single-flight block: a caller that joins a refresh already
+            // in flight must not wipe that cycle's per-cycle state (beginCycle) or settle it twice (finishCycle).
+            providerHealth?.beginCycle()
+            try {
+                runRefreshCycle(manualBypass)
+            } finally {
+                // Decide first whether these failures belong to the providers or to the connection, then persist
+                // the settled picture, then drop whatever of this cycle's bypass grants was not spent - a grant
+                // belongs to the tap that created it and must never be inherited by a background cycle.
+                providerHealth?.finishCycle(deviceOnline = NetworkAvailability.isOnline(context))
+                providerHealth?.clearManualAttempts()
+                runCatching { providerHealth?.snapshot()?.let { prefsRepo.saveProviderHealth(it) } }
+                    .onFailure { AppLog.w("Could not persist provider health", it) }
+            }
+        }
 
+    /** One refresh cycle. Only [refreshMarket] calls it, inside its single-flight block. */
     private suspend fun runRefreshCycle(manualBypass: Boolean): MarketSyncResult {
-        val sync = refreshDeduplicator.execute("refresh") {
-            // The cooldown of a blocked provider must survive the process (the widget worker starts a
-            // fresh one every 30 minutes), so the recorded health is reloaded at the start of every cycle
-            // and written back after it - whatever the outcome. This stays inside the single-flight block
-            // so a burst of concurrent refresh requests still performs exactly one cycle.
-            runCatching { providerHealth?.restore(prefsRepo.loadProviderHealth()) }
-                .onFailure { AppLog.w("Could not restore provider health", it) }
-            if (manualBypass) {
-                providerHealth?.grantManualAttempts()
-            }
-            prefsRepo.hydrateLiveConfig()
-            val cached = prefsRepo.loadCachedSnapshot()
-            val cachedAssetsById = cached?.assets?.associateBy { it.id }.orEmpty()
-            val lastKnownUsd = cachedAssetsById["USD"]?.priceToman?.takeIf { it > 1_000.0 }
-            val result = remote.fetchLiveMarket(
-                lastKnownUsdToman = lastKnownUsd,
-                cachedAssetsById = cachedAssetsById
+        // The cooldown of a blocked provider must survive the process (the widget worker starts a
+        // fresh one every 30 minutes), so the recorded health is reloaded at the start of every cycle
+        // and written back after it - whatever the outcome. This stays inside the single-flight block
+        // so a burst of concurrent refresh requests still performs exactly one cycle.
+        runCatching { providerHealth?.restore(prefsRepo.loadProviderHealth()) }
+            .onFailure { AppLog.w("Could not restore provider health", it) }
+        if (manualBypass) {
+            providerHealth?.grantManualAttempts()
+        }
+        prefsRepo.hydrateLiveConfig()
+        val cached = prefsRepo.loadCachedSnapshot()
+        val cachedAssetsById = cached?.assets?.associateBy { it.id }.orEmpty()
+        val lastKnownUsd = cachedAssetsById["USD"]?.priceToman?.takeIf { it > 1_000.0 }
+        val result = remote.fetchLiveMarket(
+            lastKnownUsdToman = lastKnownUsd,
+            cachedAssetsById = cachedAssetsById
+        )
+        if (result.isLive && result.assets.isNotEmpty()) {
+            // Gold/coin quotes are cross-checked against the XAU/USD benchmark before anything is
+            // published: a unit mix-up must be visible, never silently displayed as a real price.
+            val verifiedAssets = GoldUnitBenchmark.flagUnitMixups(result.assets)
+                .map { it.copy(servedFromCacheAtMillis = 0L) }
+            val snapshot = CachedMarketSnapshot(
+                assets = verifiedAssets,
+                updatedAtMillis = result.fetchedAtMillis,
+                sourceSummary = result.sourceSummary,
+                freshness = result.freshness
             )
-            if (result.isLive && result.assets.isNotEmpty()) {
-                // Gold/coin quotes are cross-checked against the XAU/USD benchmark before anything is
-                // published: a unit mix-up must be visible, never silently displayed as a real price.
-                val verifiedAssets = GoldUnitBenchmark.flagUnitMixups(result.assets)
-                    .map { it.copy(servedFromCacheAtMillis = 0L) }
-                val snapshot = CachedMarketSnapshot(
-                    assets = verifiedAssets,
-                    updatedAtMillis = result.fetchedAtMillis,
-                    sourceSummary = result.sourceSummary,
-                    freshness = result.freshness
-                )
-                prefsRepo.saveCachedSnapshot(snapshot)
-                // Any live snapshot proves the active (possibly remote) config still works.
-                runCatching { prefsRepo.recordMarketRefreshOutcome(success = true) }
-                    .onFailure { AppLog.w("Could not reset the live-config failure streak", it) }
-                evaluateAndNotifyAlerts(verifiedAssets)
-                updateAllWidgets()
-                return@execute MarketSyncResult(
-                    assets = verifiedAssets,
-                    updatedAtMillis = result.fetchedAtMillis,
-                    sourceSummary = result.sourceSummary,
-                    freshness = result.freshness
-                )
-            }
-
-            if (result.freshness == DataFreshness.CACHED && result.assets.isNotEmpty()) {
-                return@execute MarketSyncResult(
-                    assets = result.assets,
-                    updatedAtMillis = result.fetchedAtMillis,
-                    sourceSummary = result.sourceSummary,
-                    freshness = DataFreshness.CACHED
-                )
-            }
-
-            if (cached != null && cached.assets.isNotEmpty()) {
-                val cachedMarked = cached.assets.map { asset ->
-                    // The quotes keep their own verdict; that this price was served from a stored snapshot is
-                    // recorded separately, so a stale quote cannot become "CACHED" (which reads as "fine") and
-                    // a fresh-looking row cannot be implied.
-                    val evidence = PriceEvidence.derive(
-                        asset = asset,
-                        nowMillis = clockMillis(),
-                        maxAgeMillis = MarketValidationConfig.liveMaxAgeMillisFor(asset.category),
-                        servedFromCacheAtMillis = cached.updatedAtMillis
-                    )
-                    asset.copy(
-                        freshness = evidence.status,
-                        servedFromCacheAtMillis = cached.updatedAtMillis
-                    )
-                }
-                return@execute MarketSyncResult(
-                    assets = cachedMarked,
-                    updatedAtMillis = cached.updatedAtMillis,
-                    sourceSummary = cached.sourceSummary,
-                    freshness = DataFreshness.CACHED
-                )
-            }
-
-            // Nothing live and no usable cache: count it, and roll back a remote config that keeps
-            // failing so the built-in endpoints get a chance on the next refresh.
-            val rolledBack = runCatching {
-                prefsRepo.recordMarketRefreshOutcome(success = false)
-            }.onFailure { AppLog.w("Could not record the market refresh failure", it) }.getOrDefault(false)
-            if (rolledBack) {
-                updateAllWidgets()
-            }
-
-            val fallback = MarketPriceMapper.offlineReferenceCatalog()
-            MarketSyncResult(
-                assets = fallback.assets,
-                updatedAtMillis = fallback.updatedAtMillis,
-                sourceSummary = fallback.sourceSummary,
-                freshness = DataFreshness.UNAVAILABLE
+            prefsRepo.saveCachedSnapshot(snapshot)
+            // Any live snapshot proves the active (possibly remote) config still works.
+            runCatching { prefsRepo.recordMarketRefreshOutcome(success = true) }
+                .onFailure { AppLog.w("Could not reset the live-config failure streak", it) }
+            evaluateAndNotifyAlerts(verifiedAssets)
+            updateAllWidgets()
+            return MarketSyncResult(
+                assets = verifiedAssets,
+                updatedAtMillis = result.fetchedAtMillis,
+                sourceSummary = result.sourceSummary,
+                freshness = result.freshness
             )
         }
-        return sync
+
+        if (result.freshness == DataFreshness.CACHED && result.assets.isNotEmpty()) {
+            return MarketSyncResult(
+                assets = result.assets,
+                updatedAtMillis = result.fetchedAtMillis,
+                sourceSummary = result.sourceSummary,
+                freshness = DataFreshness.CACHED
+            )
+        }
+
+        if (cached != null && cached.assets.isNotEmpty()) {
+            val cachedMarked = cached.assets.map { asset ->
+                // The quotes keep their own verdict; that this price was served from a stored snapshot is
+                // recorded separately, so a stale quote cannot become "CACHED" (which reads as "fine") and
+                // a fresh-looking row cannot be implied.
+                val evidence = PriceEvidence.derive(
+                    asset = asset,
+                    nowMillis = clockMillis(),
+                    maxAgeMillis = MarketValidationConfig.liveMaxAgeMillisFor(asset.category),
+                    servedFromCacheAtMillis = cached.updatedAtMillis
+                )
+                asset.copy(
+                    freshness = evidence.status,
+                    servedFromCacheAtMillis = cached.updatedAtMillis
+                )
+            }
+            return MarketSyncResult(
+                assets = cachedMarked,
+                updatedAtMillis = cached.updatedAtMillis,
+                sourceSummary = cached.sourceSummary,
+                freshness = DataFreshness.CACHED
+            )
+        }
+
+        // Nothing live and no usable cache: count it, and roll back a remote config that keeps
+        // failing so the built-in endpoints get a chance on the next refresh.
+        val rolledBack = runCatching {
+            prefsRepo.recordMarketRefreshOutcome(success = false)
+        }.onFailure { AppLog.w("Could not record the market refresh failure", it) }.getOrDefault(false)
+        if (rolledBack) {
+            updateAllWidgets()
+        }
+
+        val fallback = MarketPriceMapper.offlineReferenceCatalog()
+        return MarketSyncResult(
+            assets = fallback.assets,
+            updatedAtMillis = fallback.updatedAtMillis,
+            sourceSummary = fallback.sourceSummary,
+            freshness = DataFreshness.UNAVAILABLE
+        )
     }
 
     suspend fun fetchHistory(
