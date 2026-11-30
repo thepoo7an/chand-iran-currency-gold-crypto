@@ -26,6 +26,7 @@ import ir.thepoo7an.chand.network.GoldUnitBenchmark
 import ir.thepoo7an.chand.model.CachedMarketSnapshot
 import ir.thepoo7an.chand.network.InFlightRequestDeduplicator
 import ir.thepoo7an.chand.network.MarketRemoteDataSource
+import ir.thepoo7an.chand.network.ProviderHealth
 import ir.thepoo7an.chand.util.AppLog
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -202,8 +203,13 @@ object WidgetSyncCoordinator {
         return syncDeduplicator.execute("widget_sync") {
             // Hoisted out of the try: the failure path must be able to report the outcome too.
             val prefsRepo = PreferencesRepository(appContext)
+            // This runs in a fresh process every 30 minutes, so the cooldown of a provider that refused
+            // us must be reloaded before the cycle and written back after it - the same contract the
+            // in-app refresh honours.
+            runCatching { ProviderHealth.registry.restore(prefsRepo.loadProviderHealth()) }
+                .onFailure { AppLog.w("Could not restore provider health for the widget sync", it) }
             try {
-                val remote = MarketRemoteDataSource()
+                val remote = MarketRemoteDataSource(health = ProviderHealth.registry)
                 prefsRepo.hydrateLiveConfig()
                 val cached = prefsRepo.loadCachedSnapshot()
                 val cachedById = cached?.assets?.associateBy { it.id }.orEmpty()
@@ -242,6 +248,9 @@ object WidgetSyncCoordinator {
                 schedulePendingConnectivitySync(appContext)
                 if (rolledBack) updateAllWidgets(appContext)
                 false
+            } finally {
+                runCatching { prefsRepo.saveProviderHealth(ProviderHealth.registry.snapshot()) }
+                    .onFailure { AppLog.w("Could not persist provider health after the widget sync", it) }
             }
         }
     }

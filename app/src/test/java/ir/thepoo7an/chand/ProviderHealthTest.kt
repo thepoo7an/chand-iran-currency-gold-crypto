@@ -1,0 +1,290 @@
+package ir.thepoo7an.chand
+
+import ir.thepoo7an.chand.network.NetworkConfig
+import ir.thepoo7an.chand.network.NetworkOutcome
+import ir.thepoo7an.chand.network.ProviderCooldownPolicy
+import ir.thepoo7an.chand.network.ProviderFailureKind
+import ir.thepoo7an.chand.network.ProviderHealth
+import ir.thepoo7an.chand.network.ProviderHealthRegistry
+import ir.thepoo7an.chand.network.ProviderSuppressedException
+import kotlinx.coroutines.runBlocking
+import okhttp3.Interceptor
+import okhttp3.OkHttpClient
+import okhttp3.Protocol
+import okhttp3.Response
+import okhttp3.ResponseBody.Companion.toResponseBody
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import java.net.SocketTimeoutException
+import java.net.UnknownHostException
+import java.util.concurrent.atomic.AtomicInteger
+
+/**
+ * Resilience contract for a provider outage.
+ *
+ * The rules this file pins down:
+ * - 403/451 are explicit refusals: one request, then the provider is left alone for [MAX_COOLDOWN_MILLIS]
+ *   and never probed again by background cycles until the window expires;
+ * - 5xx and timeouts keep the existing bounded retry and do **not** cool the provider down;
+ * - a user-initiated refresh may bypass a cooldown exactly once, and a second refusal re-arms the window;
+ * - a failed or unusable response records a reason (never a zero price), and a success clears the cooldown.
+ */
+class ProviderHealthTest {
+
+    private companion object {
+        const val URL_403 = "https://blocked.provider.test/quotes"
+        const val URL_451 = "https://legal.provider.test/quotes"
+        const val URL_500 = "https://broken.provider.test/quotes"
+        const val URL_TIMEOUT = "https://slow.provider.test/quotes"
+        const val URL_DNS = "https://missing.provider.test/quotes"
+        const val URL_OK = "https://healthy.provider.test/quotes"
+        const val URL_MANUAL = "https://refusing.provider.test/quotes"
+        const val URL_EXPIRY = "https://expiring.provider.test/quotes"
+    }
+
+    private val start = 1_700_000_000_000L
+    private var now = start
+    private val registry = ProviderHealthRegistry(clock = { now })
+    private val provider = "TestProvider"
+
+    private fun client(
+        code: Int = 200,
+        body: String = """{"status":"ok"}""",
+        counter: AtomicInteger? = null,
+        failure: Throwable? = null
+    ): OkHttpClient = OkHttpClient.Builder()
+        .addInterceptor(
+            Interceptor { chain ->
+                counter?.incrementAndGet()
+                if (failure != null) throw failure
+                Response.Builder()
+                    .request(chain.request())
+                    .protocol(Protocol.HTTP_1_1)
+                    .code(code)
+                    .message("test")
+                    .body(body.toResponseBody(null))
+                    .build()
+            }
+        )
+        .build()
+
+    private suspend fun call(
+        url: String,
+        http: OkHttpClient,
+        attempts: Int = 1
+    ): NetworkOutcome<String> = NetworkConfig.executeGetWithRetry(
+        client = http,
+        url = url,
+        maxAttempts = attempts,
+        baseDelayMillis = 0L,
+        providerId = provider,
+        health = registry
+    )
+
+    @Test
+    fun `403 blocks the provider for thirty minutes and is never retried within the cycle`() = runBlocking {
+        val requests = AtomicInteger()
+        val outcome = call(URL_403, client(code = 403, counter = requests))
+
+        assertTrue(outcome is NetworkOutcome.HttpError)
+        assertEquals("an explicit refusal must not be retried", 1, requests.get())
+        assertEquals(ProviderFailureKind.BLOCKED, registry.record(provider).lastFailureKind)
+        assertEquals(
+            start + ProviderCooldownPolicy.MAX_COOLDOWN_MILLIS,
+            registry.cooldownUntilMillis(provider)
+        )
+        assertEquals(30L * 60L * 1000L, ProviderCooldownPolicy.MAX_COOLDOWN_MILLIS)
+    }
+
+    @Test
+    fun `451 is treated exactly like 403`() = runBlocking {
+        val requests = AtomicInteger()
+        call(URL_451, client(code = 451, counter = requests))
+
+        assertEquals(1, requests.get())
+        assertEquals(ProviderFailureKind.BLOCKED, registry.record(provider).lastFailureKind)
+        assertTrue(registry.isCoolingDown(provider, now))
+    }
+
+    @Test
+    fun `a cooling provider is not contacted at all`() = runBlocking {
+        val requests = AtomicInteger()
+        call(URL_403, client(code = 403, counter = requests))
+        val afterBlock = requests.get()
+
+        now += 60_000L
+        val outcome = call(URL_403, client(code = 403, counter = requests))
+
+        assertEquals("the second cycle must not touch the network", afterBlock, requests.get())
+        assertTrue(outcome is NetworkOutcome.Failure)
+        assertTrue(
+            "the skip is reported as a suppression, not as a new network error",
+            (outcome as NetworkOutcome.Failure).cause is ProviderSuppressedException
+        )
+        assertEquals(
+            "a suppressed request must not extend the cooldown",
+            start + ProviderCooldownPolicy.MAX_COOLDOWN_MILLIS,
+            registry.cooldownUntilMillis(provider)
+        )
+    }
+
+    @Test
+    fun `the cooldown expires after thirty minutes and the provider is probed again`() = runBlocking {
+        val requests = AtomicInteger()
+        call(URL_EXPIRY, client(code = 403, counter = requests))
+
+        now = start + ProviderCooldownPolicy.MAX_COOLDOWN_MILLIS + 1L
+        val outcome = call(URL_EXPIRY, client(code = 200, counter = requests))
+
+        assertTrue(outcome is NetworkOutcome.Success)
+        assertEquals(2, requests.get())
+        assertEquals("a success clears the cooldown", 0L, registry.cooldownUntilMillis(provider))
+        assertEquals(now, registry.lastSuccessAtMillis(provider))
+    }
+
+    @Test
+    fun `5xx keeps the bounded retry and does not cool the provider down`() = runBlocking {
+        val requests = AtomicInteger()
+        val outcome = call(URL_500, client(code = 500, counter = requests), attempts = 2)
+
+        assertTrue(outcome is NetworkOutcome.HttpError)
+        assertEquals("two attempts, then give up", 2, requests.get())
+        assertEquals(ProviderFailureKind.HTTP_5XX, registry.record(provider).lastFailureKind)
+        assertFalse(registry.isCoolingDown(provider, now))
+    }
+
+    @Test
+    fun `a timeout is recorded as TIMEOUT without a cooldown`() = runBlocking {
+        val outcome = call(URL_TIMEOUT, client(failure = SocketTimeoutException("read timed out")))
+
+        assertTrue(outcome is NetworkOutcome.Failure)
+        assertEquals(ProviderFailureKind.TIMEOUT, registry.record(provider).lastFailureKind)
+        assertFalse(registry.isCoolingDown(provider, now))
+    }
+
+    @Test
+    fun `a DNS failure is recorded as OFFLINE without a cooldown`() = runBlocking {
+        call(URL_DNS, client(failure = UnknownHostException("api.example.test")))
+
+        assertEquals(ProviderFailureKind.OFFLINE, registry.record(provider).lastFailureKind)
+        assertFalse(registry.isCoolingDown(provider, now))
+    }
+
+    @Test
+    fun `a manual refresh bypasses the cooldown once and a second refusal re-arms it`() = runBlocking {
+        val requests = AtomicInteger()
+        call(URL_MANUAL, client(code = 403, counter = requests))
+        assertEquals(1, requests.get())
+
+        now += 5 * 60_000L
+        assertTrue(registry.grantManualAttempts(now))
+        val second = call(URL_MANUAL, client(code = 403, counter = requests))
+
+        assertEquals("the bypass must actually hit the network", 2, requests.get())
+        assertTrue(second is NetworkOutcome.HttpError)
+        assertEquals(
+            "a failed override restarts the window from now",
+            now + ProviderCooldownPolicy.MAX_COOLDOWN_MILLIS,
+            registry.cooldownUntilMillis(provider)
+        )
+
+        // The bypass was consumed: the next cycle is skipped again.
+        now += 1_000L
+        call(URL_MANUAL, client(code = 403, counter = requests))
+        assertEquals(2, requests.get())
+    }
+
+    @Test
+    fun `manual refresh grants are rate limited so refresh spam cannot flood a blocked provider`() {
+        registry.recordFailure(provider, ProviderFailureKind.BLOCKED, now)
+
+        assertTrue(registry.grantManualAttempts(now))
+        assertFalse(
+            "a second grant inside the same minute is refused",
+            registry.grantManualAttempts(now + 59_000L)
+        )
+        assertTrue(
+            "after the floor, a new grant is allowed",
+            registry.grantManualAttempts(now + ProviderCooldownPolicy.MANUAL_OVERRIDE_MIN_INTERVAL_MILLIS)
+        )
+    }
+
+    @Test
+    fun `a success is recorded and clears a previous cooldown`() = runBlocking {
+        registry.recordFailure(provider, ProviderFailureKind.BLOCKED, now)
+        assertTrue(registry.isCoolingDown(provider, now))
+
+        now += ProviderCooldownPolicy.MAX_COOLDOWN_MILLIS + 1L
+        call(URL_OK, client(code = 200))
+
+        assertEquals(now, registry.lastSuccessAtMillis(provider))
+        assertFalse(registry.isCoolingDown(provider, now))
+    }
+
+    @Test
+    fun `a payload without a usable price is recorded as malformed or empty, never as a price`() {
+        registry.recordUnusablePayload(ProviderHealth.BINANCE, "<html>403 Forbidden</html>")
+        assertEquals(
+            ProviderFailureKind.MALFORMED,
+            registry.record(ProviderHealth.BINANCE).lastFailureKind
+        )
+        assertEquals(
+            "a payload that is not a quote must not cool the provider down",
+            0L,
+            registry.cooldownUntilMillis(ProviderHealth.BINANCE)
+        )
+
+        registry.recordUnusablePayload(ProviderHealth.TGJU, "   ")
+        assertEquals(
+            ProviderFailureKind.EMPTY,
+            registry.record(ProviderHealth.TGJU).lastFailureKind
+        )
+    }
+
+    @Test
+    fun `the health snapshot survives a round trip and keeps cooldown and last success`() {
+        registry.recordSuccess(provider, start - 10_000L)
+        registry.recordFailure(provider, ProviderFailureKind.BLOCKED, start)
+
+        val restored = ProviderHealthRegistry(clock = { now })
+        restored.restore(registry.snapshot())
+
+        val record = restored.record(provider)
+        assertNotNull(record.lastFailureKind)
+        assertEquals(ProviderFailureKind.BLOCKED, record.lastFailureKind)
+        assertEquals(start - 10_000L, record.lastSuccessAtMillis)
+        assertEquals(start + ProviderCooldownPolicy.MAX_COOLDOWN_MILLIS, restored.cooldownUntilMillis(provider))
+        assertTrue(restored.isCoolingDown(provider, now))
+    }
+
+    @Test
+    fun `an HTTP refusal is classified without inventing a cooldown for other codes`() {
+        assertEquals(
+            ProviderFailureKind.BLOCKED,
+            ProviderCooldownPolicy.kindForHttpCode(403)
+        )
+        assertEquals(
+            ProviderFailureKind.BLOCKED,
+            ProviderCooldownPolicy.kindForHttpCode(451)
+        )
+        assertEquals(
+            ProviderFailureKind.HTTP_5XX,
+            ProviderCooldownPolicy.kindForHttpCode(503)
+        )
+        assertEquals(
+            ProviderFailureKind.UNKNOWN,
+            ProviderCooldownPolicy.kindForHttpCode(404)
+        )
+        assertEquals(
+            0L,
+            ProviderCooldownPolicy.cooldownMillisFor(ProviderFailureKind.HTTP_5XX)
+        )
+        assertEquals(
+            ProviderCooldownPolicy.MAX_COOLDOWN_MILLIS,
+            ProviderCooldownPolicy.cooldownMillisFor(ProviderFailureKind.BLOCKED)
+        )
+    }
+}

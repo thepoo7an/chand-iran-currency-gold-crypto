@@ -209,13 +209,37 @@ object NetworkConfig {
         maxAttempts: Int? = null,
         profile: RequestProfile = profileForUrl(url),
         baseDelayMillis: Long = profile.baseDelayMillis,
-        maxDelayMillis: Long = profile.maxDelayMillis
+        maxDelayMillis: Long = profile.maxDelayMillis,
+        /**
+         * Market provider this request belongs to (one of the [ProviderHealth] identifiers), or `null`
+         * for requests that are not provider quotes (for example the live-config file itself).
+         *
+         * Passing it opts the request into the cooldown policy: a provider that answered 403/451 is not
+         * contacted again until its window expires, and the outcome is recorded so the UI can explain the
+         * outage and show the last success.
+         *
+         * A `null` [health] means "not part of the tracked refresh pipeline": nothing is recorded and no
+         * provider is suppressed. Only the app pipeline (and tests that opt in) share a registry.
+         */
+        providerId: String? = null,
+        health: ProviderHealthRegistry? = null
     ): NetworkOutcome<String> {
         val dedupeKey = "${System.identityHashCode(client)}|${profile.name}|$url"
         val attempts = (maxAttempts ?: profile.defaultMaxAttempts).coerceAtLeast(1)
         val profiledClient = clientFor(profile, client)
 
-        return inFlightGetDeduplicator.execute(dedupeKey) {
+        // A cooling provider is skipped without touching the network. A manual refresh may spend one
+        // bypass attempt; a second refusal re-arms the window from that moment.
+        if (providerId != null && health != null && health.isCoolingDown(providerId)) {
+            if (!health.takeManualAttempt(providerId)) {
+                return NetworkOutcome.Failure(
+                    ProviderSuppressedException(providerId, health.cooldownUntilMillis(providerId), url),
+                    url
+                )
+            }
+        }
+
+        val outcome = inFlightGetDeduplicator.execute(dedupeKey) {
             var lastError: Throwable? = null
             var lastHttpCode: Int? = null
 
@@ -257,6 +281,22 @@ object NetworkConfig {
                 NetworkOutcome.Failure(lastError ?: IOException("Request failed: $url"), url)
             }
         }
+
+        if (providerId != null && health != null) {
+            when (val result = outcome) {
+                is NetworkOutcome.Success -> health.recordSuccess(providerId)
+                is NetworkOutcome.HttpError ->
+                    health.recordFailure(providerId, ProviderCooldownPolicy.kindForHttpCode(result.code))
+                is NetworkOutcome.Failure -> {
+                    // A suppressed request was never sent, so it must not overwrite the recorded failure
+                    // (that would keep pushing the cooldown forward forever).
+                    if (result.cause !is ProviderSuppressedException) {
+                        health.recordFailure(providerId, ProviderCooldownPolicy.kindForThrowable(result.cause))
+                    }
+                }
+            }
+        }
+        return outcome
     }
 
     private suspend fun executeCallAsync(

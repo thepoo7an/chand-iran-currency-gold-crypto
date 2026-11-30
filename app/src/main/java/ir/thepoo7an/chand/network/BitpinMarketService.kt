@@ -20,7 +20,9 @@ import org.json.JSONObject
  * Contract fixture: `app/src/test/resources/fixtures/bitpin/markets.json`.
  */
 class BitpinMarketService(
-    private val client: OkHttpClient = NetworkConfig.sharedClient
+    private val client: OkHttpClient = NetworkConfig.sharedClient,
+    /** Cooldown bookkeeping for the tracked refresh pipeline; `null` keeps the service stateless. */
+    private val health: ProviderHealthRegistry? = null
 ) {
 
     /** Live Toman/USD quotes keyed by base asset code (e.g. `BTC`, `USDT`). */
@@ -31,13 +33,17 @@ class BitpinMarketService(
             val outcome = NetworkConfig.executeGetWithRetry(
                 client = client,
                 url = url,
-                profile = NetworkConfig.RequestProfile.FAST_QUOTE
+                profile = NetworkConfig.RequestProfile.FAST_QUOTE,
+                providerId = ProviderHealth.BITPIN,
+                health = health
             )
         ) {
             is NetworkOutcome.Success -> outcome.data
             is NetworkOutcome.HttpError, is NetworkOutcome.Failure -> return emptyMap()
         }
-        return parseQuotesPayload(raw, nowMillis)
+        return parseQuotesPayload(raw, nowMillis).also { quotes ->
+            if (quotes.isEmpty()) health?.recordUnusablePayload(ProviderHealth.BITPIN, raw)
+        }
     }
 
     companion object {

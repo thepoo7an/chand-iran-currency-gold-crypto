@@ -31,6 +31,8 @@ import kotlin.math.abs
  */
 class OilApiService(
     private val client: OkHttpClient = NetworkConfig.sharedClient,
+    /** Cooldown bookkeeping for the tracked refresh pipeline; `null` keeps the service stateless. */
+    private val health: ProviderHealthRegistry? = null,
     private val eiaApiKeyProvider: () -> String = { resolveConfiguredEiaApiKey() }
 ) {
     data class OilQuoteSnapshot(
@@ -148,7 +150,9 @@ class OilApiService(
                 val outcome = NetworkConfig.executeGetWithRetry(
                     client = client,
                     url = url,
-                    profile = NetworkConfig.RequestProfile.HISTORY
+                    profile = NetworkConfig.RequestProfile.HISTORY,
+                    providerId = ProviderHealth.OIL_YAHOO,
+                    health = health
                 )
                 if (outcome is NetworkOutcome.Success) {
                     val parsed = parseYahooChartHistoryPayload(
@@ -187,7 +191,9 @@ class OilApiService(
         val outcome = NetworkConfig.executeGetWithRetry(
             client = client,
             url = url,
-            profile = NetworkConfig.RequestProfile.FAST_QUOTE
+            profile = NetworkConfig.RequestProfile.FAST_QUOTE,
+            providerId = ProviderHealth.OIL_CNBC,
+            health = health
         )
         return when (outcome) {
             is NetworkOutcome.Success -> {
@@ -213,7 +219,9 @@ class OilApiService(
             val outcome = NetworkConfig.executeGetWithRetry(
                 client = client,
                 url = url,
-                profile = NetworkConfig.RequestProfile.FAST_QUOTE
+                profile = NetworkConfig.RequestProfile.FAST_QUOTE,
+                providerId = ProviderHealth.OIL_YAHOO,
+                health = health
             )
             if (outcome is NetworkOutcome.Success) {
                 val snap = parseYahooChartQuotePayload(

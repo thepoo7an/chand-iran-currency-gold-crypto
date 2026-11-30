@@ -20,6 +20,7 @@ import ir.thepoo7an.chand.model.PriceAlert
 import ir.thepoo7an.chand.model.RemoteAppConfig
 import ir.thepoo7an.chand.model.ThemeMode
 import ir.thepoo7an.chand.network.LiveConfigRegistry
+import ir.thepoo7an.chand.network.ProviderHealthRecord
 import ir.thepoo7an.chand.util.AppLog
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.catch
@@ -65,6 +66,7 @@ class PreferencesRepository(
         val PRICE_ALERTS_JSON = stringPreferencesKey("price_alerts_json")
         val LIVE_CONFIG_FAILURE_STREAK = intPreferencesKey("live_config_failure_streak")
         val LIVE_CONFIG_REVERTED_VERSION = intPreferencesKey("live_config_reverted_version")
+        val PROVIDER_HEALTH_JSON = stringPreferencesKey("provider_health_json")
     }
 
     /**
@@ -243,6 +245,25 @@ class PreferencesRepository(
     suspend fun savePriceAlerts(alerts: List<PriceAlert>) {
         val encoded = json.encodeToString(alerts)
         dataStore.edit { it[Keys.PRICE_ALERTS_JSON] = encoded }
+    }
+
+    /**
+     * Last known health of every provider (last success, last failure kind, cooldown). Persisted so a
+     * 30-minute cooldown outlives the process and the widget worker does not re-probe a provider that
+     * blocked us, and so the breakdown sheet can state when a source last answered.
+     */
+    suspend fun loadProviderHealth(): List<ProviderHealthRecord> {
+        val raw = runCatching { safeDataFlow.first()[Keys.PROVIDER_HEALTH_JSON] }.getOrNull()
+        if (raw.isNullOrBlank()) return emptyList()
+        return runCatching {
+            json.decodeFromString<List<ProviderHealthRecord>>(raw)
+        }.getOrDefault(emptyList())
+    }
+
+    suspend fun saveProviderHealth(records: List<ProviderHealthRecord>) {
+        if (records.isEmpty()) return
+        val encoded = json.encodeToString(records)
+        dataStore.edit { it[Keys.PROVIDER_HEALTH_JSON] = encoded }
     }
 
     suspend fun hydrateLiveConfig(nowMillis: Long = System.currentTimeMillis()): RemoteAppConfig {
