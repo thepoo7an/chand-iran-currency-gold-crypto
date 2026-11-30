@@ -160,6 +160,11 @@ class OilApiService(
                         range = range,
                         nowMillis = nowMillis
                     )
+                    health?.recordParsedPayload(
+                        ProviderHealth.OIL_YAHOO,
+                        outcome.data,
+                        usable = parsed.size >= 3
+                    )
                     if (parsed.size >= 3) {
                         return@execute parsed to SOURCE_YAHOO
                     }
@@ -198,6 +203,11 @@ class OilApiService(
         return when (outcome) {
             is NetworkOutcome.Success -> {
                 val parsed = parseCnbcQuotesPayload(outcome.data, nowMillis)
+                health?.recordParsedPayload(
+                    ProviderHealth.OIL_CNBC,
+                    outcome.data,
+                    usable = parsed.isNotEmpty()
+                )
                 parsed.takeIf { it.isNotEmpty() }
             }
             is NetworkOutcome.HttpError, is NetworkOutcome.Failure -> null
@@ -229,6 +239,11 @@ class OilApiService(
                     assetId = assetId,
                     nowMillis = nowMillis,
                     isPrimary = true
+                )
+                health?.recordParsedPayload(
+                    ProviderHealth.OIL_YAHOO,
+                    outcome.data,
+                    usable = snap != null
                 )
                 if (snap != null) return snap
             }

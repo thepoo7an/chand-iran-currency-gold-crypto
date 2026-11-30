@@ -284,7 +284,10 @@ object NetworkConfig {
 
         if (providerId != null && health != null) {
             when (val result = outcome) {
-                is NetworkOutcome.Success -> health.recordSuccess(providerId)
+                // A 200 is not a success on its own: an HTML block page or an empty body is still an
+                // outage. The caller records the success once the payload yielded something usable, so
+                // lastSuccessAtMillis can never be moved by a useless payload.
+                is NetworkOutcome.Success -> Unit
                 is NetworkOutcome.HttpError ->
                     health.recordFailure(providerId, ProviderCooldownPolicy.kindForHttpCode(result.code))
                 is NetworkOutcome.Failure -> {

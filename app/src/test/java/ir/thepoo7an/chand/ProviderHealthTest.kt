@@ -5,6 +5,7 @@ import ir.thepoo7an.chand.network.NetworkOutcome
 import ir.thepoo7an.chand.network.ProviderCooldownPolicy
 import ir.thepoo7an.chand.network.ProviderFailureKind
 import ir.thepoo7an.chand.network.ProviderHealth
+import ir.thepoo7an.chand.network.ProviderHealthRecord
 import ir.thepoo7an.chand.network.ProviderHealthRegistry
 import ir.thepoo7an.chand.network.ProviderSuppressedException
 import kotlinx.coroutines.runBlocking
@@ -16,6 +17,7 @@ import okhttp3.ResponseBody.Companion.toResponseBody
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.net.SocketTimeoutException
@@ -141,7 +143,14 @@ class ProviderHealthTest {
 
         assertTrue(outcome is NetworkOutcome.Success)
         assertEquals(2, requests.get())
-        assertEquals("a success clears the cooldown", 0L, registry.cooldownUntilMillis(provider))
+        assertEquals(
+            "a probe alone proves nothing about the payload",
+            start + ProviderCooldownPolicy.MAX_COOLDOWN_MILLIS,
+            registry.cooldownUntilMillis(provider)
+        )
+
+        registry.recordParsedPayload(provider, """{"price":"1"}""", usable = true)
+        assertEquals("a usable payload clears the cooldown", 0L, registry.cooldownUntilMillis(provider))
         assertEquals(now, registry.lastSuccessAtMillis(provider))
     }
 
@@ -213,15 +222,47 @@ class ProviderHealthTest {
     }
 
     @Test
-    fun `a success is recorded and clears a previous cooldown`() = runBlocking {
+    fun `an HTTP 200 on its own is not a successful fetch`() = runBlocking {
+        val outcome = call(URL_OK, client(code = 200))
+
+        assertTrue(outcome is NetworkOutcome.Success)
+        assertEquals(
+            "only a parsed, usable payload may claim a success",
+            0L,
+            registry.lastSuccessAtMillis(provider)
+        )
+        assertNull("a 200 records no failure", registry.record(provider).lastFailureKind)
+    }
+
+    @Test
+    fun `a 200 that carries a block page never looks like a successful fetch`() = runBlocking {
+        val blockPage = "<!DOCTYPE html><html><body>Access denied</body></html>"
+        val outcome = call(URL_OK, client(code = 200, body = blockPage))
+        assertTrue(outcome is NetworkOutcome.Success)
+
+        registry.recordParsedPayload(provider, blockPage, usable = false)
+
+        assertEquals(0L, registry.lastSuccessAtMillis(provider))
+        assertEquals(ProviderFailureKind.MALFORMED, registry.record(provider).lastFailureKind)
+    }
+
+    @Test
+    fun `only a usable payload clears a cooldown`() {
         registry.recordFailure(provider, ProviderFailureKind.BLOCKED, now)
         assertTrue(registry.isCoolingDown(provider, now))
 
-        now += ProviderCooldownPolicy.MAX_COOLDOWN_MILLIS + 1L
-        call(URL_OK, client(code = 200))
+        now += 60_000L
+        registry.recordParsedPayload(provider, "<html>blocked</html>", usable = false)
+        assertTrue(
+            "an unusable payload must not lift a cooldown",
+            registry.isCoolingDown(provider, now)
+        )
+        assertEquals(0L, registry.lastSuccessAtMillis(provider))
 
-        assertEquals(now, registry.lastSuccessAtMillis(provider))
+        now += 60_000L
+        registry.recordParsedPayload(provider, """{"price":"1"}""", usable = true)
         assertFalse(registry.isCoolingDown(provider, now))
+        assertEquals(now, registry.lastSuccessAtMillis(provider))
     }
 
     @Test
@@ -241,6 +282,58 @@ class ProviderHealthTest {
         assertEquals(
             ProviderFailureKind.EMPTY,
             registry.record(ProviderHealth.TGJU).lastFailureKind
+        )
+    }
+
+    @Test
+    fun `restore keeps a newer in-memory success instead of resurrecting an older refusal`() {
+        registry.recordSuccess(provider, start + 5_000L)
+        val stored = ProviderHealthRecord(
+            providerId = provider,
+            lastFailureAtMillis = start,
+            lastFailureKind = ProviderFailureKind.BLOCKED,
+            cooldownUntilMillis = start + ProviderCooldownPolicy.MAX_COOLDOWN_MILLIS
+        )
+
+        registry.restore(listOf(stored))
+
+        assertEquals(start + 5_000L, registry.lastSuccessAtMillis(provider))
+        assertFalse(
+            "a success recorded after the refusal has already proven the provider usable",
+            registry.isCoolingDown(provider, start + 10_000L)
+        )
+        assertEquals(0L, registry.cooldownUntilMillis(provider))
+    }
+
+    @Test
+    fun `restore adopts a refusal that is newer than the in-memory success`() {
+        registry.recordSuccess(provider, start)
+        val stored = ProviderHealthRecord(
+            providerId = provider,
+            lastFailureAtMillis = start + 5_000L,
+            lastFailureKind = ProviderFailureKind.BLOCKED,
+            cooldownUntilMillis = start + 5_000L + ProviderCooldownPolicy.MAX_COOLDOWN_MILLIS
+        )
+
+        registry.restore(listOf(stored))
+
+        assertTrue(registry.isCoolingDown(provider, start + 6_000L))
+        assertEquals(start, registry.lastSuccessAtMillis(provider))
+        assertEquals(ProviderFailureKind.BLOCKED, registry.record(provider).lastFailureKind)
+    }
+
+    @Test
+    fun `an unspent manual grant is dropped when the cycle ends`() {
+        registry.recordFailure(provider, ProviderFailureKind.BLOCKED, now)
+        assertTrue(registry.grantManualAttempts(now))
+        assertTrue("the grant is spendable inside the cycle", registry.takeManualAttempt(provider))
+
+        assertTrue(registry.grantManualAttempts(now + 60_000L))
+        registry.clearManualAttempts()
+
+        assertFalse(
+            "a background cycle must never spend a bypass the user did not ask for",
+            registry.takeManualAttempt(provider)
         )
     }
 

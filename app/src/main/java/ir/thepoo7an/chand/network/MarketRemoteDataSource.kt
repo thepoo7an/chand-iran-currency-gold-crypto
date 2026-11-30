@@ -971,7 +971,7 @@ class MarketRemoteDataSource(
             providerId = ProviderHealth.TGJU
         ) ?: return emptyMap()
         return parseTgjuQuotesPayload(raw, nowMillis).also { quotes ->
-            if (quotes.isEmpty()) health?.recordUnusablePayload(ProviderHealth.TGJU, raw)
+            health?.recordParsedPayload(ProviderHealth.TGJU, raw, usable = quotes.isNotEmpty())
         }
     }
 
@@ -997,7 +997,7 @@ class MarketRemoteDataSource(
             providerId = ProviderHealth.TGJU
         ) ?: return emptyList()
         return parseTgjuTablePayload(raw, slug = slug, spikeThresholdPct = spikeThresholdPct).also { points ->
-            if (points.isEmpty()) health?.recordUnusablePayload(ProviderHealth.TGJU, raw)
+            health?.recordParsedPayload(ProviderHealth.TGJU, raw, usable = points.isNotEmpty())
         }
     }
 
@@ -1043,7 +1043,7 @@ class MarketRemoteDataSource(
             providerId = ProviderHealth.BINANCE
         ) ?: return emptyMap()
         return parseBinanceQuotesPayload(raw, nowMillis).also { quotes ->
-            if (quotes.isEmpty()) health?.recordUnusablePayload(ProviderHealth.BINANCE, raw)
+            health?.recordParsedPayload(ProviderHealth.BINANCE, raw, usable = quotes.isNotEmpty())
         }
     }
 
@@ -1073,7 +1073,7 @@ class MarketRemoteDataSource(
             providerId = ProviderHealth.BINANCE
         ) ?: return emptyList()
         return parseBinanceKlinesPayload(raw, spikeThresholdPct = spikeThresholdPct).also { points ->
-            if (points.isEmpty()) health?.recordUnusablePayload(ProviderHealth.BINANCE, raw)
+            health?.recordParsedPayload(ProviderHealth.BINANCE, raw, usable = points.isNotEmpty())
         }
     }
 
@@ -1102,7 +1102,7 @@ class MarketRemoteDataSource(
             providerId = ProviderHealth.COINGECKO
         ) ?: return emptyList()
         return parseCoinGeckoHistoryPayload(raw, spikeThresholdPct = spikeThresholdPct).also { points ->
-            if (points.isEmpty()) health?.recordUnusablePayload(ProviderHealth.COINGECKO, raw)
+            health?.recordParsedPayload(ProviderHealth.COINGECKO, raw, usable = points.isNotEmpty())
         }
     }
 

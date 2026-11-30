@@ -122,6 +122,11 @@ class ProviderHealthRegistry(
 
     fun lastSuccessAtMillis(providerId: String): Long = record(providerId).lastSuccessAtMillis
 
+    /**
+     * Marks the provider as usable. This is the **only** thing that clears a cooldown and moves
+     * [ProviderHealthRecord.lastSuccessAtMillis] forward, and callers invoke it once they have parsed a
+     * usable value out of the payload - never because the HTTP status was 200.
+     */
     fun recordSuccess(providerId: String, nowMillis: Long = clock()) {
         records.compute(providerId) { _, previous ->
             val base = previous ?: ProviderHealthRecord(providerId = providerId)
@@ -143,6 +148,19 @@ class ProviderHealthRegistry(
             providerId = providerId,
             kind = if (raw.isBlank()) ProviderFailureKind.EMPTY else ProviderFailureKind.MALFORMED
         )
+    }
+
+    /**
+     * Records the verdict for a payload that has already been parsed. A 200 that carries a block page, an
+     * empty body or a payload without a single usable point is *not* a success: it keeps its reason and
+     * must not look like "we last received something a second ago".
+     */
+    fun recordParsedPayload(providerId: String, raw: String, usable: Boolean) {
+        if (usable) {
+            recordSuccess(providerId)
+        } else {
+            recordUnusablePayload(providerId, raw)
+        }
     }
 
     fun recordFailure(
@@ -194,12 +212,46 @@ class ProviderHealthRegistry(
         }
     }
 
-    fun restore(records: Collection<ProviderHealthRecord>) {
-        records.forEach { record ->
-            if (record.providerId.isNotBlank()) {
-                this.records[record.providerId] = record
+    /**
+     * Merges persisted records into memory instead of overwriting them.
+     *
+     * More than one writer shares this registry: the in-app refresh persists a snapshot, the widget sync
+     * restores in the same process, and history fetches record health without persisting at all. Installing
+     * the stored copy blindly would resurrect a cooldown that a newer success has already cleared and
+     * sideline a source that is demonstrably fine. The record whose latest event is newer wins, and no
+     * success timestamp is ever dropped.
+     */
+    fun restore(stored: Collection<ProviderHealthRecord>) {
+        stored.forEach { incoming ->
+            if (incoming.providerId.isBlank()) return@forEach
+            records.compute(incoming.providerId) { _, existing ->
+                if (existing == null) incoming else merge(existing, incoming)
             }
         }
+    }
+
+    private fun merge(a: ProviderHealthRecord, b: ProviderHealthRecord): ProviderHealthRecord {
+        val aEvent = maxOf(a.lastSuccessAtMillis, a.lastFailureAtMillis)
+        val bEvent = maxOf(b.lastSuccessAtMillis, b.lastFailureAtMillis)
+        val newer = if (bEvent > aEvent) b else a
+        val older = if (newer === b) a else b
+        val successAt = maxOf(a.lastSuccessAtMillis, b.lastSuccessAtMillis)
+        val failureAt = maxOf(a.lastFailureAtMillis, b.lastFailureAtMillis)
+        return newer.copy(
+            lastSuccessAtMillis = successAt,
+            lastFailureAtMillis = failureAt,
+            lastFailureKind = newer.lastFailureKind ?: older.lastFailureKind,
+            // A window only survives while the refusal that opened it is still the most recent event.
+            cooldownUntilMillis = if (successAt >= failureAt) 0L else newer.cooldownUntilMillis
+        )
+    }
+
+    /**
+     * Drops bypass grants this cycle did not spend. A grant belongs to the tap that created it: an unspent
+     * one must never be silently spent by a later background cycle.
+     */
+    fun clearManualAttempts() {
+        manualAttempts.clear()
     }
 
     fun snapshot(): List<ProviderHealthRecord> = records.values.sortedBy { it.providerId }

@@ -81,7 +81,15 @@ class MarketRepository(
      * restarts its window. The grant is issued *after* the persisted health is restored, so a tap works
      * even in a fresh process that has not learned about the cooldown yet.
      */
-    suspend fun refreshMarket(manualBypass: Boolean = false): MarketSyncResult {
+    suspend fun refreshMarket(manualBypass: Boolean = false): MarketSyncResult = try {
+        runRefreshCycle(manualBypass)
+    } finally {
+        // A bypass belongs to the tap that created it: once the cycle is over, any grant it did not spend
+        // is dropped, so a later background cycle can never inherit a bypass the user did not ask for.
+        providerHealth?.clearManualAttempts()
+    }
+
+    private suspend fun runRefreshCycle(manualBypass: Boolean): MarketSyncResult {
         val sync = refreshDeduplicator.execute("refresh") {
             // The cooldown of a blocked provider must survive the process (the widget worker starts a
             // fresh one every 30 minutes), so the recorded health is reloaded at the start of every cycle

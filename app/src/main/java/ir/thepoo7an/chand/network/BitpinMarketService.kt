@@ -42,7 +42,7 @@ class BitpinMarketService(
             is NetworkOutcome.HttpError, is NetworkOutcome.Failure -> return emptyMap()
         }
         return parseQuotesPayload(raw, nowMillis).also { quotes ->
-            if (quotes.isEmpty()) health?.recordUnusablePayload(ProviderHealth.BITPIN, raw)
+            health?.recordParsedPayload(ProviderHealth.BITPIN, raw, usable = quotes.isNotEmpty())
         }
     }
 

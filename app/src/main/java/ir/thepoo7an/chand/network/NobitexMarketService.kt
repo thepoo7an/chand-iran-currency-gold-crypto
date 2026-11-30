@@ -60,7 +60,7 @@ class NobitexMarketService(
             is NetworkOutcome.HttpError, is NetworkOutcome.Failure -> return null
         }
         return parseOrderbookPayload(raw, nowMillis).also { quote ->
-            if (quote == null) health?.recordUnusablePayload(ProviderHealth.NOBITEX, raw)
+            health?.recordParsedPayload(ProviderHealth.NOBITEX, raw, usable = quote != null)
         }
     }
 
@@ -99,7 +99,7 @@ class NobitexMarketService(
             is NetworkOutcome.HttpError, is NetworkOutcome.Failure -> return emptyList()
         }
         return parseUdfPayload(raw, spikeThresholdPct = spikeThresholdPct).also { points ->
-            if (points.isEmpty()) health?.recordUnusablePayload(ProviderHealth.NOBITEX, raw)
+            health?.recordParsedPayload(ProviderHealth.NOBITEX, raw, usable = points.isNotEmpty())
         }
     }
 

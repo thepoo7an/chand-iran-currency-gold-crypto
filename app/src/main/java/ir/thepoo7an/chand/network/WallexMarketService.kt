@@ -45,7 +45,7 @@ class WallexMarketService(
             is NetworkOutcome.HttpError, is NetworkOutcome.Failure -> return emptyMap()
         }
         return parseQuotesPayload(raw, nowMillis).also { quotes ->
-            if (quotes.isEmpty()) health?.recordUnusablePayload(ProviderHealth.WALLEX, raw)
+            health?.recordParsedPayload(ProviderHealth.WALLEX, raw, usable = quotes.isNotEmpty())
         }
     }
 
@@ -85,7 +85,7 @@ class WallexMarketService(
             is NetworkOutcome.HttpError, is NetworkOutcome.Failure -> return emptyList()
         }
         return parseUdfPayload(raw, spikeThresholdPct = spikeThresholdPct).also { points ->
-            if (points.isEmpty()) health?.recordUnusablePayload(ProviderHealth.WALLEX, raw)
+            health?.recordParsedPayload(ProviderHealth.WALLEX, raw, usable = points.isNotEmpty())
         }
     }
 

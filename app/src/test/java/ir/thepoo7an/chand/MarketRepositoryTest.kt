@@ -12,6 +12,8 @@ import ir.thepoo7an.chand.model.DataFreshness
 import ir.thepoo7an.chand.model.MarketAsset
 import ir.thepoo7an.chand.model.TimeRange
 import ir.thepoo7an.chand.network.MarketDataSource
+import ir.thepoo7an.chand.network.ProviderFailureKind
+import ir.thepoo7an.chand.network.ProviderHealth
 import ir.thepoo7an.chand.network.RemoteFetchResult
 import ir.thepoo7an.chand.network.TomanRateBasis
 import kotlinx.coroutines.CompletableDeferred
@@ -313,5 +315,37 @@ class MarketRepositoryTest {
         fakeRemote.historyGate = null
         repo.fetchHistory(usd, TimeRange.H24, forceRefresh = false)
         assertEquals(2, fakeRemote.historyCallCount.get())
+    }
+
+    @Test
+    fun `an unspent manual bypass does not survive the refresh cycle`() = runTest {
+        val health = ProviderHealth.registry
+        health.reset()
+        val blocked = sampleUsdAsset()
+        health.recordFailure(
+            providerId = ProviderHealth.BINANCE,
+            kind = ProviderFailureKind.BLOCKED,
+            nowMillis = System.currentTimeMillis()
+        )
+        val fakeRemote = FakeMarketDataSource().apply {
+            nextLiveResult = RemoteFetchResult(
+                assets = listOf(blocked),
+                fetchedAtMillis = System.currentTimeMillis(),
+                sourceSummary = "Free Market (Tehran) • TGJU",
+                freshness = DataFreshness.LIVE,
+                rateBasis = TomanRateBasis.TEHRAN_FREE_MARKET
+            )
+        }
+        val repo = buildRepository(fakeRemote)
+
+        // The tap asks for one bypass; this cycle never spends it (the fake transport ignores the
+        // cooldown), so the grant has to die with the cycle instead of being spent later by a worker.
+        repo.refreshMarket(manualBypass = true)
+
+        assertFalse(
+            "a background cycle must not inherit a bypass from an earlier tap",
+            health.takeManualAttempt(ProviderHealth.BINANCE)
+        )
+        health.reset()
     }
 }
