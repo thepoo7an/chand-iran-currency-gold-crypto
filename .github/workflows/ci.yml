@@ -104,7 +104,7 @@ jobs:
         continue-on-error: true
         run: |
           set -o pipefail
-          ./gradlew :app:testDebugUnitTest --stacktrace 2>&1 | tee "$RUNNER_TEMP/gradle-tests.log"
+          ./gradlew :app:testGithubDebugUnitTest --stacktrace 2>&1 | tee "$RUNNER_TEMP/gradle-tests.log"
 
       # Raw job logs are not always retrievable through the API; surface the actionable
       # compiler/test errors as annotations so a failure is diagnosable from the PR page.
@@ -112,7 +112,7 @@ jobs:
         if: steps.unit_tests.outcome == 'failure'
         run: |
           # JUnit XML carries the assertion message/stack, which Gradle's console summary omits.
-          for x in app/build/test-results/testDebugUnitTest/TEST-*.xml; do
+          for x in app/build/test-results/testGithubDebugUnitTest/TEST-*.xml; do
             [ -f "$x" ] || continue
             awk '/<testcase / { if (match($0, /name="[^"]*"/)) n = substr($0, RSTART + 6, RLENGTH - 7) }
                  /<failure /  { if (match($0, /message="[^"]*"/)) {
@@ -121,24 +121,52 @@ jobs:
                                   print n " :: " m } }' "$x"
           done | head -8 | cut -c1-1200 | sed 's/%/%25/g' | sed 's/^/::error::/'
           # The message alone is often "java.lang.AssertionError"; the first frames say where and why.
-          for x in app/build/test-results/testDebugUnitTest/TEST-*.xml; do
+          for x in app/build/test-results/testGithubDebugUnitTest/TEST-*.xml; do
             [ -f "$x" ] || continue
             awk '/<failure / { inside = 1; next } /<\/failure>/ { inside = 0 } inside && match($0, /^[[:space:]]*at /) && frames < 4 { print; frames++ }' "$x"
           done | head -12 | cut -c1-400 | sed 's/%/%25/g' | sed 's/^/::error::/'
           grep -E "^e: " "$RUNNER_TEMP/gradle-tests.log" | head -3 | sed 's/%/%25/g' | sed 's/^/::error::/'
           exit 1
 
+      # The store flavor has its own tests (src/testStore); the shared suite already ran above on the
+      # github flavor, so only the store-specific class runs here.
+      - name: Run store flavor tests
+        run: ./gradlew :app:testStoreDebugUnitTest --tests "ir.thepoo7an.chand.StoreDistributionTest" --stacktrace
+
       - name: Build Debug APK
-        run: ./gradlew :app:assembleDebug --stacktrace
+        run: ./gradlew :app:assembleGithubDebug --stacktrace
 
       - name: Build minified Release APKs (R8 / keep-rule verification)
-        run: ./gradlew :app:assembleRelease -PenableAbiSplits=true --stacktrace
+        run: ./gradlew :app:assembleGithubRelease -PenableAbiSplits=true --stacktrace
+
+      - name: Build minified store Release APK
+        run: ./gradlew :app:assembleStoreRelease --stacktrace
+
+      # Cafe Bazaar and Myket reject self-updating apps; prove from the built APKs that only the
+      # github flavor can request package installs.
+      - name: Verify install permission per flavor
+        run: |
+          set -euo pipefail
+          AAPT2="$(ls -d "$ANDROID_HOME"/build-tools/*/ | sort -V | tail -n 1)aapt2"
+          STORE_APK=app/build/outputs/apk/store/release/app-store-release.apk
+          GITHUB_APK=app/build/outputs/apk/github/release/app-github-universal-release.apk
+          "$AAPT2" dump permissions "$STORE_APK" > "$RUNNER_TEMP/store-perms.txt"
+          "$AAPT2" dump permissions "$GITHUB_APK" > "$RUNNER_TEMP/github-perms.txt"
+          if grep -q "REQUEST_INSTALL_PACKAGES" "$RUNNER_TEMP/store-perms.txt"; then
+            echo "::error::store APK declares REQUEST_INSTALL_PACKAGES"
+            exit 1
+          fi
+          if ! grep -q "REQUEST_INSTALL_PACKAGES" "$RUNNER_TEMP/github-perms.txt"; then
+            echo "::error::github APK lost REQUEST_INSTALL_PACKAGES; the in-app updater needs it"
+            exit 1
+          fi
+          echo "store: no REQUEST_INSTALL_PACKAGES; github: present"
 
       # Non-blocking for now: this repository has no lint baseline yet. Flip to blocking
       # (remove continue-on-error) once the report is clean.
       - name: Run Android Lint
         continue-on-error: true
-        run: ./gradlew :app:lintDebug --stacktrace
+        run: ./gradlew :app:lintGithubDebug --stacktrace
 
       - name: Upload test & lint reports
         if: always()
@@ -147,8 +175,8 @@ jobs:
           name: chand-ci-reports
           path: |
             app/build/reports/tests/**
-            app/build/reports/lint-results-debug.html
-            app/build/reports/lint-results-debug.txt
+            app/build/reports/lint-results-githubDebug.html
+            app/build/reports/lint-results-githubDebug.txt
             app/build/test-results/**
           if-no-files-found: ignore
           retention-days: 14
@@ -158,6 +186,6 @@ jobs:
         uses: actions/upload-artifact@v7
         with:
           name: chand-ci-mapping
-          path: app/build/outputs/mapping/release/mapping.txt
+          path: app/build/outputs/mapping/githubRelease/mapping.txt
           if-no-files-found: ignore
           retention-days: 14

@@ -7,6 +7,7 @@ import android.os.Build
 import android.provider.Settings
 import androidx.core.content.FileProvider
 import ir.thepoo7an.chand.BuildConfig
+import ir.thepoo7an.chand.DistributionChannel
 import java.io.File
 
 sealed interface AppUpdateDownloadState {
@@ -169,6 +170,10 @@ object AppUpdateInstaller {
         currentVersionCode: Int = BuildConfig.VERSION_CODE,
         expectedReleaseCertSha256: String = BuildConfig.EXPECTED_RELEASE_CERT_SHA256
     ): InstallLaunchResult {
+        // Store builds do not declare REQUEST_INSTALL_PACKAGES; the store owns updates.
+        if (!DistributionChannel.selfUpdateEnabled) {
+            return InstallLaunchResult.FAILED
+        }
         if (!apkFile.exists() || !apkFile.isFile) {
             return InstallLaunchResult.FILE_MISSING
         }

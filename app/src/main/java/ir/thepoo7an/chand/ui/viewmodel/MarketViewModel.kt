@@ -5,6 +5,7 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
+import ir.thepoo7an.chand.DistributionChannel
 import ir.thepoo7an.chand.data.MarketRepository
 import ir.thepoo7an.chand.data.SnapshotPolicy
 import ir.thepoo7an.chand.data.PreferencesRepository
@@ -268,6 +269,7 @@ class MarketViewModel(
         "${info.latestVersionName}#${info.latestVersionCode ?: 0}"
 
     private fun checkForUpdatesSilently() {
+        if (!DistributionChannel.selfUpdateEnabled) return
         viewModelScope.launch {
             try {
                 val cfg = repository.hydrateLiveConfig()
@@ -655,6 +657,7 @@ class MarketViewModel(
     }
 
     fun checkForUpdates(repoOverride: String? = null) {
+        if (!DistributionChannel.selfUpdateEnabled) return
         viewModelScope.launch {
             val targetRepo = (repoOverride ?: preferences.value.githubRepoSlug).trim()
             if (repoOverride != null && repoOverride.trim() != preferences.value.githubRepoSlug) {
@@ -703,6 +706,7 @@ class MarketViewModel(
     }
 
     fun startInAppUpdateDownload(info: AppUpdateInfo) {
+        if (!DistributionChannel.selfUpdateEnabled) return
         val currentDownloading = _updateDownloadState.value as? AppUpdateDownloadState.Downloading
         if (updateDownloadJob?.isActive == true &&
             currentDownloading?.info?.latestVersionName == info.latestVersionName &&

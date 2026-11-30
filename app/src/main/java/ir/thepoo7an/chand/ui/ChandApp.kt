@@ -69,6 +69,7 @@ import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
+import ir.thepoo7an.chand.DistributionChannel
 import ir.thepoo7an.chand.model.MarketUiState
 import ir.thepoo7an.chand.network.AppUpdateInfo
 import ir.thepoo7an.chand.network.AppUpdateInstaller
@@ -473,7 +474,8 @@ fun ChandApp(
             )
         }
 
-        if (liveConfig.features.enableInAppApkUpdates &&
+        if (DistributionChannel.selfUpdateEnabled &&
+            liveConfig.features.enableInAppApkUpdates &&
             updateState is AppUpdateState.UpdateAvailable &&
             !updateBannerDismissed &&
             !showSettingsSheet
