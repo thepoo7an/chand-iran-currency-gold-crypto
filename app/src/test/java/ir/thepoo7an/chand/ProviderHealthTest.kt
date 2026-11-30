@@ -175,7 +175,7 @@ class ProviderHealthTest {
     }
 
     @Test
-    fun `a DNS failure is UNREACHABLE per request; only the cycle can call it OFFLINE`() = runBlocking {
+    fun `a DNS failure is UNREACHABLE per request and only the cycle can call it OFFLINE`() = runBlocking {
         registry.beginCycle()
         call(URL_DNS, client(failure = UnknownHostException("api.example.test")))
 
