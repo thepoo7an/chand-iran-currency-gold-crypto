@@ -17,7 +17,6 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
-import org.json.JSONArray
 import org.json.JSONObject
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -37,7 +36,8 @@ class MarketRemoteDataSource(
     private val oilApi: OilApiService = OilApiService(client, health = health),
     private val bitpinApi: BitpinMarketService = BitpinMarketService(client, health = health),
     private val wallexApi: WallexMarketService = WallexMarketService(client, health = health),
-    private val nobitexApi: NobitexMarketService = NobitexMarketService(client, health = health)
+    private val nobitexApi: NobitexMarketService = NobitexMarketService(client, health = health),
+    private val binanceApi: BinanceMarketService = BinanceMarketService(client, health = health)
 ) : MarketDataSource {
 
     private val liveMarketDeduplicator = InFlightRequestDeduplicator<String, RemoteFetchResult>()
@@ -1026,56 +1026,19 @@ class MarketRemoteDataSource(
     private suspend fun fetchBinanceQuotes(
         nowMillis: Long,
         extraSymbols: List<String> = emptyList()
-    ): Map<String, ExchangeQuote> {
-        val allSymbols = (listOf("BTCUSDT", "ETHUSDT", "TONUSDT", "SOLUSDT", "BNBUSDT", "XRPUSDT", "DOGEUSDT", "PAXGUSDT") + extraSymbols)
-            .distinct()
-        val symbolsJson = allSymbols.joinToString(prefix = "[", postfix = "]") { "\"$it\"" }
-        val customBase = LiveConfigRegistry.currentConfig().endpoints.binanceTickerUrl
-        val url = if (customBase.isNotBlank()) {
-            if ("{symbols}" in customBase) customBase.replace("{symbols}", symbolsJson)
-            else customBase
-        } else {
-            "https://api.binance.com/api/v3/ticker/24hr?symbols=$symbolsJson"
-        }
-        val raw = executeGet(
-            url = url,
-            profile = NetworkConfig.RequestProfile.FAST_QUOTE,
-            providerId = ProviderHealth.BINANCE
-        ) ?: return emptyMap()
-        return parseBinanceQuotesPayload(raw, nowMillis).also { quotes ->
-            health?.recordParsedPayload(ProviderHealth.BINANCE, raw, usable = quotes.isNotEmpty())
-        }
-    }
+    ): Map<String, ExchangeQuote> = binanceApi.fetchQuotes(nowMillis, extraSymbols)
 
     private suspend fun fetchBinanceKlines(
         symbol: String,
         range: TimeRange,
         category: AssetCategory = AssetCategory.CRYPTO,
         spikeThresholdPct: Double = MarketValidationConfig.spikeThresholdPct(category, range)
-    ): List<AssetHistoryPoint> {
-        val (interval, limit) = when (range) {
-            TimeRange.H24 -> "1h" to 24
-            TimeRange.D7 -> "4h" to 42
-            TimeRange.M1 -> "1d" to 30
-            TimeRange.Y1 -> "1d" to 365
-        }
-        val tmpl = LiveConfigRegistry.currentConfig().endpoints.binanceKlinesUrlTemplate
-        val url = if (tmpl.isNotBlank()) {
-            tmpl.replace("{symbol}", symbol)
-                .replace("{interval}", interval)
-                .replace("{limit}", limit.toString())
-        } else {
-            "https://api.binance.com/api/v3/klines?symbol=$symbol&interval=$interval&limit=$limit"
-        }
-        val raw = executeGet(
-            url = url,
-            profile = NetworkConfig.RequestProfile.HISTORY,
-            providerId = ProviderHealth.BINANCE
-        ) ?: return emptyList()
-        return parseBinanceKlinesPayload(raw, spikeThresholdPct = spikeThresholdPct).also { points ->
-            health?.recordParsedPayload(ProviderHealth.BINANCE, raw, usable = points.isNotEmpty())
-        }
-    }
+    ): List<AssetHistoryPoint> = binanceApi.fetchKlines(
+        symbol = symbol,
+        range = range,
+        category = category,
+        spikeThresholdPct = spikeThresholdPct
+    )
 
     private suspend fun fetchCoinGeckoHistory(
         coinId: String,
@@ -1358,56 +1321,20 @@ class MarketRemoteDataSource(
             HistoryNormalizer.normalize(parsed, spikeThresholdPct = spikeThresholdPct)
         }.getOrDefault(emptyList())
 
+        /** Delegating shim; the parser lives in [BinanceMarketService.parseQuotesPayload]. */
         internal fun parseBinanceQuotesPayload(
             raw: String,
             nowMillis: Long = System.currentTimeMillis()
-        ): Map<String, ExchangeQuote> = runCatching {
-            val arr = JSONArray(raw)
-            val map = mutableMapOf<String, ExchangeQuote>()
-            for (i in 0 until arr.length()) {
-                val obj = arr.optJSONObject(i) ?: continue
-                val sym = obj.optString("symbol")
-                if (!sym.endsWith("USDT")) continue
-                val base = sym.removeSuffix("USDT")
-                val price = parseNumeric(obj.optString("lastPrice")) ?: continue
-                val change = parseNumeric(obj.optString("priceChangePercent")) ?: 0.0
-                val high = parseNumeric(obj.optString("highPrice"))?.takeIf { it > 0.0 }
-                val low = parseNumeric(obj.optString("lowPrice"))?.takeIf { it > 0.0 }
-                val closeTime = obj.optLong("closeTime", 0L).takeIf { it > 0L } ?: 0L
-                if (price > 0) {
-                    map[base] = ExchangeQuote(
-                        priceToman = null,
-                        priceUsd = price,
-                        changePct = change,
-                        highUsd = high,
-                        lowUsd = low,
-                        timestampMillis = closeTime
-                    )
-                }
-            }
-            map
-        }.getOrDefault(emptyMap())
+        ): Map<String, ExchangeQuote> = BinanceMarketService.parseQuotesPayload(raw, nowMillis)
 
         private fun parseQuoteTimestampMillis(vararg objects: JSONObject?): Long =
             ProviderParsing.parseQuoteTimestampMillis(*objects)
 
+        /** Delegating shim; the parser lives in [BinanceMarketService.parseKlinesPayload]. */
         internal fun parseBinanceKlinesPayload(
             raw: String,
             spikeThresholdPct: Double = MarketValidationConfig.HISTORY_SPIKE_THRESHOLD_PCT
-        ): List<AssetHistoryPoint> = runCatching {
-            val arr = JSONArray(raw)
-            val list = ArrayList<AssetHistoryPoint>(arr.length())
-            for (i in 0 until arr.length()) {
-                val item = arr.optJSONArray(i) ?: continue
-                if (item.length() < 7) continue
-                val tsSec = item.optLong(6) / 1000L
-                val close = parseNumeric(item.optString(4)) ?: continue
-                if (tsSec > 0 && close > 0.0) {
-                    list.add(AssetHistoryPoint(tsSec, close))
-                }
-            }
-            HistoryNormalizer.normalize(list, spikeThresholdPct = spikeThresholdPct)
-        }.getOrDefault(emptyList())
+        ): List<AssetHistoryPoint> = BinanceMarketService.parseKlinesPayload(raw, spikeThresholdPct)
 
         internal fun parseCoinGeckoHistoryPayload(
             raw: String,
