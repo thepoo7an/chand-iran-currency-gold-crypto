@@ -161,6 +161,8 @@ jobs:
             exit 1
           fi
           echo "store: no REQUEST_INSTALL_PACKAGES; github: present"
+          echo "--- store APK permissions (for the store listing form) ---"
+          cat "$RUNNER_TEMP/store-perms.txt"
 
       # Non-blocking for now: this repository has no lint baseline yet. Flip to blocking
       # (remove continue-on-error) once the report is clean.

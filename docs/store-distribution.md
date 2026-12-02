@@ -40,3 +40,49 @@ Release signing env vars are the same for both (`KEYSTORE_PATH`, `STORE_PASSWORD
 `KEY_PASSWORD`). The release workflow still publishes only the github flavor; the GitHub Release
 assets keep their names (`Nerkhnama-universal-release.apk`, `Nerkhnama-arm64-v8a-release.apk`,
 `Nerkhnama-armeabi-v7a-release.apk`).
+
+## Releasing to Cafe Bazaar and Myket
+
+Nothing here is automated: the release workflow publishes only the github flavor, and no store
+SDK, upload API or store-specific build step exists in the project. A store release is a manual
+upload of the store APK.
+
+1. **Release from `main` first.** Cut the GitHub release as usual (`release-apk.yml`). The workflow
+   computes the versionCode/versionName (`scripts/compute-version.sh`) and tags the commit
+   `build-<run>`. The store upload reuses that commit and that exact version, so the two channels
+   never disagree about which build is newer.
+2. **Build the store APK from that tag with the same version.** The version is not stored in
+   the repo: a local build without it gets `versionCode=1` / `1.0.0-dev`, which no store or phone
+   will accept as an update. Read both values from the release (its `chand-update-metadata.json`,
+   or `aapt2 dump badging` on its universal APK) and pass them in. Use the same release keystore and
+   env vars as above:
+
+   ```bash
+   git checkout build-<run>
+   ./gradlew :app:assembleStoreRelease -PversionCode=<versionCode> -PversionName=<versionName>
+   # -> app/build/outputs/apk/store/release/app-store-release.apk
+   ```
+
+   Upload this file, never a `Nerkhnama-*-release.apk` from GitHub Releases: those are the github
+   flavor, with the updater and `REQUEST_INSTALL_PACKAGES`.
+3. **Check it before uploading:**
+
+   ```bash
+   aapt2 dump badging app/build/outputs/apk/store/release/app-store-release.apk | head -1
+   #   package: name='ir.thepoo7an.chand' versionCode='<same as the GitHub release>' ...
+   aapt2 dump permissions app/build/outputs/apk/store/release/app-store-release.apk
+   #   no REQUEST_INSTALL_PACKAGES
+   apksigner verify --print-certs app/build/outputs/apk/store/release/app-store-release.apk
+   #   SHA-256 digest equals EXPECTED_RELEASE_CERT_SHA256 / the CERT_SHA256 repo variable
+   ```
+
+   The CI job runs the permission check on every push and prints the store APK's full permission
+   list in the "Verify install permission per flavor" step. Use that list for the store's
+   permissions form.
+4. **Upload to each store** with the listing copy and images in `docs/store-listing/`
+   (`cafebazaar-fa.md`, `myket-fa.md`). If a store offers to sign or re-sign the app for you,
+   decline it. A different signer breaks channel switching (see above).
+5. **Release notes:** reuse the GitHub release notes for that build, in Persian.
+
+What the store build does not change: the live config (`chand-live-config.json`, ECDSA-signed)
+is fetched by both flavors, and `chand-update-metadata.json` is only read by the github flavor.
