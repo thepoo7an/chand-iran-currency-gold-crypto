@@ -8,6 +8,8 @@
 <br/>
 ساخته‌شده با **Kotlin**، **Jetpack Compose** و **Jetpack Glance** • تم مشکی **AMOLED** • تقویم **شمسی** • ۵ ویجت (صفحه اصلی و صفحه قفل)
 
+**فارسی** • [English](README.en.md)
+
 <p>
   <a href="https://github.com/thepoo7an/chand-iran-currency-gold-crypto/releases/latest">
     <img src="https://img.shields.io/github/v/release/thepoo7an/chand-iran-currency-gold-crypto?style=for-the-badge&color=10B981&label=%D8%A2%D8%AE%D8%B1%DB%8C%D9%86%20%D9%86%D8%B3%D8%AE%D9%87%20APK" alt="Latest Release" />
@@ -33,7 +35,7 @@
   </a>
 </p>
 
-[⬇️ دانلود APK](#download) • [📸 تصاویر](#screenshots) • [✨ امکانات](#features) • [🛡 امنیت و دسترسی‌ها](#security) • [🛠 ساخت از سورس](#build) • [🇬🇧 English Summary](#english-summary)
+[⬇️ دانلود APK](#download) • [📸 تصاویر](#screenshots) • [✨ امکانات](#features) • [🛡 امنیت و دسترسی‌ها](#security) • [🛠 ساخت از سورس](#build) • [🇬🇧 English](README.en.md)
 
 <br/>
 
@@ -282,49 +284,7 @@ CERT_SHA256=<your_release_cert_sha256> \
 
 ---
 
-<a id="english-summary"></a>
-<details>
-<summary><b>🇬🇧 English Overview & Build Quickstart (Click to expand)</b></summary>
-
-<br/>
-
-**Nerkhnama (نرخ‌نما)** (`ir.thepoo7an.chand`) is a free, open-source, ad-free Android app built with Kotlin, Jetpack Compose, Material 3 and Jetpack Glance. It tracks **Iranian Toman (TMN)** market rates for **32 assets**:
-- **13 currencies** (`USD`, `EUR`, `AED`, `GBP`, `KWD`, `TRY`, `CAD`, `CHF`, `CNY`, `AUD`, `JPY`, `SAR`, `IQD`)
-- **9 gold & coin assets** (`GRAM` 18K, `GRAM24`, `MESGHAL`, `SEKE`, `BAHAR`, `HALF`, `QUARTER`, `GERAMI`, `XAU`), cross-checked against `XAU × USD` and labelled "check unit" above a 20% deviation
-- **2 crude oil benchmarks** (`BRENT`, `WTI` in `USD/bbl`; estimated TMN only when a valid USD rate exists)
-- **8 cryptocurrencies** (`USDT` with a `$1 = peg` label, `BTC`, `ETH`, `TON`, `SOL`, `BNB`, `XRP`, `DOGE`)
-
-### Distribution flavors
-- **`github`** (default): published on GitHub Releases; signed in-app updater; declares `REQUEST_INSTALL_PACKAGES`.
-- **`store`** (Cafe Bazaar / Myket, uploaded manually): self-update off; `REQUEST_INSTALL_PACKAGES` and the updater `FileProvider` are removed (`app/src/store/AndroidManifest.xml`). The store APK is not published on GitHub Releases. Same `applicationId`, signing key and versionCode scheme as `github`. See [`docs/store-distribution.md`](docs/store-distribution.md).
-
-### Key points
-- **Sources:** `TGJU`, `Wallex`, `Bitpin`, `Nobitex`, `Binance`, `Frankfurter (ECB)`, `Currency-API`, `Open-ER`, `Gold-API`, `Yahoo Finance`, `CNBC`, optional `EIA`, and `CoinGecko` (crypto history fallback only).
-- **Consensus:** with 3+ sources the median is used and sources more than **3%** from it are dropped; with exactly **2** active sources more than 3% from their mean (or fewer than 2 agreeing out of 3+), the primary source is shown and the asset is marked `disputed`. Separately, the card comparison badge (USD, USDT, EUR, 18K gold) is highlighted above a 0.5% spread.
-- **Provider health:** the sources sheet lists providers that are "not answering right now" with the reason. A provider answering `403/451` is paused for 30 minutes (3 unreachable cycles in a row: 10 minutes); a manual refresh retries each paused provider once (at most once a minute).
-- **Freshness & cache-first:** per-asset age (`<= 30m` normal, `> 30m` amber, `> 2h` red); the cached snapshot renders first and is revalidated only when older than 30 seconds.
-- **Charts:** `24H` / `7D` / `1M` / `1Y`, line or bar, Jalali dates. On 24H, USD/FX/gold charts use a USDT/Toman base labelled `USDT (Wallex)` / `USDT (Nobitex)`, and the live dollar price is not appended. The USD/USDT detail sheets show a USD–USDT spread recorded on this device only, from paired fresh snapshots.
-- **Price alerts:** local upper/lower TMN bounds, checked every 30 minutes in the background and after each successful refresh, with once-per-crossing hysteresis and a test notification.
-- **5 Glance widgets:** `2×2` hero (asset chosen in settings), `2×1` USD/EUR/gold, `4×2` watchlist (three pinned non-crypto assets), `2×2` crypto, and a transparent lock-screen widget (also declared for `keyguard` on API 31+). Home-screen widgets support glass backgrounds at `50%` / `70%` / `85%`.
-- **Security:** `ECDSA P-256`-signed `chand-live-config.json` with expiry and rollback after 3 failed refreshes; the `github` updater enforces a GitHub HTTPS host allowlist, `SHA-256`, size, `packageName`, a newer `versionCode` and the pinned `EXPECTED_RELEASE_CERT_SHA256`.
-
-### Build
-```bash
-./gradlew :app:testGithubDebugUnitTest
-./gradlew :app:assembleGithubDebug
-./gradlew :app:assembleGithubRelease -PenableAbiSplits=true
-./gradlew :app:assembleStoreRelease
-```
-Requires JDK 21, Android SDK 36 (`minSdk 24`), Gradle wrapper 9.3.1.
-
-### Optional build properties
-- `EIA_API_KEY` / `-PeiaApiKey=...` — enables the U.S. EIA Brent/WTI source.
-- `LIVE_CONFIG_PUBLIC_KEYS` / `-PliveConfigPublicKeys=...` — overrides the `gradle/live-config-keys.properties` trust store for forks.
-- Release secrets (`KEYSTORE_BASE64`, `STORE_PASSWORD`, `KEY_PASSWORD`) and the `CERT_SHA256` variable drive `.github/workflows/release-apk.yml`.
-
-Licensed under the **[MIT License](LICENSE)**.
-
-</details>
+🇬🇧 **English:** the full English version of this README is in [`README.en.md`](README.en.md).
 
 <div align="center">
   <sub>منتشرشده تحت مجوز <a href="LICENSE">MIT License</a> • ساخته‌شده با ❤️ برای جامعه متن‌باز ایران</sub>
