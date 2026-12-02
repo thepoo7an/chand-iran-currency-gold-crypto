@@ -276,10 +276,11 @@ class OilApiService(
         return try {
             val profiled = NetworkConfig.clientFor(NetworkConfig.RequestProfile.FAST_QUOTE, client)
             NetworkConfig.retrySuspend(maxAttempts = 2) {
-                profiled.newCall(requestBuilder.build()).execute().use { resp ->
-                    if (!resp.isSuccessful) throw IOException("HTTP ${resp.code}")
-                    resp.body?.string()?.takeIf { it.isNotBlank() }
-                        ?: throw IOException("Empty EIA response")
+                // Cancellable: a refresh that stops waiting for oil must not stay blocked on this thread.
+                when (val outcome = NetworkConfig.executeRequest(profiled, requestBuilder.build())) {
+                    is NetworkOutcome.Success -> outcome.data
+                    is NetworkOutcome.HttpError -> throw IOException("HTTP ${outcome.code}")
+                    is NetworkOutcome.Failure -> throw outcome.cause
                 }
             }
         } catch (ce: CancellationException) {

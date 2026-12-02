@@ -308,6 +308,13 @@ object NetworkConfig {
         return outcome
     }
 
+    /**
+     * One cancellable request, no retry and no deduplication: cancelling the caller cancels the OkHttp call
+     * instead of leaving a thread blocked in `execute()` that a refresh would have to wait for.
+     */
+    suspend fun executeRequest(client: OkHttpClient, request: Request): NetworkOutcome<String> =
+        executeCallAsync(client, request, request.url.toString())
+
     private suspend fun executeCallAsync(
         client: OkHttpClient,
         request: Request,

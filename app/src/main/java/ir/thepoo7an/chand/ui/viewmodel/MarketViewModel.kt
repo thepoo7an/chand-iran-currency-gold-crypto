@@ -405,7 +405,8 @@ class MarketViewModel(
         refreshJob = viewModelScope.launch {
             try {
                 val sync = try {
-                    repository.refreshMarket(manualBypass = !silent)
+                    // The list shows the new prices as soon as they are saved; widgets redraw in the background.
+                    repository.refreshMarket(manualBypass = !silent, awaitWidgetUpdate = false)
                 } catch (ce: CancellationException) {
                     throw ce
                 } catch (t: Throwable) {

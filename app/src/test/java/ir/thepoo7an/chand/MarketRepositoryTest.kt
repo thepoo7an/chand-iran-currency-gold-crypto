@@ -87,13 +87,18 @@ class MarketRepositoryTest {
 
     private fun buildRepository(
         fakeRemote: FakeMarketDataSource,
-        clockMillis: () -> Long = { System.currentTimeMillis() }
+        clockMillis: () -> Long = { System.currentTimeMillis() },
+        widgetUpdater: (suspend () -> Unit)? = null
     ): MarketRepository {
         val context = ApplicationProvider.getApplicationContext<Context>()
         val dataStoreFile = tmpDir.newFile("repo_prefs_${System.nanoTime()}.preferences_pb")
         val dataStore = PreferenceDataStoreFactory.create { dataStoreFile }
         val prefsRepo = PreferencesRepository(context, dataStore)
-        return MarketRepository(context, prefsRepo, remote = fakeRemote, clockMillis = clockMillis)
+        return if (widgetUpdater == null) {
+            MarketRepository(context, prefsRepo, remote = fakeRemote, clockMillis = clockMillis)
+        } else {
+            MarketRepository(context, prefsRepo, remote = fakeRemote, clockMillis = clockMillis, widgetUpdater = widgetUpdater)
+        }
     }
 
     private fun sampleUsdAsset(
@@ -350,5 +355,34 @@ class MarketRepositoryTest {
             health.takeManualAttempt(ProviderHealth.BINANCE)
         )
         health.reset()
+    }
+
+    @Test
+    fun `refreshMarket for the screen returns the new prices without waiting for the widget redraw`() = runTest {
+        val widgetGate = CompletableDeferred<Unit>()
+        val widgetRedrawStarted = CompletableDeferred<Unit>()
+        val fakeRemote = FakeMarketDataSource()
+        val repo = buildRepository(fakeRemote, widgetUpdater = {
+            widgetRedrawStarted.complete(Unit)
+            widgetGate.await()
+        })
+        fakeRemote.nextLiveResult = RemoteFetchResult(
+            assets = listOf(sampleUsdAsset(72_000.0, DataFreshness.LIVE)),
+            fetchedAtMillis = 1_700_000_000_000L,
+            sourceSummary = "Free Market (Tehran) • TGJU",
+            freshness = DataFreshness.LIVE,
+            rateBasis = TomanRateBasis.TEHRAN_FREE_MARKET
+        )
+
+        // The widget redraw never finishes until the gate opens, yet the screen's refresh returns.
+        val sync = withContext(Dispatchers.Default) {
+            kotlinx.coroutines.withTimeout(10_000L) { repo.refreshMarket(awaitWidgetUpdate = false) }
+        }
+        assertTrue(sync.isLive)
+        assertEquals(72_000.0, sync.assets.first().priceToman, 0.01)
+        // The redraw still happens, after the snapshot it reads was saved.
+        withContext(Dispatchers.Default) { kotlinx.coroutines.withTimeout(10_000L) { widgetRedrawStarted.await() } }
+        assertEquals(72_000.0, repo.loadCached()!!.assets.first().priceToman, 0.01)
+        widgetGate.complete(Unit)
     }
 }
