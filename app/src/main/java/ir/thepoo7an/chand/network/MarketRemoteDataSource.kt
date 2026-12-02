@@ -738,8 +738,8 @@ class MarketRemoteDataSource(
                             )
                             if (combined.size >= 3) {
                                 return@coroutineScope AssetHistoryResult(
-                                    points = appendLivePointIfNewer(combined, nowSec, liveAppendPrice, scaleToLast = false),
-                                    sourceLabel = "$goldSrc + $usdSrc",
+                                    points = appendLiveUnlessUsdtBase(combined, nowSec, liveAppendPrice, usdSrc),
+                                    sourceLabel = "$goldSrc + ${usdBaseLabel(usdSrc)}",
                                     isRealData = true
                                 )
                             }
@@ -811,8 +811,8 @@ class MarketRemoteDataSource(
                                     combined.map { it.copy(priceToman = it.priceToman * unitFactorVsXau) }
                                 }
                                 return@coroutineScope AssetHistoryResult(
-                                    points = appendLivePointIfNewer(unitConverted, nowSec, liveAppendPrice, scaleToLast = false),
-                                    sourceLabel = "$goldSrc + $usdSrc",
+                                    points = appendLiveUnlessUsdtBase(unitConverted, nowSec, liveAppendPrice, usdSrc),
+                                    sourceLabel = "$goldSrc + ${usdBaseLabel(usdSrc)}",
                                     isRealData = true
                                 )
                             }
@@ -865,19 +865,28 @@ class MarketRemoteDataSource(
                             )
                             if (combined.size >= 3) {
                                 return@coroutineScope AssetHistoryResult(
-                                    points = appendLivePointIfNewer(combined, nowSec, liveAppendPrice, scaleToLast = false),
-                                    sourceLabel = "$fxSrc + $usdSrc",
+                                    points = appendLiveUnlessUsdtBase(combined, nowSec, liveAppendPrice, usdSrc),
+                                    sourceLabel = "$fxSrc + ${usdBaseLabel(usdSrc)}",
                                     isRealData = true
                                 )
                             }
                         }
                     } else {
-                        // 24H / fallback USD -> Real USD/TMN candles without retroactively rescaling history
+                        // 24H / fallback USD. TGJU has no intraday dollar series, so on 24H (or when the
+                        // TGJU table fails) the only real candles are USDT/Toman from Wallex or Nobitex.
+                        // Those are a different instrument: shown as they are, labelled as USDT, and
+                        // never joined to the live free-market dollar price, which used to add a final
+                        // jump the size of the USD/USDT spread to the chart.
                         val (usdPts, usdSrc) = fetchUsdTomanHistory(range, fromSec, nowSec)
                         if (usdPts.size >= 4) {
+                            val usdtProxy = isUsdtProxySource(usdSrc)
                             return@coroutineScope AssetHistoryResult(
-                                points = appendLivePointIfNewer(usdPts, nowSec, liveAppendPrice, scaleToLast = false),
-                                sourceLabel = usdSrc,
+                                points = if (usdtProxy) {
+                                    usdPts
+                                } else {
+                                    appendLivePointIfNewer(usdPts, nowSec, liveAppendPrice, scaleToLast = false)
+                                },
+                                sourceLabel = if (usdtProxy) usdtProxyLabel(usdSrc) else usdSrc,
                                 isRealData = true
                             )
                         }
@@ -945,6 +954,34 @@ class MarketRemoteDataSource(
             }
         }
     }
+
+    /** True when [fetchUsdTomanHistory] answered with USDT/Toman candles rather than the dollar itself. */
+    private fun isUsdtProxySource(source: String): Boolean =
+        source == "Wallex" || source == "Nobitex"
+
+    /** "Wallex" -> "Wallex USDT": the chart says which instrument it actually draws. */
+    private fun usdtProxyLabel(source: String): String = "$source USDT"
+
+    /** Label for the Toman/USD base of a combined series: says "USDT" when the base is tether. */
+    private fun usdBaseLabel(source: String): String =
+        if (isUsdtProxySource(source)) usdtProxyLabel(source) else source
+
+    /**
+     * A series converted to Toman over a USDT base is a different instrument from the asset's live
+     * price (free-market dollar or Tehran market gold), so the live price is not joined to its end:
+     * that join drew a final jump the size of the USDT spread. TGJU-based series still get it.
+     */
+    private fun appendLiveUnlessUsdtBase(
+        points: List<AssetHistoryPoint>,
+        nowSec: Long,
+        livePrice: Double,
+        usdBaseSource: String
+    ): List<AssetHistoryPoint> =
+        if (isUsdtProxySource(usdBaseSource)) {
+            points
+        } else {
+            appendLivePointIfNewer(points, nowSec, livePrice, scaleToLast = false)
+        }
 
     private fun tgjuLengthFor(range: TimeRange): Int = TgjuMarketService.tableLengthFor(range)
 
