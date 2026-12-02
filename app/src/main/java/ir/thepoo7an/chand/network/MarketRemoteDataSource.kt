@@ -738,8 +738,8 @@ class MarketRemoteDataSource(
                             )
                             if (combined.size >= 3) {
                                 return@coroutineScope AssetHistoryResult(
-                                    points = appendLivePointIfNewer(combined, nowSec, liveAppendPrice, scaleToLast = false),
-                                    sourceLabel = "$goldSrc + $usdSrc",
+                                    points = appendLiveUnlessUsdtBase(combined, nowSec, liveAppendPrice, usdSrc),
+                                    sourceLabel = "$goldSrc + ${usdBaseLabel(usdSrc)}",
                                     isRealData = true
                                 )
                             }
@@ -811,8 +811,8 @@ class MarketRemoteDataSource(
                                     combined.map { it.copy(priceToman = it.priceToman * unitFactorVsXau) }
                                 }
                                 return@coroutineScope AssetHistoryResult(
-                                    points = appendLivePointIfNewer(unitConverted, nowSec, liveAppendPrice, scaleToLast = false),
-                                    sourceLabel = "$goldSrc + $usdSrc",
+                                    points = appendLiveUnlessUsdtBase(unitConverted, nowSec, liveAppendPrice, usdSrc),
+                                    sourceLabel = "$goldSrc + ${usdBaseLabel(usdSrc)}",
                                     isRealData = true
                                 )
                             }
@@ -865,8 +865,8 @@ class MarketRemoteDataSource(
                             )
                             if (combined.size >= 3) {
                                 return@coroutineScope AssetHistoryResult(
-                                    points = appendLivePointIfNewer(combined, nowSec, liveAppendPrice, scaleToLast = false),
-                                    sourceLabel = "$fxSrc + $usdSrc",
+                                    points = appendLiveUnlessUsdtBase(combined, nowSec, liveAppendPrice, usdSrc),
+                                    sourceLabel = "$fxSrc + ${usdBaseLabel(usdSrc)}",
                                     isRealData = true
                                 )
                             }
@@ -961,6 +961,27 @@ class MarketRemoteDataSource(
 
     /** "Wallex" -> "Wallex USDT": the chart says which instrument it actually draws. */
     private fun usdtProxyLabel(source: String): String = "$source USDT"
+
+    /** Label for the Toman/USD base of a combined series: says "USDT" when the base is tether. */
+    private fun usdBaseLabel(source: String): String =
+        if (isUsdtProxySource(source)) usdtProxyLabel(source) else source
+
+    /**
+     * A series converted to Toman over a USDT base is a different instrument from the asset's live
+     * price (free-market dollar or Tehran market gold), so the live price is not joined to its end:
+     * that join drew a final jump the size of the USDT spread. TGJU-based series still get it.
+     */
+    private fun appendLiveUnlessUsdtBase(
+        points: List<AssetHistoryPoint>,
+        nowSec: Long,
+        livePrice: Double,
+        usdBaseSource: String
+    ): List<AssetHistoryPoint> =
+        if (isUsdtProxySource(usdBaseSource)) {
+            points
+        } else {
+            appendLivePointIfNewer(points, nowSec, livePrice, scaleToLast = false)
+        }
 
     private fun tgjuLengthFor(range: TimeRange): Int = TgjuMarketService.tableLengthFor(range)
 

@@ -316,5 +316,49 @@ class HistoricalChartAccuracyTest {
         assertEquals("تتر (والکس)", ir.thepoo7an.chand.ui.strings.ProviderLabels.short("Wallex USDT", isFa = true))
         assertEquals("USDT (Nobitex)", ir.thepoo7an.chand.ui.strings.ProviderLabels.short("Nobitex USDT", isFa = false))
         assertEquals("تتر (نوبیتکس)", ir.thepoo7an.chand.ui.strings.ProviderLabels.short("Nobitex USDT", isFa = true))
+        // Combined labels keep every part, so the USDT base never drops out of the label.
+        assertEquals("PAXG + تتر (والکس)", ir.thepoo7an.chand.ui.strings.ProviderLabels.short("PAXG + Wallex USDT", isFa = true))
+        assertEquals("ECB + USDT (Wallex)", ir.thepoo7an.chand.ui.strings.ProviderLabels.short("Frankfurter + Wallex USDT", isFa = false))
+        assertEquals("FX + cached USD", ir.thepoo7an.chand.ui.strings.ProviderLabels.short("Global FX + Cached USD", isFa = false))
+    }
+
+    @Test
+    fun `gold 24H over a USDT base is labelled USDT and never joined to the live Tehran price`() = runTest {
+        val nowSec = System.currentTimeMillis() / 1000L
+        val ts = listOf(nowSec - 14_400L, nowSec - 12_600L, nowSec - 10_800L, nowSec - 7_200L)
+        val binanceKlinesPayload = ts.joinToString(",", prefix = "[", postfix = "]") { t ->
+            "[${t * 1000L},\"2650.0\",\"2650.0\",\"2650.0\",\"2650.0\",\"1\",${t * 1000L}]"
+        }
+        val wallexUsdtPayload = """
+            {"s":"ok","t":[${ts.joinToString(",")}],"c":["98000","98000","98000","98000"]}
+        """.trimIndent()
+        val client = OkHttpClient.Builder()
+            .addInterceptor(Interceptor { chain ->
+                val req = chain.request()
+                val body = when {
+                    req.url.host.contains("binance.com") -> binanceKlinesPayload
+                    req.url.host.contains("wallex.ir") -> wallexUsdtPayload
+                    else -> """{"s":"no_data"}"""
+                }
+                Response.Builder()
+                    .request(req)
+                    .protocol(Protocol.HTTP_1_1)
+                    .code(200)
+                    .message("OK")
+                    .body(body.toResponseBody("application/json".toMediaType()))
+                    .build()
+            })
+            .build()
+
+        val livePrice = 12_345_678.0
+        val result = MarketRemoteDataSource(client = client).fetchAssetHistory(
+            sampleAsset(id = "GOLD_18K", symbol = "18K", category = AssetCategory.GOLD, priceToman = livePrice),
+            TimeRange.H24
+        )
+
+        assertTrue(result.isRealData)
+        assertEquals("PAXG + Wallex USDT", result.sourceLabel)
+        assertEquals(ts, result.points.map { it.timestampSec })
+        assertFalse(result.points.any { it.priceToman == livePrice })
     }
 }

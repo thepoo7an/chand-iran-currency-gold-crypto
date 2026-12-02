@@ -43,6 +43,16 @@ object ProviderLabels {
         val trimmed = raw.trim()
         if (trimmed.isEmpty()) return ""
         calculatedMedianShort(trimmed, isFa)?.let { return it }
+        ALIASES.firstOrNull { it.long.equals(trimmed, ignoreCase = true) }
+            ?.let { return if (isFa) it.fa else it.en }
+        // A combined history label ("PAXG + Wallex USDT", "Frankfurter + Wallex") names one provider
+        // per part; shorten each part so no part (such as the USDT base) disappears from the label.
+        if (trimmed.contains(" + ")) {
+            return trimmed.split(" + ")
+                .map { part -> short(part, isFa) }
+                .filter { it.isNotEmpty() }
+                .joinToString(" + ")
+        }
         val match = ALIASES.firstOrNull { alias ->
             trimmed.equals(alias.long, ignoreCase = true) || trimmed.contains(alias.long, ignoreCase = true)
         }
