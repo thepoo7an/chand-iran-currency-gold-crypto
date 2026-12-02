@@ -95,8 +95,9 @@ android {
     }
   }
 
-  // Do not remove or modify these signingConfigs. They are necessary for building, installing,
-  // and updating Android apps in AI Studio.
+  // Do not change the release signing identity (keystore, alias "upload"). The in-app updater
+  // (EXPECTED_RELEASE_CERT_SHA256), the release workflow's signer-continuity guard and store
+  // channel switching all require every release to be signed by this same key.
   signingConfigs {
     create("release") {
       val keystorePath = System.getenv("KEYSTORE_PATH") ?: "${rootDir}/my-upload-key.jks"
@@ -118,14 +119,12 @@ android {
       isMinifyEnabled = true
       isShrinkResources = true
       proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
-      // Do not remove or modify this signingConfig assignment. It is necessary for Android apps in
-      // AI Studio.
+      // Release builds (both flavors) are signed with the release key above.
       signingConfig = signingConfigs.getByName("release")
     }
     debug {
       applicationIdSuffix = ".debug"
-      // Do not remove or modify this signingConfig assignment. It is necessary for Android apps in
-      // AI Studio.
+      // Debug builds use debug.keystore (git-ignored; CI decodes or generates it).
       signingConfig = signingConfigs.getByName("debugConfig")
     }
   }
