@@ -286,7 +286,7 @@ class MarketRepositoryTest {
                 isRealData = true
             )
         }
-        val repo = buildRepository(fakeRemote) { nowMs }
+        val repo = buildRepository(fakeRemote, clockMillis = { nowMs })
 
         val syncResults = coroutineScope {
             (1..5).map {
