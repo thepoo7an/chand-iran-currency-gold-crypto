@@ -53,4 +53,4 @@ degrading across the whole app.
 | Nobitex | **done** | `NobitexMarketService` (Rial→Toman orderbook quote + UDF history), fixtures `fixtures/nobitex/{orderbook,udf_history}.json` |
 | Binance | **done** | `BinanceMarketService` (24h USDT tickers, USD side only + klines, incl. the PAXG gold sparkline), fixtures `fixtures/binance/{ticker_24hr,klines}.json` |
 | CoinGecko | **done** | `CoinGeckoMarketService` (USD `market_chart` history, the fallback when Binance klines are too short), fixture `fixtures/coingecko/market_chart.json` |
-| TGJU | next (last) | the largest surface: quotes, table points, scale rules |
+| TGJU | **done** | `TgjuMarketService` (ajax.json quotes, summary-table daily closes, per-slug unit scale), fixtures `fixtures/tgju/{ajax,summary_table}.json` |
