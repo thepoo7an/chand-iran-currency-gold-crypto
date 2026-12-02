@@ -16,6 +16,9 @@ import kotlinx.serialization.Serializable
 import kotlinx.serialization.builtins.ListSerializer
 import kotlinx.serialization.json.Json
 import java.io.File
+import java.io.FileOutputStream
+import java.io.IOException
+import java.util.concurrent.ConcurrentHashMap
 import kotlin.math.abs
 
 /**
@@ -150,46 +153,85 @@ object SpreadSamplePolicy {
     }
 }
 
-/** On-device store of [SpreadSample]s, one small JSON file. Failures are logged, never thrown. */
-class SpreadSampleStore(
-    private val fileProvider: () -> File
+/**
+ * On-device store of [SpreadSample]s, one small JSON file. Failures are logged, never thrown.
+ *
+ * Every instance that points at the same file shares one lock ([lockFor]), so the app's repository and
+ * the widget/alert worker's repository (each builds its own store) can never interleave a read-modify-write
+ * and drop each other's sample. Writes go to a temporary file that is flushed to disk and then renamed over
+ * the real file; if that rename fails the real file is left exactly as it was - it is never overwritten in
+ * place, because a half-written file would lose the whole history.
+ */
+class SpreadSampleStore internal constructor(
+    private val fileProvider: () -> File,
+    /** The final, atomic step of a write. Replaceable only so tests can simulate a failing rename. */
+    private val renameFile: (from: File, to: File) -> Boolean
 ) {
-    private val mutex = Mutex()
+    constructor(fileProvider: () -> File) : this(fileProvider, { from, to -> from.renameTo(to) })
+
     private val json = Json { ignoreUnknownKeys = true }
     private val serializer = ListSerializer(SpreadSample.serializer())
     private val _samples = MutableStateFlow<List<SpreadSample>>(emptyList())
     val samples: StateFlow<List<SpreadSample>> = _samples.asStateFlow()
 
-    /** Re-reads the file; another process (the widget worker) may have written it. */
-    suspend fun reload(nowMillis: Long = System.currentTimeMillis()): List<SpreadSample> = mutex.withLock {
-        val loaded = SpreadSamplePolicy.compact(read(), nowMillis)
-        _samples.value = loaded
-        loaded
+    /** Re-reads the file; another store instance (for example the widget worker's) may have written it. */
+    suspend fun reload(nowMillis: Long = System.currentTimeMillis()): List<SpreadSample> {
+        val file = fileProvider()
+        return lockFor(file).withLock {
+            val loaded = SpreadSamplePolicy.compact(read(file), nowMillis)
+            _samples.value = loaded
+            loaded
+        }
     }
 
-    suspend fun record(sample: SpreadSample, nowMillis: Long = System.currentTimeMillis()) = mutex.withLock {
-        val updated = SpreadSamplePolicy.compact(read() + sample, nowMillis)
-        write(updated)
-        _samples.value = updated
+    /**
+     * Adds [sample] and persists the compacted list. Returns false when the file could not be written; the
+     * previous file is then untouched and [samples] keeps showing what is actually on disk.
+     */
+    suspend fun record(sample: SpreadSample, nowMillis: Long = System.currentTimeMillis()): Boolean {
+        val file = fileProvider()
+        return lockFor(file).withLock {
+            val onDisk = read(file)
+            val updated = SpreadSamplePolicy.compact(onDisk + sample, nowMillis)
+            val written = write(file, updated)
+            _samples.value = if (written) updated else SpreadSamplePolicy.compact(onDisk, nowMillis)
+            written
+        }
     }
 
-    private suspend fun read(): List<SpreadSample> = withContext(Dispatchers.IO) {
+    private suspend fun read(file: File): List<SpreadSample> = withContext(Dispatchers.IO) {
         runCatching {
-            val file = fileProvider()
             if (!file.exists()) emptyList() else json.decodeFromString(serializer, file.readText())
         }.onFailure { AppLog.w("Could not read spread samples", it) }.getOrDefault(emptyList())
     }
 
-    private suspend fun write(samples: List<SpreadSample>) = withContext(Dispatchers.IO) {
+    private suspend fun write(file: File, samples: List<SpreadSample>): Boolean = withContext(Dispatchers.IO) {
+        val target = file.absoluteFile
+        val tmp = File(target.parentFile, "${target.name}.tmp")
         runCatching {
-            val file = fileProvider()
-            file.parentFile?.mkdirs()
-            val tmp = File(file.parentFile, "${file.name}.tmp")
-            tmp.writeText(json.encodeToString(serializer, samples))
-            if (!tmp.renameTo(file)) {
-                file.writeText(tmp.readText())
-                tmp.delete()
+            target.parentFile?.mkdirs()
+            FileOutputStream(tmp).use { out ->
+                out.write(json.encodeToString(serializer, samples).toByteArray(Charsets.UTF_8))
+                out.flush()
+                // The bytes must be on disk before the rename publishes them, or a crash could leave an empty file.
+                out.fd.sync()
             }
-        }.onFailure { AppLog.w("Could not write spread samples", it) }
+            if (!renameFile(tmp, target)) {
+                throw IOException("Could not move ${tmp.name} over ${target.name}")
+            }
+            true
+        }.getOrElse { t ->
+            tmp.delete()
+            AppLog.w("Could not write spread samples; the previous file was left untouched", t)
+            false
+        }
+    }
+
+    companion object {
+        private val locks = ConcurrentHashMap<String, Mutex>()
+
+        /** One lock per file path for the whole process, shared by every store instance. */
+        internal fun lockFor(file: File): Mutex =
+            locks.computeIfAbsent(file.absoluteFile.normalize().path) { Mutex() }
     }
 }

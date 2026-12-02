@@ -5,11 +5,14 @@ import androidx.datastore.preferences.core.PreferenceDataStoreFactory
 import androidx.test.core.app.ApplicationProvider
 import ir.thepoo7an.chand.data.MarketRepository
 import ir.thepoo7an.chand.data.PreferencesRepository
+import ir.thepoo7an.chand.data.SpreadSampleStore
 import ir.thepoo7an.chand.model.AssetCategory
 import ir.thepoo7an.chand.model.AssetHistoryPoint
 import ir.thepoo7an.chand.model.AssetHistoryResult
+import ir.thepoo7an.chand.model.CandidateStatus
 import ir.thepoo7an.chand.model.DataFreshness
 import ir.thepoo7an.chand.model.MarketAsset
+import ir.thepoo7an.chand.model.SourceCandidateRecord
 import ir.thepoo7an.chand.model.TimeRange
 import ir.thepoo7an.chand.network.MarketDataSource
 import ir.thepoo7an.chand.network.ProviderFailureKind
@@ -33,6 +36,7 @@ import org.junit.rules.TemporaryFolder
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import java.io.File
 import java.util.concurrent.atomic.AtomicInteger
 
 @RunWith(RobolectricTestRunner::class)
@@ -87,13 +91,14 @@ class MarketRepositoryTest {
 
     private fun buildRepository(
         fakeRemote: FakeMarketDataSource,
-        clockMillis: () -> Long = { System.currentTimeMillis() }
+        clockMillis: () -> Long = { System.currentTimeMillis() },
+        spreadStore: SpreadSampleStore = SpreadSampleStore { File(tmpDir.root, "spread_${System.nanoTime()}.json") }
     ): MarketRepository {
         val context = ApplicationProvider.getApplicationContext<Context>()
         val dataStoreFile = tmpDir.newFile("repo_prefs_${System.nanoTime()}.preferences_pb")
         val dataStore = PreferenceDataStoreFactory.create { dataStoreFile }
         val prefsRepo = PreferencesRepository(context, dataStore)
-        return MarketRepository(context, prefsRepo, remote = fakeRemote, clockMillis = clockMillis)
+        return MarketRepository(context, prefsRepo, remote = fakeRemote, clockMillis = clockMillis, spreadStore = spreadStore)
     }
 
     private fun sampleUsdAsset(
@@ -281,7 +286,7 @@ class MarketRepositoryTest {
                 isRealData = true
             )
         }
-        val repo = buildRepository(fakeRemote) { nowMs }
+        val repo = buildRepository(fakeRemote, clockMillis = { nowMs })
 
         val syncResults = coroutineScope {
             (1..5).map {
@@ -350,5 +355,88 @@ class MarketRepositoryTest {
             health.takeManualAttempt(ProviderHealth.BINANCE)
         )
         health.reset()
+    }
+
+    private fun spreadPairAssets(usdFromTgju: Boolean): List<MarketAsset> {
+        val usdSource = if (usdFromTgju) "TGJU" else "Wallex"
+        val usd = sampleUsdAsset(103_000.0, DataFreshness.LIVE).copy(
+            isCalculatedPrice = !usdFromTgju,
+            candidates = listOf(
+                SourceCandidateRecord(
+                    sourceName = usdSource,
+                    priceToman = 103_000.0,
+                    isPrimary = true,
+                    status = CandidateStatus.INCLUDED
+                )
+            )
+        )
+        val usdt = MarketAsset(
+            id = "USDT",
+            symbol = "USDT",
+            nameFa = "تتر",
+            nameEn = "Tether",
+            category = AssetCategory.CRYPTO,
+            badgeText = "₮",
+            accentHex = 0xFF26A17B,
+            priceToman = 100_000.0,
+            sourceLabel = "Wallex",
+            freshness = DataFreshness.LIVE
+        )
+        return listOf(usd, usdt)
+    }
+
+    @Test
+    fun `refreshMarket records the USD-USDT spread sample of a live refresh`() = runTest {
+        val now = 1_800_000_000_000L
+        val spreadFile = File(tmpDir.root, "spread_samples.json")
+        val fakeRemote = FakeMarketDataSource()
+        val repo = buildRepository(fakeRemote, clockMillis = { now }, spreadStore = SpreadSampleStore { spreadFile })
+
+        fakeRemote.nextLiveResult = RemoteFetchResult(
+            assets = spreadPairAssets(usdFromTgju = true),
+            fetchedAtMillis = now,
+            sourceSummary = "Free Market (Tehran) • TGJU • Wallex",
+            freshness = DataFreshness.LIVE,
+            rateBasis = TomanRateBasis.TEHRAN_FREE_MARKET
+        )
+        repo.refreshMarket()
+
+        val recorded = repo.spreadStore.samples.value
+        assertEquals(1, recorded.size)
+        assertEquals(now, recorded.single().timestampMillis)
+        assertEquals(103_000.0, recorded.single().usdToman, 0.01)
+        assertEquals(100_000.0, recorded.single().usdtToman, 0.01)
+        assertEquals(3.0, recorded.single().spreadPercent, 0.0001)
+        // It is on disk, not only in memory: a fresh store (as the widget worker builds) reads it back.
+        assertEquals(1, SpreadSampleStore { spreadFile }.reload(now).size)
+    }
+
+    @Test
+    fun `refreshMarket records no spread sample when the dollar came from the USDT fallback or the refresh was not live`() = runTest {
+        val now = 1_800_000_000_000L
+        val spreadFile = File(tmpDir.root, "spread_samples.json")
+        val fakeRemote = FakeMarketDataSource()
+        val repo = buildRepository(fakeRemote, clockMillis = { now }, spreadStore = SpreadSampleStore { spreadFile })
+
+        fakeRemote.nextLiveResult = RemoteFetchResult(
+            assets = spreadPairAssets(usdFromTgju = false),
+            fetchedAtMillis = now,
+            sourceSummary = "Free Market (USDT 24/7) • Wallex",
+            freshness = DataFreshness.LIVE,
+            rateBasis = TomanRateBasis.USDT_FREE_MARKET_MEDIAN
+        )
+        repo.refreshMarket()
+        assertTrue(repo.spreadStore.samples.value.isEmpty())
+
+        fakeRemote.nextLiveResult = RemoteFetchResult(
+            assets = spreadPairAssets(usdFromTgju = true),
+            fetchedAtMillis = now,
+            sourceSummary = "",
+            freshness = DataFreshness.UNAVAILABLE,
+            rateBasis = TomanRateBasis.OFFLINE_REFERENCE
+        )
+        repo.refreshMarket()
+        assertTrue(repo.spreadStore.samples.value.isEmpty())
+        assertFalse(spreadFile.exists())
     }
 }
