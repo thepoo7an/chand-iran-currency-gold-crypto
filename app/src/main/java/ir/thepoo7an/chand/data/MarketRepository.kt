@@ -35,8 +35,11 @@ import ir.thepoo7an.chand.network.RemoteConfigService
 import ir.thepoo7an.chand.util.AppLog
 import ir.thepoo7an.chand.network.RemoteConfigSyncResult
 import ir.thepoo7an.chand.widget.WidgetSyncCoordinator
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
@@ -64,7 +67,11 @@ class MarketRepository(
     /** Cooldown bookkeeping shared with [remote]; `null` disables it for a standalone repository. */
     private val providerHealth: ProviderHealthRegistry? = ProviderHealth.registry,
     /** On-device USD/USDT pairs for the spread chart; written only from live refreshes. */
-    val spreadStore: SpreadSampleStore = SpreadSampleStore { File(context.filesDir, "spread_samples.json") }
+    val spreadStore: SpreadSampleStore = SpreadSampleStore { File(context.filesDir, "spread_samples.json") },
+    /** Redraws every home-screen widget. Replaceable only so tests can observe when it runs. */
+    private val widgetUpdater: suspend () -> Unit = { WidgetSyncCoordinator.updateAllWidgets(context) },
+    /** Runs widget redraws the caller chose not to wait for; lives as long as the repository. */
+    private val backgroundScope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
 ) {
     private val json = Json { ignoreUnknownKeys = true }
     private val historyCacheDir by lazy { File(context.filesDir, "history_cache").apply { mkdirs() } }
@@ -86,13 +93,19 @@ class MarketRepository(
      * restarts its window. The grant is issued *after* the persisted health is restored, so a tap works
      * even in a fresh process that has not learned about the cooldown yet.
      */
-    suspend fun refreshMarket(manualBypass: Boolean = false): MarketSyncResult =
+    /**
+     * @param awaitWidgetUpdate false lets the caller (the on-screen list) get the new prices as soon as they
+     * are saved, while the home-screen widgets redraw in the background. Workers keep the default true: they
+     * must not report done before the widgets show the new prices. Inside a coalesced refresh the first
+     * caller's choice applies.
+     */
+    suspend fun refreshMarket(manualBypass: Boolean = false, awaitWidgetUpdate: Boolean = true): MarketSyncResult =
         refreshDeduplicator.execute("refresh") {
             // The cycle bookkeeping lives inside the single-flight block: a caller that joins a refresh already
             // in flight must not wipe that cycle's per-cycle state (beginCycle) or settle it twice (finishCycle).
             providerHealth?.beginCycle()
             try {
-                runRefreshCycle(manualBypass)
+                runRefreshCycle(manualBypass, awaitWidgetUpdate)
             } finally {
                 // Decide first whether these failures belong to the providers or to the connection, then persist
                 // the settled picture, then drop whatever of this cycle's bypass grants was not spent - a grant
@@ -105,7 +118,7 @@ class MarketRepository(
         }
 
     /** One refresh cycle. Only [refreshMarket] calls it, inside its single-flight block. */
-    private suspend fun runRefreshCycle(manualBypass: Boolean): MarketSyncResult {
+    private suspend fun runRefreshCycle(manualBypass: Boolean, awaitWidgetUpdate: Boolean): MarketSyncResult {
         // The cooldown of a blocked provider must survive the process (the widget worker starts a
         // fresh one every 30 minutes), so the recorded health is reloaded at the start of every cycle
         // and written back after it - whatever the outcome. This stays inside the single-flight block
@@ -143,7 +156,15 @@ class MarketRepository(
             runCatching { prefsRepo.recordMarketRefreshOutcome(success = true) }
                 .onFailure { AppLog.w("Could not reset the live-config failure streak", it) }
             evaluateAndNotifyAlerts(verifiedAssets)
-            updateAllWidgets()
+            if (awaitWidgetUpdate) {
+                updateAllWidgets()
+            } else {
+                // The snapshot is already saved, so a widget redraw started now reads these prices.
+                backgroundScope.launch {
+                    runCatching { updateAllWidgets() }
+                        .onFailure { AppLog.w("Background widget update failed", it) }
+                }
+            }
             return MarketSyncResult(
                 assets = verifiedAssets,
                 updatedAtMillis = result.fetchedAtMillis,
@@ -418,7 +439,7 @@ class MarketRepository(
     )
 
     private suspend fun updateAllWidgets() {
-        WidgetSyncCoordinator.updateAllWidgets(context)
+        widgetUpdater()
     }
 
     companion object {

@@ -13,8 +13,10 @@ import ir.thepoo7an.chand.network.MarketPriceMapper.ExchangeQuote
 import ir.thepoo7an.chand.util.AppLog
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
 import org.json.JSONObject
@@ -37,7 +39,9 @@ class MarketRemoteDataSource(
     private val bitpinApi: BitpinMarketService = BitpinMarketService(client, health = health),
     private val wallexApi: WallexMarketService = WallexMarketService(client, health = health),
     private val nobitexApi: NobitexMarketService = NobitexMarketService(client, health = health),
-    private val binanceApi: BinanceMarketService = BinanceMarketService(client, health = health)
+    private val binanceApi: BinanceMarketService = BinanceMarketService(client, health = health),
+    /** How long one live refresh may wait before it publishes what it already has. */
+    private val liveBudget: LiveFetchBudget = LiveFetchBudget()
 ) : MarketDataSource {
 
     private val liveMarketDeduplicator = InFlightRequestDeduplicator<String, RemoteFetchResult>()
@@ -135,6 +139,9 @@ class MarketRemoteDataSource(
             try {
                 coroutineScope {
                     val nowMillis = System.currentTimeMillis()
+                    val startedNanos = System.nanoTime()
+                    val quotesDeadlineNanos = startedNanos + liveBudget.quotesMillis * 1_000_000L
+                    val extrasDeadlineNanos = startedNanos + liveBudget.extrasMillis * 1_000_000L
                     val nowSec = nowMillis / 1000L
                     val from24hSec = nowSec - 24L * 3600L
 
@@ -244,22 +251,42 @@ class MarketRemoteDataSource(
                 val tgjuUsdRecentDeferred = async { fetchTgjuTablePoints("price_dollar_rl", 7, AssetCategory.FIAT, TimeRange.D7) }
                 val tgjuGoldRecentDeferred = async { fetchTgjuTablePoints("geram18", 3, AssetCategory.GOLD, TimeRange.D7) }
 
-                val tgjuAjax = tgjuDeferred.await()
-                val wallex = wallexDeferred.await()
-                val bitpin = bitpinDeferred.await()
-                val nobitexUsdt = nobitexUsdtDeferred.await()
-                val binance = binanceDeferred.await()
-                val fxSnapshot = fxSnapshotDeferred.await()
-                val liveGoldSpotCandidate = goldSpotDeferred.await()
-                val oilBatch = oilBatchDeferred.await()
-                val multiFxHistory = multiFxHistoryDeferred.await()
+                // Prices first: every quote source gets until the quotes deadline, and the sparkline/history
+                // requests until the (later) extras deadline. A source still running then is cancelled and this
+                // refresh publishes without it, exactly as if it had failed - so one slow or retrying endpoint
+                // can no longer hold every new price back for tens of seconds.
+                val tgjuAjax = tgjuDeferred.awaitBy(quotesDeadlineNanos, emptyMap(), "TGJU quotes")
+                val wallex = wallexDeferred.awaitBy(quotesDeadlineNanos, emptyMap(), "Wallex quotes")
+                val bitpin = bitpinDeferred.awaitBy(quotesDeadlineNanos, emptyMap(), "Bitpin quotes")
+                val nobitexUsdt = nobitexUsdtDeferred.awaitBy(quotesDeadlineNanos, null, "Nobitex USDT")
+                val binance = binanceDeferred.awaitBy(quotesDeadlineNanos, emptyMap(), "Binance quotes")
+                val fxSnapshot = fxSnapshotDeferred.awaitBy(
+                    quotesDeadlineNanos,
+                    FinancialApiService.SourcedFxSnapshot(
+                        candidatesBySymbol = emptyMap(),
+                        consensusRates = emptyMap(),
+                        goldSpotXauCandidates = emptyList()
+                    ),
+                    "FX rates"
+                )
+                val liveGoldSpotCandidate = goldSpotDeferred.awaitBy(quotesDeadlineNanos, null, "gold spot")
+                val oilBatch = oilBatchDeferred.awaitBy(
+                    quotesDeadlineNanos,
+                    OilApiService.OilMarketBatch(
+                        quotesByProvider = emptyMap(),
+                        failedProviders = emptySet(),
+                        configuredProviders = emptyList()
+                    ),
+                    "oil quotes"
+                )
 
-                val usdtSpark = usdtSparkDeferred.await().map { it.priceToman }
-                val btcSpark = btcSparkDeferred.await().map { it.priceToman }
-                val ethSpark = ethSparkDeferred.await().map { it.priceToman }
-                val goldSpark = goldSparkDeferred.await().map { it.priceToman }
-                val tgjuUsdRecent = tgjuUsdRecentDeferred.await()
-                val tgjuGoldRecent = tgjuGoldRecentDeferred.await()
+                val multiFxHistory = multiFxHistoryDeferred.awaitBy(extrasDeadlineNanos, emptyMap(), "FX history")
+                val usdtSpark = usdtSparkDeferred.awaitBy(extrasDeadlineNanos, emptyList(), "USDT sparkline").map { it.priceToman }
+                val btcSpark = btcSparkDeferred.awaitBy(extrasDeadlineNanos, emptyList(), "BTC sparkline").map { it.priceToman }
+                val ethSpark = ethSparkDeferred.awaitBy(extrasDeadlineNanos, emptyList(), "ETH sparkline").map { it.priceToman }
+                val goldSpark = goldSparkDeferred.awaitBy(extrasDeadlineNanos, emptyList(), "gold sparkline").map { it.priceToman }
+                val tgjuUsdRecent = tgjuUsdRecentDeferred.awaitBy(extrasDeadlineNanos, emptyList(), "TGJU dollar table")
+                val tgjuGoldRecent = tgjuGoldRecentDeferred.awaitBy(extrasDeadlineNanos, emptyList(), "TGJU gold table")
 
                 // Secondary TGJU fallback if ajax.json fails but summary-table-data responds
                 val tgju = if (tgjuAjax.isNotEmpty()) {
@@ -582,6 +609,24 @@ class MarketRemoteDataSource(
         }
         }
     }
+
+    /**
+     * The value of this request if it finishes by [deadlineNanos] (a [System.nanoTime] instant); otherwise
+     * the request is cancelled and [fallback] - the same "nothing from this source" value a failure gives -
+     * is used. A request that already finished is always used, even past the deadline.
+     */
+    private suspend fun <T> Deferred<T>.awaitBy(deadlineNanos: Long, fallback: T, what: String): T {
+        if (isCompleted) return await()
+        val remainingMillis = (deadlineNanos - System.nanoTime()) / 1_000_000L
+        val finished = if (remainingMillis > 0L) withTimeoutOrNull(remainingMillis) { Finished(await()) } else null
+        if (finished != null) return finished.value
+        cancel()
+        AppLog.w("Live refresh: $what missed its ${liveBudget.quotesMillis}/${liveBudget.extrasMillis} ms budget; publishing without it")
+        return fallback
+    }
+
+    /** Distinguishes "finished with null" from "timed out" for nullable results. */
+    private class Finished<T>(val value: T)
 
     /**
      * Fetches 100% real historical data from TGJU, Wallex, Nobitex, Binance, CoinGecko, and Frankfurter.
@@ -1368,5 +1413,25 @@ class MarketRemoteDataSource(
         }.getOrDefault(emptyList())
 
         internal fun parseNumeric(raw: String?): Double? = ProviderParsing.parseNumeric(raw)
+    }
+}
+
+/**
+ * Time limits of one live refresh, measured from its start. Quote sources get [quotesMillis]; sparkline and
+ * history requests get [extrasMillis]. A single FAST_QUOTE attempt times out at 9 s, so 12 s still allows one
+ * quick retry after a fast failure while cutting the 2 x 9 s + backoff worst case; history requests used to
+ * be able to run 3 x 15 s and serial spark fallbacks twice that.
+ */
+data class LiveFetchBudget(
+    val quotesMillis: Long = DEFAULT_QUOTES_MILLIS,
+    val extrasMillis: Long = DEFAULT_EXTRAS_MILLIS
+) {
+    init {
+        require(quotesMillis > 0L && extrasMillis >= quotesMillis) { "extras budget must not end before quotes" }
+    }
+
+    companion object {
+        const val DEFAULT_QUOTES_MILLIS = 12_000L
+        const val DEFAULT_EXTRAS_MILLIS = 15_000L
     }
 }
