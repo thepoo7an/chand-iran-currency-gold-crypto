@@ -52,5 +52,5 @@ degrading across the whole app.
 | Wallex | **done** | `WallexMarketService` (quotes + UDF history, incl. the USDT/BTC/ETH sparklines), fixtures `fixtures/wallex/{markets,udf_history}.json` |
 | Nobitex | **done** | `NobitexMarketService` (Rial→Toman orderbook quote + UDF history), fixtures `fixtures/nobitex/{orderbook,udf_history}.json` |
 | Binance | **done** | `BinanceMarketService` (24h USDT tickers, USD side only + klines, incl. the PAXG gold sparkline), fixtures `fixtures/binance/{ticker_24hr,klines}.json` |
-| CoinGecko | next | history only |
-| TGJU | last | the largest surface: quotes, table points, scale rules |
+| CoinGecko | **done** | `CoinGeckoMarketService` (USD `market_chart` history, the fallback when Binance klines are too short), fixture `fixtures/coingecko/market_chart.json` |
+| TGJU | next (last) | the largest surface: quotes, table points, scale rules |
