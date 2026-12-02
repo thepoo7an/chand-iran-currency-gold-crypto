@@ -2,6 +2,7 @@ package ir.thepoo7an.chand.network
 
 import ir.thepoo7an.chand.model.AssetCategory
 import ir.thepoo7an.chand.model.AssetHistoryPoint
+import ir.thepoo7an.chand.model.RemoteEndpointsConfig
 import ir.thepoo7an.chand.model.TimeRange
 import okhttp3.OkHttpClient
 import org.json.JSONObject
@@ -27,7 +28,12 @@ import org.json.JSONObject
 class CoinGeckoMarketService(
     private val client: OkHttpClient = NetworkConfig.sharedClient,
     /** Cooldown bookkeeping for the tracked refresh pipeline; `null` keeps the service stateless. */
-    private val health: ProviderHealthRegistry? = null
+    private val health: ProviderHealthRegistry? = null,
+    /**
+     * Where the endpoint overrides come from. The app reads the live config each call; a contract
+     * test passes a fixed config so a test elsewhere resetting the global registry can't race it.
+     */
+    private val endpoints: () -> RemoteEndpointsConfig = { LiveConfigRegistry.currentConfig().endpoints }
 ) {
 
     /**
@@ -41,7 +47,7 @@ class CoinGeckoMarketService(
         spikeThresholdPct: Double = MarketValidationConfig.spikeThresholdPct(category, range)
     ): List<AssetHistoryPoint> {
         val days = daysFor(range)
-        val template = LiveConfigRegistry.currentConfig().endpoints.coinGeckoHistoryUrlTemplate
+        val template = endpoints().coinGeckoHistoryUrlTemplate
         val url = if (template.isNotBlank()) {
             template.replace("{coinId}", coinId).replace("{days}", days)
         } else {

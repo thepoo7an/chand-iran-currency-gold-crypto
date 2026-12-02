@@ -1,7 +1,6 @@
 package ir.thepoo7an.chand
 
 import ir.thepoo7an.chand.model.AssetCategory
-import ir.thepoo7an.chand.model.RemoteAppConfig
 import ir.thepoo7an.chand.model.RemoteEndpointsConfig
 import ir.thepoo7an.chand.model.TimeRange
 import ir.thepoo7an.chand.network.LiveConfigRegistry
@@ -227,21 +226,16 @@ class TgjuProviderContractTest {
 
     @Test
     fun `live-config endpoint overrides win over the built-in defaults`() = runBlocking {
-        assertTrue(
-            LiveConfigRegistry.applyConfig(
-                RemoteAppConfig(
-                    endpoints = RemoteEndpointsConfig(
-                        tgjuAjaxUrl = "https://mirror.tgju.example.com/ajax?ts={ts}",
-                        tgjuTableUrlTemplate = "https://mirror.tgju.example.com/t/{slug}/{length}?ts={ts}"
-                    )
-                )
-            )
+        val mirror = RemoteEndpointsConfig(
+            tgjuAjaxUrl = "https://mirror.tgju.example.com/ajax?ts={ts}",
+            tgjuTableUrlTemplate = "https://mirror.tgju.example.com/t/{slug}/{length}?ts={ts}"
         )
         val ajaxRequests = mutableListOf<HttpUrl>()
         val tableRequests = mutableListOf<HttpUrl>()
 
-        TgjuMarketService(recordingClient(fixture("ajax.json"), ajaxRequests)).fetchQuotes(NOW)
-        TgjuMarketService(recordingClient(fixture("summary_table.json"), tableRequests))
+        TgjuMarketService(recordingClient(fixture("ajax.json"), ajaxRequests), endpoints = { mirror })
+            .fetchQuotes(NOW)
+        TgjuMarketService(recordingClient(fixture("summary_table.json"), tableRequests), endpoints = { mirror })
             .fetchTablePoints("geram18", 14, AssetCategory.GOLD, TimeRange.D7, nowMillis = NOW)
 
         assertEquals("https://mirror.tgju.example.com/ajax?ts=$NOW", ajaxRequests.single().toString())

@@ -2,6 +2,7 @@ package ir.thepoo7an.chand.network
 
 import ir.thepoo7an.chand.model.AssetCategory
 import ir.thepoo7an.chand.model.AssetHistoryPoint
+import ir.thepoo7an.chand.model.RemoteEndpointsConfig
 import ir.thepoo7an.chand.model.TimeRange
 import okhttp3.OkHttpClient
 import org.json.JSONObject
@@ -32,7 +33,12 @@ import kotlin.math.abs
 class TgjuMarketService(
     private val client: OkHttpClient = NetworkConfig.sharedClient,
     /** Cooldown bookkeeping for the tracked refresh pipeline; `null` keeps the service stateless. */
-    private val health: ProviderHealthRegistry? = null
+    private val health: ProviderHealthRegistry? = null,
+    /**
+     * Where the endpoint overrides come from. The app reads the live config each call; a contract
+     * test passes a fixed config so a test elsewhere resetting the global registry can't race it.
+     */
+    private val endpoints: () -> RemoteEndpointsConfig = { LiveConfigRegistry.currentConfig().endpoints }
 ) {
 
     /**
@@ -43,7 +49,7 @@ class TgjuMarketService(
      * timestamp.
      */
     suspend fun fetchQuotes(nowMillis: Long = System.currentTimeMillis()): Map<String, MarketPriceMapper.TgjuQuote> {
-        val url = LiveConfigRegistry.currentConfig().endpoints.tgjuAjaxUrl
+        val url = endpoints().tgjuAjaxUrl
             .ifBlank { "$DEFAULT_AJAX_URL?t=$nowMillis" }
             .replace("{ts}", nowMillis.toString())
         val raw = get(url, NetworkConfig.RequestProfile.FAST_QUOTE) ?: return emptyMap()
@@ -64,7 +70,7 @@ class TgjuMarketService(
         spikeThresholdPct: Double = MarketValidationConfig.spikeThresholdPct(category, range),
         nowMillis: Long = System.currentTimeMillis()
     ): List<AssetHistoryPoint> {
-        val template = LiveConfigRegistry.currentConfig().endpoints.tgjuTableUrlTemplate
+        val template = endpoints().tgjuTableUrlTemplate
         val url = if (template.isNotBlank()) {
             template.replace("{slug}", slug)
                 .replace("{length}", length.toString())
