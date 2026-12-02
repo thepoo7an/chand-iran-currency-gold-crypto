@@ -25,6 +25,8 @@ object ProviderLabels {
         Alias("Frankfurter", "ECB", "ECB"),
         Alias("Currency-API", "CurrencyAPI", "CurrencyAPI"),
         Alias("Free Market (USDT 24/7)", "USDT 24/7", "تتر ۲۴/۷"),
+        Alias("Wallex USDT", "USDT (Wallex)", "تتر (والکس)"),
+        Alias("Nobitex USDT", "USDT (Nobitex)", "تتر (نوبیتکس)"),
         Alias("Global FX + Cached USD", "FX + cached USD", "ارز جهانی + دلار")
     )
 

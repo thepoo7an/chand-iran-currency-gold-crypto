@@ -274,4 +274,47 @@ class HistoricalChartAccuracyTest {
         assertEquals(expected2, result.points[2].priceToman, 5.0)
         assertEquals(expected3, result.points[3].priceToman, 5.0)
     }
+
+    @Test
+    fun `USD 24H drawn from USDT candles is labelled USDT and never joined to the live dollar price`() = runTest {
+        val nowSec = System.currentTimeMillis() / 1000L
+        // Last candle two hours old: the old code appended the live dollar here, adding a final jump.
+        val ts = listOf(nowSec - 14_400L, nowSec - 12_600L, nowSec - 10_800L, nowSec - 7_200L)
+        val wallexUsdtPayload = """
+            {"s":"ok","t":[${ts.joinToString(",")}],"c":["98000","98200","98100","98300"]}
+        """.trimIndent()
+        val client = OkHttpClient.Builder()
+            .addInterceptor(Interceptor { chain ->
+                val req = chain.request()
+                val body = if (req.url.host.contains("wallex.ir")) wallexUsdtPayload else """{"s":"no_data"}"""
+                Response.Builder()
+                    .request(req)
+                    .protocol(Protocol.HTTP_1_1)
+                    .code(200)
+                    .message("OK")
+                    .body(body.toResponseBody("application/json".toMediaType()))
+                    .build()
+            })
+            .build()
+
+        val result = MarketRemoteDataSource(client = client)
+            .fetchAssetHistory(sampleAsset(id = "USD", symbol = "USD", priceToman = 104_050.0), TimeRange.H24)
+
+        assertTrue(result.isRealData)
+        assertEquals("Wallex USDT", result.sourceLabel)
+        assertEquals(ts, result.points.map { it.timestampSec })
+        assertEquals(listOf(98_000.0, 98_200.0, 98_100.0, 98_300.0), result.points.map { it.priceToman })
+        assertFalse(
+            "the live free-market dollar must not be appended to a USDT series",
+            result.points.any { it.priceToman == 104_050.0 }
+        )
+    }
+
+    @Test
+    fun `USDT proxy labels have short forms in both languages`() {
+        assertEquals("USDT (Wallex)", ir.thepoo7an.chand.ui.strings.ProviderLabels.short("Wallex USDT", isFa = false))
+        assertEquals("تتر (والکس)", ir.thepoo7an.chand.ui.strings.ProviderLabels.short("Wallex USDT", isFa = true))
+        assertEquals("USDT (Nobitex)", ir.thepoo7an.chand.ui.strings.ProviderLabels.short("Nobitex USDT", isFa = false))
+        assertEquals("تتر (نوبیتکس)", ir.thepoo7an.chand.ui.strings.ProviderLabels.short("Nobitex USDT", isFa = true))
+    }
 }
