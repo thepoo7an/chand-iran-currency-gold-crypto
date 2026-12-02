@@ -92,13 +92,13 @@ class Stage4NetworkReliabilityTest {
     }
 
     @Test
-    fun `executeGetWithRetry retries transient 5xx 429 and IOException then succeeds`() = runBlocking {
+    fun `executeGetWithRetry retries transient 5xx 408 and IOException then succeeds`() = runBlocking {
         val attempts = AtomicInteger(0)
         val client = interceptorClient { req ->
             when (attempts.incrementAndGet()) {
                 1 -> throw IOException("simulated socket reset")
                 2 -> jsonResponse(req, 503, "")
-                3 -> jsonResponse(req, 429, "")
+                3 -> jsonResponse(req, 408, "")
                 else -> jsonResponse(req, 200, """{"ok":true}""")
             }
         }
@@ -118,7 +118,8 @@ class Stage4NetworkReliabilityTest {
 
     @Test
     fun `executeGetWithRetry fails fast on permanent 4xx errors without retrying`() = runBlocking {
-        for (code in listOf(400, 403, 404)) {
+        // 429 included: a rate-limited provider is not hammered again within the call.
+        for (code in listOf(400, 403, 404, 429)) {
             val attempts = AtomicInteger(0)
             val client = interceptorClient { req ->
                 attempts.incrementAndGet()

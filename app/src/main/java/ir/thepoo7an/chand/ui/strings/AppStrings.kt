@@ -552,6 +552,7 @@ val FaStrings = ChandStrings(
         neverSucceeded = "ثبت نشده",
         pausedUntilLabel = "تلاش دوباره بعد از",
         blocked = "دسترسی رد شد (HTTP 403/451)",
+        rateLimited = "محدودیت تعداد درخواست (HTTP 429)",
         unreachable = "در دسترس نیست (احتمالاً فیلتر)",
         offline = "اتصال اینترنت برقرار نیست",
         timeout = "زمان پاسخ تمام شد",
@@ -825,6 +826,7 @@ data class SourceOutageStrings(
     val neverSucceeded: String = "not recorded",
     val pausedUntilLabel: String = "Retry after",
     val blocked: String = "Access refused (HTTP 403/451)",
+    val rateLimited: String = "Rate limited (HTTP 429)",
     val unreachable: String = "Unreachable (possibly filtered)",
     val offline: String = "No internet connection",
     val timeout: String = "Timed out",
@@ -835,6 +837,7 @@ data class SourceOutageStrings(
 ) {
     fun reason(kind: ProviderFailureKind): String = when (kind) {
         ProviderFailureKind.BLOCKED -> blocked
+        ProviderFailureKind.RATE_LIMITED -> rateLimited
         ProviderFailureKind.UNREACHABLE -> unreachable
         ProviderFailureKind.OFFLINE -> offline
         ProviderFailureKind.TIMEOUT -> timeout

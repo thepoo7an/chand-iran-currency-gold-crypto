@@ -16,6 +16,8 @@ import ir.thepoo7an.chand.network.ProviderHealthRecord
 import ir.thepoo7an.chand.network.ProviderHealthRegistry
 import ir.thepoo7an.chand.network.TgjuMarketService
 import ir.thepoo7an.chand.network.WallexMarketService
+import ir.thepoo7an.chand.network.asyncWithinBudget
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeoutOrNull
 import okhttp3.Interceptor
@@ -53,18 +55,21 @@ import java.util.concurrent.atomic.AtomicLong
  * while keeping its path and query. The same interceptor shortens the read timeout per call
  * (`Chain.withReadTimeout`) so the timeout cases take milliseconds instead of the profile's seconds.
  *
- * **Observed classification** (asserted here; this test documents behaviour, it does not change it):
+ * **Classification** (asserted here):
  * - 200 + usable payload → success, recorded only after the parse yielded something usable.
  * - 403 / 451 (also a Cloudflare-style HTML 403) → BLOCKED, not retried, 30-minute cooldown.
- * - 429 → UNKNOWN: retried like a 5xx (`isRetryableHttpCode`), `Retry-After` ignored, no cooldown.
+ * - 200 + Cloudflare challenge (`cf-mitigated: challenge`, or an HTML body with Cloudflare's challenge
+ *   markers) → BLOCKED with the same 30-minute cooldown, not retried.
+ * - 429 → RATE_LIMITED: not retried within the call; cooldown = `Retry-After` (seconds or HTTP-date)
+ *   clamped to [1 min, 30 min], 5 minutes when absent; a manual refresh buys one attempt as for BLOCKED.
  * - 404 → UNKNOWN, not retried.
  * - 500 / 503 → HTTP_5XX after the profile's full retry budget, no cooldown.
- * - 200 + malformed / non-JSON / JSON without a usable price → MALFORMED.
- * - 200 + empty or blank body → UNKNOWN (the transport turns a blank 200 into `HttpError(200)` before
- *   the service sees it, so `recordUnusablePayload`'s EMPTY branch is never reached over HTTP).
+ * - 200 + malformed / non-JSON / JSON without a usable price / an ordinary HTML page → MALFORMED.
+ * - 200 + empty or blank body → EMPTY, not retried, no cooldown.
  * - no response / stalled body past the read timeout → TIMEOUT (a read timeout, not UNREACHABLE).
  * - connection refused → UNREACHABLE; three cycles of it → 10-minute cooldown.
- * - a call cancelled by the caller (what the live-fetch budget does) → nothing recorded at all.
+ * - a call the live-fetch budget cancels → TIMEOUT (no strike, no cooldown); a call cancelled for any
+ *   other reason (the caller's own timeout, the screen going away) → nothing recorded at all.
  */
 @RunWith(ParameterizedRobolectricTestRunner::class)
 @Config(sdk = [36])
@@ -353,6 +358,8 @@ class ProviderHttpContractTest(private val case: ProviderCase) {
             """{"result": {"markets": {""",
             "not json at all",
             "<html><body>502 Bad Gateway</body></html>",
+            // A bare "Just a moment..." page with no Cloudflare signal at all is not treated as a challenge:
+            // the detection is conservative, so it stays MALFORMED.
             CLOUDFLARE_CHALLENGE_HTML,
             "{}",
             "[]"
@@ -372,7 +379,7 @@ class ProviderHttpContractTest(private val case: ProviderCase) {
     }
 
     @Test
-    fun `a 200 with an empty or blank body is classified UNKNOWN, not EMPTY`() {
+    fun `a 200 with an empty or blank body is EMPTY, not retried and without a cooldown`() {
         listOf("", "   \n").forEach { body ->
             val before = server.requestCount
             serve { MockResponse().setResponseCode(200).setBody(body) }
@@ -381,8 +388,7 @@ class ProviderHttpContractTest(private val case: ProviderCase) {
 
             assertTrue(isEmptyResult(result))
             assertEquals("a blank 200 is not retried", before + 1, server.requestCount)
-            // The transport turns a blank 200 into HttpError(200) -> kindForHttpCode(200) = UNKNOWN.
-            assertEquals(ProviderFailureKind.UNKNOWN, record().lastFailureKind)
+            assertEquals(ProviderFailureKind.EMPTY, record().lastFailureKind)
             assertEquals(0L, record().lastSuccessAtMillis)
             assertEquals(0L, record().cooldownUntilMillis)
         }
@@ -444,6 +450,36 @@ class ProviderHttpContractTest(private val case: ProviderCase) {
     }
 
     @Test
+    fun `a Cloudflare challenge served with 200 is BLOCKED with the 30-minute cooldown`() {
+        serve { cloudflareResponse(200) }
+
+        assertTrue(isEmptyResult(fetch()))
+        assertEquals("a challenge is not retried", 1, server.requestCount)
+        assertEquals(ProviderFailureKind.BLOCKED, record().lastFailureKind)
+        assertEquals(ProviderFailureKind.BLOCKED, record().cooldownReason)
+        assertEquals(CLOCK_START + ProviderCooldownPolicy.MAX_COOLDOWN_MILLIS, record().cooldownUntilMillis)
+        assertEquals(0L, record().lastSuccessAtMillis)
+
+        // Cooling down exactly like a 403: the next cycle never touches the network.
+        clock.addAndGet(60_000L)
+        assertTrue(isEmptyResult(fetch()))
+        assertEquals(1, server.requestCount)
+    }
+
+    @Test
+    fun `a 200 challenge page recognised by its body alone is BLOCKED`() {
+        val body = "<!DOCTYPE html><html><head><title>Just a moment...</title></head><body>" +
+            "<script src=\"/cdn-cgi/challenge-platform/h/b/orchestrate/chl_page/v1?ray=8f00\"></script>" +
+            "</body></html>"
+        serve { MockResponse().setResponseCode(200).setHeader("Content-Type", "text/html; charset=UTF-8").setBody(body) }
+
+        assertTrue(isEmptyResult(fetch()))
+        assertEquals(1, server.requestCount)
+        assertEquals(ProviderFailureKind.BLOCKED, record().lastFailureKind)
+        assertEquals(CLOCK_START + ProviderCooldownPolicy.MAX_COOLDOWN_MILLIS, record().cooldownUntilMillis)
+    }
+
+    @Test
     fun `a 451 is BLOCKED and not retried`() {
         serve { MockResponse().setResponseCode(451).setBody("Unavailable For Legal Reasons") }
 
@@ -454,23 +490,67 @@ class ProviderHttpContractTest(private val case: ProviderCase) {
     }
 
     @Test
-    fun `a 429 is retried like a server error, ignores Retry-After, and is recorded as UNKNOWN without a cooldown`() {
+    fun `a 429 is RATE_LIMITED, is not retried, and honours Retry-After as the cooldown`() {
         serve {
             MockResponse().setResponseCode(429)
                 .setHeader("Retry-After", "120")
                 .setBody("""{"code":-1003,"msg":"Too many requests"}""")
         }
 
-        val started = System.nanoTime()
         assertTrue(isEmptyResult(fetch()))
-        val elapsedMs = (System.nanoTime() - started) / 1_000_000L
 
-        // Current behaviour, documented (a 429 -> RATE_LIMITED proposal is pending, not implemented here).
-        assertEquals(case.profile.defaultMaxAttempts, server.requestCount)
-        assertTrue("Retry-After: 120 is not honoured (took ${elapsedMs}ms)", elapsedMs < 30_000L)
-        assertEquals(ProviderFailureKind.UNKNOWN, record().lastFailureKind)
-        assertEquals(0L, record().cooldownUntilMillis)
+        assertEquals("a 429 is not retried within the call", 1, server.requestCount)
+        assertEquals(ProviderFailureKind.RATE_LIMITED, record().lastFailureKind)
+        assertEquals(ProviderFailureKind.RATE_LIMITED, record().cooldownReason)
+        assertEquals(CLOCK_START + 120_000L, record().cooldownUntilMillis)
         assertEquals(0L, record().lastSuccessAtMillis)
+        assertEquals(0, record().consecutiveUnreachable)
+
+        // While the window runs the provider is not contacted.
+        clock.addAndGet(30_000L)
+        assertTrue(isEmptyResult(fetch()))
+        assertEquals(1, server.requestCount)
+
+        // A manual refresh buys exactly one attempt, as for BLOCKED; another 429 re-arms the window.
+        assertTrue(health.grantManualAttempts())
+        assertTrue(isEmptyResult(fetch()))
+        assertEquals(2, server.requestCount)
+        assertEquals(clock.get() + 120_000L, record().cooldownUntilMillis)
+        assertTrue(isEmptyResult(fetch()))
+        assertEquals("the bypass is single-use", 2, server.requestCount)
+        assertFalse("one grant per minute", health.grantManualAttempts())
+
+        // Once the window is over the provider is tried again.
+        clock.addAndGet(121_000L)
+        assertTrue(isEmptyResult(fetch()))
+        assertEquals(3, server.requestCount)
+    }
+
+    @Test
+    fun `a 429 without Retry-After cools down for the default five minutes`() {
+        serve { MockResponse().setResponseCode(429) }
+
+        assertTrue(isEmptyResult(fetch()))
+
+        assertEquals(1, server.requestCount)
+        assertEquals(ProviderFailureKind.RATE_LIMITED, record().lastFailureKind)
+        assertEquals(
+            CLOCK_START + ProviderCooldownPolicy.RATE_LIMIT_DEFAULT_COOLDOWN_MILLIS,
+            record().cooldownUntilMillis
+        )
+    }
+
+    @Test
+    fun `a 429 with a tiny or huge Retry-After is clamped to one minute and thirty minutes`() {
+        serve { MockResponse().setResponseCode(429).setHeader("Retry-After", "1") }
+        fetch()
+        assertEquals(CLOCK_START + ProviderCooldownPolicy.RATE_LIMIT_MIN_COOLDOWN_MILLIS, record().cooldownUntilMillis)
+
+        clock.addAndGet(2L * 60_000L)
+        serve { MockResponse().setResponseCode(429).setHeader("Retry-After", "86400") }
+        fetch()
+        assertEquals(clock.get() + ProviderCooldownPolicy.RATE_LIMIT_MAX_COOLDOWN_MILLIS, record().cooldownUntilMillis)
+        assertEquals(2, server.requestCount)
     }
 
     @Test
@@ -547,7 +627,26 @@ class ProviderHttpContractTest(private val case: ProviderCase) {
     }
 
     @Test
-    fun `a call cancelled by its caller, as the live-fetch budget does, records nothing`() {
+    fun `a call the live-fetch budget cancels is TIMEOUT, not an unreachable strike`() {
+        serve { MockResponse().setSocketPolicy(SocketPolicy.NO_RESPONSE) }
+
+        runBlocking {
+            val call = asyncWithinBudget { case.fetch(client(), health) }
+            delay(300L)
+            call.cancelForBudget()
+            call.deferred.join()
+        }
+
+        assertTrue("the request was really sent", server.requestCount >= 1)
+        assertEquals(ProviderFailureKind.TIMEOUT, record().lastFailureKind)
+        assertEquals(CLOCK_START, record().lastFailureAtMillis)
+        assertEquals("not an unreachable strike", 0, record().consecutiveUnreachable)
+        assertEquals(0L, record().cooldownUntilMillis)
+        assertEquals(0L, record().lastSuccessAtMillis)
+    }
+
+    @Test
+    fun `a call cancelled by its caller for any other reason records nothing`() {
         serve { MockResponse().setSocketPolicy(SocketPolicy.NO_RESPONSE) }
 
         val result = runBlocking { withTimeoutOrNull(300L) { case.fetch(client(), health) } }

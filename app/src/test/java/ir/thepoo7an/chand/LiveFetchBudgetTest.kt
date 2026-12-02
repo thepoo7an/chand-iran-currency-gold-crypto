@@ -3,6 +3,9 @@ package ir.thepoo7an.chand
 import ir.thepoo7an.chand.model.DataFreshness
 import ir.thepoo7an.chand.network.LiveFetchBudget
 import ir.thepoo7an.chand.network.MarketRemoteDataSource
+import ir.thepoo7an.chand.network.ProviderFailureKind
+import ir.thepoo7an.chand.network.ProviderHealth
+import ir.thepoo7an.chand.network.ProviderHealthRegistry
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
@@ -63,6 +66,28 @@ class LiveFetchBudgetTest {
         // Nothing answered, so nothing is presented as live.
         assertTrue(result.assets.isEmpty())
         assertEquals(DataFreshness.UNAVAILABLE, result.freshness)
+    }
+
+    @Test
+    fun `providers the budget gave up on are recorded as TIMEOUT, never as unreachable strikes`() = runBlocking {
+        val budget = LiveFetchBudget(quotesMillis = 1_000L, extrasMillis = 1_500L)
+        val health = ProviderHealthRegistry()
+        val source = MarketRemoteDataSource(client = hangingClient(), health = health, liveBudget = budget)
+
+        health.beginCycle()
+        withContext(Dispatchers.Default) {
+            withTimeout(15_000L) { source.fetchLiveMarket(lastKnownUsdToman = null, cachedAssetsById = emptyMap()) }
+        }
+
+        val records = health.snapshot()
+        assertTrue("the hanging quote providers are visible: $records", records.isNotEmpty())
+        assertEquals(ProviderFailureKind.TIMEOUT, health.record(ProviderHealth.WALLEX).lastFailureKind)
+        records.forEach { record ->
+            assertEquals("${record.providerId}: $record", ProviderFailureKind.TIMEOUT, record.lastFailureKind)
+            assertEquals("${record.providerId} is not an unreachable strike", 0, record.consecutiveUnreachable)
+            assertEquals("${record.providerId} has no cooldown", 0L, record.cooldownUntilMillis)
+            assertEquals(0L, record.lastSuccessAtMillis)
+        }
     }
 
     @Test(expected = IllegalArgumentException::class)
