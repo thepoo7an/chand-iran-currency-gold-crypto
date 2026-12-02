@@ -20,10 +20,6 @@ import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
 import org.json.JSONObject
-import java.text.SimpleDateFormat
-import java.util.Date
-import java.util.Locale
-import java.util.TimeZone
 import kotlin.math.abs
 
 class MarketRemoteDataSource(
@@ -41,6 +37,7 @@ class MarketRemoteDataSource(
     private val nobitexApi: NobitexMarketService = NobitexMarketService(client, health = health),
     private val binanceApi: BinanceMarketService = BinanceMarketService(client, health = health),
     private val coinGeckoApi: CoinGeckoMarketService = CoinGeckoMarketService(client, health = health),
+    private val tgjuApi: TgjuMarketService = TgjuMarketService(client, health = health),
     /** How long one live refresh may wait before it publishes what it already has. */
     private val liveBudget: LiveFetchBudget = LiveFetchBudget()
 ) : MarketDataSource {
@@ -49,30 +46,7 @@ class MarketRemoteDataSource(
     private val assetHistoryDeduplicator = InFlightRequestDeduplicator<String, AssetHistoryResult>()
     private val usdHistoryDeduplicator = InFlightRequestDeduplicator<String, Pair<List<AssetHistoryPoint>, String>>()
 
-    private val tgjuSlugs = mapOf(
-        "USD" to "price_dollar_rl",
-        "EUR" to "price_eur",
-        "AED" to "price_aed",
-        "GBP" to "price_gbp",
-        "KWD" to "price_kwd",
-        "TRY" to "price_try",
-        "CAD" to "price_cad",
-        "CHF" to "price_chf",
-        "CNY" to "price_cny",
-        "AUD" to "price_aud",
-        "JPY" to "price_jpy",
-        "SAR" to "price_sar",
-        "IQD" to "price_iqd",
-        "GOLD_18K" to "geram18",
-        "GOLD_24K" to "geram24",
-        "GOLD_MESGHAL" to "mesghal",
-        "COIN_BAHAR" to "sekeb",
-        "COIN_EMAMI" to "sekee",
-        "COIN_HALF" to "nim",
-        "COIN_QUARTER" to "rob",
-        "COIN_GERAMI" to "gerami",
-        "XAU_OZ" to "ons"
-    )
+    private val tgjuSlugs = TgjuMarketService.DEFAULT_SLUGS
 
     private val coinGeckoIds = CoinGeckoMarketService.DEFAULT_COIN_IDS
 
@@ -972,44 +946,10 @@ class MarketRemoteDataSource(
         }
     }
 
-    private fun tgjuLengthFor(range: TimeRange): Int = when (range) {
-        TimeRange.H24 -> 7
-        TimeRange.D7 -> 14
-        TimeRange.M1 -> 35
-        TimeRange.Y1 -> 370
-    }
+    private fun tgjuLengthFor(range: TimeRange): Int = TgjuMarketService.tableLengthFor(range)
 
-    private suspend fun executeGet(
-        url: String,
-        profile: NetworkConfig.RequestProfile = NetworkConfig.profileForUrl(url),
-        providerId: String? = null
-    ): String? =
-        when (
-            val outcome = NetworkConfig.executeGetWithRetry(
-                client = client,
-                url = url,
-                profile = profile,
-                providerId = providerId,
-                health = health
-            )
-        ) {
-            is NetworkOutcome.Success -> outcome.data
-            is NetworkOutcome.HttpError, is NetworkOutcome.Failure -> null
-        }
-
-    private suspend fun fetchTgjuQuotes(nowMillis: Long): Map<String, MarketPriceMapper.TgjuQuote> {
-        val url = LiveConfigRegistry.currentConfig().endpoints.tgjuAjaxUrl
-            .ifBlank { "https://call5.tgju.org/ajax.json?t=$nowMillis" }
-            .replace("{ts}", nowMillis.toString())
-        val raw = executeGet(
-            url = url,
-            profile = NetworkConfig.RequestProfile.FAST_QUOTE,
-            providerId = ProviderHealth.TGJU
-        ) ?: return emptyMap()
-        return parseTgjuQuotesPayload(raw, nowMillis).also { quotes ->
-            health?.recordParsedPayload(ProviderHealth.TGJU, raw, usable = quotes.isNotEmpty())
-        }
-    }
+    private suspend fun fetchTgjuQuotes(nowMillis: Long): Map<String, MarketPriceMapper.TgjuQuote> =
+        tgjuApi.fetchQuotes(nowMillis)
 
     private suspend fun fetchTgjuTablePoints(
         slug: String,
@@ -1017,25 +957,13 @@ class MarketRemoteDataSource(
         category: AssetCategory = AssetCategory.FIAT,
         range: TimeRange = TimeRange.M1,
         spikeThresholdPct: Double = MarketValidationConfig.spikeThresholdPct(category, range)
-    ): List<AssetHistoryPoint> {
-        val now = System.currentTimeMillis()
-        val tmpl = LiveConfigRegistry.currentConfig().endpoints.tgjuTableUrlTemplate
-        val url = if (tmpl.isNotBlank()) {
-            tmpl.replace("{slug}", slug)
-                .replace("{length}", length.toString())
-                .replace("{ts}", now.toString())
-        } else {
-            "https://api.tgju.org/v1/market/indicator/summary-table-data/$slug?length=$length&t=$now"
-        }
-        val raw = executeGet(
-            url = url,
-            profile = NetworkConfig.RequestProfile.HISTORY,
-            providerId = ProviderHealth.TGJU
-        ) ?: return emptyList()
-        return parseTgjuTablePayload(raw, slug = slug, spikeThresholdPct = spikeThresholdPct).also { points ->
-            health?.recordParsedPayload(ProviderHealth.TGJU, raw, usable = points.isNotEmpty())
-        }
-    }
+    ): List<AssetHistoryPoint> = tgjuApi.fetchTablePoints(
+        slug = slug,
+        length = length,
+        category = category,
+        range = range,
+        spikeThresholdPct = spikeThresholdPct
+    )
 
     private suspend fun fetchWallexQuotes(nowMillis: Long): Map<String, ExchangeQuote> =
         wallexApi.fetchQuotes(nowMillis)
@@ -1240,105 +1168,24 @@ class MarketRemoteDataSource(
     }
 
     companion object {
+        /** Delegating shim; the parser lives in [TgjuMarketService.parseQuotesPayload]. */
         internal fun parseTgjuQuotesPayload(
             raw: String,
             nowMillis: Long = System.currentTimeMillis()
-        ): Map<String, MarketPriceMapper.TgjuQuote> = runCatching {
-            val root = JSONObject(raw)
-            val current = root.optJSONObject("current") ?: return emptyMap()
-            val map = mutableMapOf<String, MarketPriceMapper.TgjuQuote>()
-            val keys = current.keys()
-            while (keys.hasNext()) {
-                val k = keys.next()
-                val obj = current.optJSONObject(k) ?: continue
-                val priceRial = parseNumeric(obj.optString("p")) ?: continue
-                if (priceRial <= 0.0) continue
-                val openRial = parseNumeric(obj.optString("o"))?.takeIf { it > 0.0 }
-                val highRial = parseNumeric(obj.optString("h"))?.takeIf { it > 0.0 }
-                val lowRial = parseNumeric(obj.optString("l"))?.takeIf { it > 0.0 }
-                var diffRial = parseNumeric(obj.optString("d")) ?: 0.0
-                var dp = parseNumeric(obj.optString("dp")) ?: 0.0
-                val dt = obj.optString("dt")
-                val sign = if (dt == "low") -1.0 else 1.0
-
-                if (dp > 0.0) dp *= sign
-                if (diffRial > 0.0) diffRial *= sign
-
-                if (abs(diffRial) < 0.01 && openRial != null && openRial > 0.0 && abs(priceRial - openRial) > 0.5) {
-                    diffRial = priceRial - openRial
-                }
-                if (abs(dp) < 0.001 && abs(diffRial) > 0.5 && priceRial > diffRial) {
-                    val prev = priceRial - diffRial
-                    if (prev > 0.0) dp = (diffRial / prev) * 100.0
-                }
-                if (abs(diffRial) < 0.01 && abs(dp) > 0.001) {
-                    val prev = priceRial / (1.0 + dp / 100.0)
-                    diffRial = priceRial - prev
-                }
-
-                val rawTs = obj.optString("ts")
-                val quoteTs = parseTgjuTimestampMillis(rawTs) ?: 0L
-
-                map[k] = MarketPriceMapper.TgjuQuote(
-                    priceToman = priceRial / 10.0,
-                    openToman = openRial?.let { it / 10.0 },
-                    highToman = highRial?.let { it / 10.0 },
-                    lowToman = lowRial?.let { it / 10.0 },
-                    changeToman = diffRial / 10.0,
-                    changePct = dp,
-                    timestampMillis = quoteTs,
-                    rawTimestamp = rawTs.trim()
-                )
-            }
-            map
-        }.getOrDefault(emptyMap())
+        ): Map<String, MarketPriceMapper.TgjuQuote> = TgjuMarketService.parseQuotesPayload(raw, nowMillis)
 
         internal fun parseTgjuTimestampMillis(raw: String?): Long? =
             ProviderParsing.parseTgjuTimestampMillis(raw)
 
-        internal fun tgjuTableScaleForSlug(slug: String): Double = when (slug.trim().lowercase(Locale.US)) {
-            "price_jpy" -> 0.001   // TGJU quotes Rials per 100 JPY -> /1000 = Toman per 1 JPY
-            "price_iqd" -> 0.0001  // TGJU quotes Rials per 1000 IQD -> /10000 = Toman per 1 IQD
-            "ons" -> 1.0           // Global ounce spot in USD
-            else -> 0.1            // Standard TGJU Tehran quotes in Rials per 1 unit -> /10 = Toman
-        }
+        /** Delegating shim; the rule lives in [TgjuMarketService.tableScaleForSlug]. */
+        internal fun tgjuTableScaleForSlug(slug: String): Double = TgjuMarketService.tableScaleForSlug(slug)
 
+        /** Delegating shim; the parser lives in [TgjuMarketService.parseTablePayload]. */
         internal fun parseTgjuTablePayload(
             raw: String,
             slug: String = "",
             spikeThresholdPct: Double = MarketValidationConfig.HISTORY_SPIKE_THRESHOLD_PCT
-        ): List<AssetHistoryPoint> = runCatching {
-            val root = JSONObject(raw)
-            val dataArr = root.optJSONArray("data") ?: return emptyList()
-            val sdfSlash = SimpleDateFormat("yyyy/MM/dd", Locale.US).apply {
-                timeZone = TimeZone.getTimeZone("Asia/Tehran")
-            }
-            val sdfDash = SimpleDateFormat("yyyy-MM-dd", Locale.US).apply {
-                timeZone = TimeZone.getTimeZone("Asia/Tehran")
-            }
-            val unitScale = tgjuTableScaleForSlug(slug)
-
-            val parsed = ArrayList<AssetHistoryPoint>(dataArr.length())
-            for (i in 0 until dataArr.length()) {
-                val row = dataArr.optJSONArray(i) ?: continue
-                if (row.length() < 7) continue
-                val closeRaw = parseNumeric(row.optString(3))
-                    ?: parseNumeric(row.optString(0))
-                    ?: continue
-                if (closeRaw <= 0.0) continue
-
-                val dateStr = row.optString(6).trim().substringBefore(" ")
-                val parsedDate = runCatching {
-                    if (dateStr.contains("/")) sdfSlash.parse(dateStr) else sdfDash.parse(dateStr)
-                }.getOrNull() ?: continue
-
-                // Set to afternoon Tehran close (17:00) for clean ordering
-                val tsSec = (parsedDate.time / 1000L) + 17L * 3600L
-                parsed.add(AssetHistoryPoint(tsSec, closeRaw * unitScale))
-            }
-
-            HistoryNormalizer.normalize(parsed, spikeThresholdPct = spikeThresholdPct)
-        }.getOrDefault(emptyList())
+        ): List<AssetHistoryPoint> = TgjuMarketService.parseTablePayload(raw, slug, spikeThresholdPct)
 
         /** Delegating shim; the parser lives in [BinanceMarketService.parseQuotesPayload]. */
         internal fun parseBinanceQuotesPayload(

@@ -1,7 +1,6 @@
 package ir.thepoo7an.chand
 
 import ir.thepoo7an.chand.model.AssetCategory
-import ir.thepoo7an.chand.model.RemoteAppConfig
 import ir.thepoo7an.chand.model.RemoteEndpointsConfig
 import ir.thepoo7an.chand.model.TimeRange
 import ir.thepoo7an.chand.network.CoinGeckoMarketService
@@ -162,19 +161,15 @@ class CoinGeckoProviderContractTest {
 
     @Test
     fun `the live-config template wins over the built-in default`() = runBlocking {
-        assertTrue(
-            LiveConfigRegistry.applyConfig(
-                RemoteAppConfig(
-                    endpoints = RemoteEndpointsConfig(
-                        coinGeckoHistoryUrlTemplate = "https://mirror.coingecko.example.com/c/{coinId}/{days}"
-                    )
-                )
-            )
+        val mirror = RemoteEndpointsConfig(
+            coinGeckoHistoryUrlTemplate = "https://mirror.coingecko.example.com/c/{coinId}/{days}"
         )
         val requested = mutableListOf<HttpUrl>()
 
-        CoinGeckoMarketService(recordingClient(fixture("market_chart.json"), requested))
-            .fetchHistory("ethereum", TimeRange.M1)
+        CoinGeckoMarketService(
+            recordingClient(fixture("market_chart.json"), requested),
+            endpoints = { mirror }
+        ).fetchHistory("ethereum", TimeRange.M1)
 
         assertEquals("https://mirror.coingecko.example.com/c/ethereum/30", requested.single().toString())
     }
