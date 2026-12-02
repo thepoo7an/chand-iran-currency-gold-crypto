@@ -9,7 +9,12 @@ import ir.thepoo7an.chand.model.DataFreshness
 import ir.thepoo7an.chand.model.MarketAsset
 import ir.thepoo7an.chand.model.SourceCandidateRecord
 import ir.thepoo7an.chand.model.TimeRange
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.withContext
+import org.junit.Assert.assertSame
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -151,5 +156,43 @@ class SpreadSamplesTest {
 
         file.writeText("{not json")
         assertTrue(SpreadSampleStore { file }.reload(now).isEmpty())
+    }
+
+    @Test
+    fun `every store on the same file shares one lock`() {
+        val file = java.io.File(tmp.root, "spread_samples.json")
+        val sameFileOtherSpelling = java.io.File(java.io.File(tmp.root, "sub/.."), "spread_samples.json")
+        assertSame(SpreadSampleStore.lockFor(file), SpreadSampleStore.lockFor(sameFileOtherSpelling))
+        assertFalse(SpreadSampleStore.lockFor(file) === SpreadSampleStore.lockFor(java.io.File(tmp.root, "other.json")))
+    }
+
+    @Test
+    fun `two store instances writing at the same time lose no sample`() = runTest {
+        val file = java.io.File(tmp.root, "spread_samples.json")
+        val appStore = SpreadSampleStore { file }
+        val workerStore = SpreadSampleStore { file }
+        // 10 minutes apart: every sample lands in its own 5-minute bucket, so compaction keeps all of them.
+        withContext(Dispatchers.Default) {
+            (0 until 40).map { i ->
+                val store = if (i % 2 == 0) appStore else workerStore
+                async { store.record(SpreadSample(now - i * 10 * minute, 103_000.0 + i, 100_000.0), now) }
+            }.awaitAll()
+        }
+        assertEquals(40, SpreadSampleStore { file }.reload(now).size)
+    }
+
+    @Test
+    fun `a failed rename leaves the previous file untouched`() = runTest {
+        val file = java.io.File(tmp.root, "spread_samples.json")
+        assertTrue(SpreadSampleStore { file }.record(SpreadSample(now - minute, 103_000.0, 100_000.0), now))
+        val before = file.readText()
+
+        val failing = SpreadSampleStore({ file }, { _, _ -> false })
+        assertFalse(failing.record(SpreadSample(now - 20 * minute, 102_000.0, 100_000.0), now))
+
+        assertEquals(before, file.readText())
+        assertFalse(java.io.File(tmp.root, "spread_samples.json.tmp").exists())
+        assertEquals(1, failing.samples.value.size)
+        assertEquals(1, SpreadSampleStore { file }.reload(now).size)
     }
 }
