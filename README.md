@@ -239,6 +239,10 @@ CERT_SHA256=<your_release_cert_sha256> \
 ./gradlew :app:assembleStoreRelease -PversionCode=<versionCode> -PversionName=<versionName>
 ```
 
+### تنظیمات اختیاری ساخت
+- `EIA_API_KEY` / `-PeiaApiKey=...` — منبع رسمی EIA آمریکا برای برنت و WTI را فعال می‌کند.
+- `LIVE_CONFIG_PUBLIC_KEYS` / `-PliveConfigPublicKeys=...` — برای فورک‌ها، کلیدهای عمومی `gradle/live-config-keys.properties` را جایگزین می‌کند.
+
 ### سیاست انتشار (Publish policy)
 انتشار در GitHub Releases **دستی و صریح** است و هیچ merge یا push عادی‌ای نسخهٔ عمومی نمی‌سازد یا بازنویسی نمی‌کند. منطق آن در `scripts/resolve-publish-policy.sh` است و با `bash scripts/test-publish-policy.sh` (در CI روی هر PR) تست می‌شود. فقط نسخهٔ `github` منتشر می‌شود.
 
