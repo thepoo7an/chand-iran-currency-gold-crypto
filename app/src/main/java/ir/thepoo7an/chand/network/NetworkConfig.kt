@@ -1,6 +1,7 @@
 package ir.thepoo7an.chand.network
 
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.suspendCancellableCoroutine
 import okhttp3.CacheControl
@@ -55,7 +56,19 @@ enum class TomanRateBasis(
 
 sealed interface NetworkOutcome<out T> {
     data class Success<T>(val data: T) : NetworkOutcome<T>
-    data class HttpError(val code: Int, val url: String) : NetworkOutcome<Nothing>
+    /**
+     * A response that carried no usable payload.
+     *
+     * @param retryAfter the raw `Retry-After` header of a non-2xx answer (only a 429 uses it), or `null`
+     * @param cloudflareChallenge a 2xx whose body is a Cloudflare challenge page instead of the payload
+     * (see [CloudflareChallenge]); such a request was refused just like a 403 challenge
+     */
+    data class HttpError(
+        val code: Int,
+        val url: String,
+        val retryAfter: String? = null,
+        val cloudflareChallenge: Boolean = false
+    ) : NetworkOutcome<Nothing>
     data class Failure(val cause: Throwable, val url: String) : NetworkOutcome<Nothing>
 }
 
@@ -190,8 +203,13 @@ object NetworkConfig {
         return raw.coerceAtMost(maxDelayMillis.coerceAtLeast(baseDelayMillis))
     }
 
+    /**
+     * 429 is deliberately not retryable: the provider asked us to slow down, so hammering it again within
+     * the same call only extends the limit. The tracked pipeline records it as
+     * [ProviderFailureKind.RATE_LIMITED] and honours its `Retry-After` as a cooldown instead.
+     */
     fun isRetryableHttpCode(code: Int): Boolean =
-        code in 500..599 || code == 429 || code == 408
+        code in 500..599 || code == 408
 
     fun isTransientThrowable(t: Throwable): Boolean = when (t) {
         is CancellationException -> throw t
@@ -226,6 +244,8 @@ object NetworkConfig {
         health: ProviderHealthRegistry? = null
     ): NetworkOutcome<String> {
         val dedupeKey = "${System.identityHashCode(client)}|${profile.name}|$url"
+        // Set when this request runs inside a live refresh whose time budget may cancel it (see LiveFetchBudget).
+        val budgetToken = currentCoroutineContext()[LiveBudgetToken]
         val attempts = (maxAttempts ?: profile.defaultMaxAttempts).coerceAtLeast(1)
         val profiledClient = clientFor(profile, client)
 
@@ -240,47 +260,54 @@ object NetworkConfig {
             }
         }
 
-        val outcome = inFlightGetDeduplicator.execute(dedupeKey) {
-            var lastError: Throwable? = null
-            var lastHttpCode: Int? = null
+        val outcome = try {
+            inFlightGetDeduplicator.execute(dedupeKey) {
+                var lastError: Throwable? = null
+                var lastHttpError: NetworkOutcome.HttpError? = null
 
-            for (attempt in 1..attempts) {
-                val attemptOutcome = try {
-                    val request = Request.Builder().url(url).build()
-                    executeCallAsync(profiledClient, request, url)
-                } catch (ce: CancellationException) {
-                    throw ce
-                } catch (t: Throwable) {
-                    return@execute NetworkOutcome.Failure(t, url)
-                }
+                for (attempt in 1..attempts) {
+                    val attemptOutcome = try {
+                        val request = Request.Builder().url(url).build()
+                        executeCallAsync(profiledClient, request, url, detectChallenge = true)
+                    } catch (ce: CancellationException) {
+                        throw ce
+                    } catch (t: Throwable) {
+                        return@execute NetworkOutcome.Failure(t, url)
+                    }
 
-                when (attemptOutcome) {
-                    is NetworkOutcome.Success -> return@execute attemptOutcome
-                    is NetworkOutcome.HttpError -> {
-                        lastHttpCode = attemptOutcome.code
-                        if (!isRetryableHttpCode(attemptOutcome.code)) {
-                            return@execute attemptOutcome
+                    when (attemptOutcome) {
+                        is NetworkOutcome.Success -> return@execute attemptOutcome
+                        is NetworkOutcome.HttpError -> {
+                            lastHttpError = attemptOutcome
+                            if (!isRetryableHttpCode(attemptOutcome.code)) {
+                                return@execute attemptOutcome
+                            }
+                        }
+                        is NetworkOutcome.Failure -> {
+                            if (attemptOutcome.cause !is IOException) {
+                                return@execute attemptOutcome
+                            }
+                            lastError = attemptOutcome.cause
                         }
                     }
-                    is NetworkOutcome.Failure -> {
-                        if (attemptOutcome.cause !is IOException) {
-                            return@execute attemptOutcome
-                        }
-                        lastError = attemptOutcome.cause
+
+                    if (attempt < attempts) {
+                        val backoffMs = computeBackoffMillis(attempt, baseDelayMillis, maxDelayMillis)
+                        if (backoffMs > 0L) delay(backoffMs)
                     }
                 }
 
-                if (attempt < attempts) {
-                    val backoffMs = computeBackoffMillis(attempt, baseDelayMillis, maxDelayMillis)
-                    if (backoffMs > 0L) delay(backoffMs)
-                }
+                lastHttpError ?: NetworkOutcome.Failure(lastError ?: IOException("Request failed: $url"), url)
             }
-
-            if (lastHttpCode != null) {
-                NetworkOutcome.HttpError(lastHttpCode, url)
-            } else {
-                NetworkOutcome.Failure(lastError ?: IOException("Request failed: $url"), url)
+        } catch (ce: CancellationException) {
+            // A request the live refresh's time budget cut short is a provider that did not answer in time:
+            // record it as TIMEOUT (never an UNREACHABLE strike), so a source that always overruns the budget
+            // is visible instead of silently absent. Any other cancellation (the screen went away, the
+            // caller's own timeout) records nothing. Recording does not suspend; cancellation still propagates.
+            if (providerId != null && health != null && budgetToken?.isExceeded == true) {
+                health.recordFailure(providerId, ProviderFailureKind.TIMEOUT)
             }
+            throw ce
         }
 
         if (providerId != null && health != null) {
@@ -289,8 +316,13 @@ object NetworkConfig {
                 // outage. The caller records the success once the payload yielded something usable, so
                 // lastSuccessAtMillis can never be moved by a useless payload.
                 is NetworkOutcome.Success -> Unit
-                is NetworkOutcome.HttpError ->
-                    health.recordFailure(providerId, ProviderCooldownPolicy.kindForHttpCode(result.code))
+                is NetworkOutcome.HttpError -> when {
+                    // A challenge page served with 200 is the same refusal as a 403 challenge.
+                    result.cloudflareChallenge -> health.recordFailure(providerId, ProviderFailureKind.BLOCKED)
+                    result.code == 429 -> health.recordRateLimited(providerId, result.retryAfter)
+                    // A blank 2xx maps to EMPTY; everything else by its status code.
+                    else -> health.recordFailure(providerId, ProviderCooldownPolicy.kindForHttpCode(result.code))
+                }
                 is NetworkOutcome.Failure -> {
                     // A suppressed request was never sent, so it must not overwrite the recorded failure
                     // (that would keep pushing the cooldown forward forever).
@@ -315,10 +347,16 @@ object NetworkConfig {
     suspend fun executeRequest(client: OkHttpClient, request: Request): NetworkOutcome<String> =
         executeCallAsync(client, request, request.url.toString())
 
+    /**
+     * @param detectChallenge when true, a 2xx whose body is a Cloudflare challenge page is reported as
+     * [NetworkOutcome.HttpError] with [NetworkOutcome.HttpError.cloudflareChallenge] set instead of a success.
+     * Only the provider pipeline ([executeGetWithRetry]) asks for it; [executeRequest] is unchanged.
+     */
     private suspend fun executeCallAsync(
         client: OkHttpClient,
         request: Request,
-        url: String
+        url: String,
+        detectChallenge: Boolean = false
     ): NetworkOutcome<String> = suspendCancellableCoroutine { continuation ->
         val call = client.newCall(request)
         continuation.invokeOnCancellation {
@@ -336,13 +374,21 @@ object NetworkConfig {
                     response.use { resp ->
                         if (resp.isSuccessful) {
                             val body = resp.body?.string()
-                            if (!body.isNullOrBlank()) {
-                                NetworkOutcome.Success(body)
-                            } else {
+                            if (body.isNullOrBlank()) {
                                 NetworkOutcome.HttpError(resp.code, url)
+                            } else if (detectChallenge && CloudflareChallenge.isChallenge(
+                                    cfMitigated = resp.header("cf-mitigated"),
+                                    contentType = resp.header("Content-Type"),
+                                    server = resp.header("Server"),
+                                    body = body
+                                )
+                            ) {
+                                NetworkOutcome.HttpError(resp.code, url, cloudflareChallenge = true)
+                            } else {
+                                NetworkOutcome.Success(body)
                             }
                         } else {
-                            NetworkOutcome.HttpError(resp.code, url)
+                            NetworkOutcome.HttpError(resp.code, url, retryAfter = resp.header("Retry-After"))
                         }
                     }
                 } catch (io: IOException) {

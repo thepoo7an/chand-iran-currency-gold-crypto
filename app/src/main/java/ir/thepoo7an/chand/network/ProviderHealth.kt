@@ -1,11 +1,21 @@
 package ir.thepoo7an.chand.network
 
+import kotlinx.serialization.KSerializer
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.descriptors.PrimitiveKind
+import kotlinx.serialization.descriptors.PrimitiveSerialDescriptor
+import kotlinx.serialization.descriptors.SerialDescriptor
+import kotlinx.serialization.encoding.Decoder
+import kotlinx.serialization.encoding.Encoder
 import java.io.IOException
 import java.net.ConnectException
 import java.net.SocketException
 import java.net.SocketTimeoutException
 import java.net.UnknownHostException
+import java.text.ParsePosition
+import java.text.SimpleDateFormat
+import java.util.Locale
+import java.util.TimeZone
 import java.util.concurrent.ConcurrentHashMap
 import javax.net.ssl.SSLException
 
@@ -16,7 +26,7 @@ import javax.net.ssl.SSLException
  * UI can say more than "unavailable" (see the source breakdown sheet) and so the aggregator can stop
  * hammering a provider that has explicitly refused us.
  */
-@Serializable
+@Serializable(with = ProviderFailureKindSerializer::class)
 enum class ProviderFailureKind {
     /** Connect/read/call timeout: the provider is slow or unreachable right now. */
     TIMEOUT,
@@ -26,6 +36,12 @@ enum class ProviderFailureKind {
 
     /** 403 / 451: explicit refusal (geo-block, legal block). Retrying within the same cycle is pointless. */
     BLOCKED,
+
+    /**
+     * 429: the provider asked us to slow down. Not retried within the call; the provider is left alone for
+     * the `Retry-After` it sent, clamped by [ProviderCooldownPolicy.rateLimitCooldownMillis].
+     */
+    RATE_LIMITED,
 
     /** The provider answered with something that is not a usable payload. */
     MALFORMED,
@@ -51,6 +67,26 @@ enum class ProviderFailureKind {
 
     /** Anything else; kept so an unknown error is still visible instead of being lost. */
     UNKNOWN
+}
+
+/**
+ * Persists a [ProviderFailureKind] by name, exactly like the default enum encoding, but never fails on a
+ * name it does not know (a record written by a newer build, read after a downgrade): that kind decodes as
+ * [ProviderFailureKind.UNKNOWN] instead of making the whole persisted health list undecodable, which would
+ * silently drop every cooldown.
+ */
+object ProviderFailureKindSerializer : KSerializer<ProviderFailureKind> {
+    override val descriptor: SerialDescriptor =
+        PrimitiveSerialDescriptor("ir.thepoo7an.chand.network.ProviderFailureKind", PrimitiveKind.STRING)
+
+    override fun serialize(encoder: Encoder, value: ProviderFailureKind) {
+        encoder.encodeString(value.name)
+    }
+
+    override fun deserialize(decoder: Decoder): ProviderFailureKind = fromName(decoder.decodeString())
+
+    fun fromName(name: String): ProviderFailureKind =
+        ProviderFailureKind.entries.firstOrNull { it.name == name } ?: ProviderFailureKind.UNKNOWN
 }
 
 /**
@@ -104,16 +140,79 @@ object ProviderCooldownPolicy {
     /** Deliberately far shorter than [MAX_COOLDOWN_MILLIS]: unreachability is often the network, not a block. */
     const val UNREACHABLE_COOLDOWN_MILLIS: Long = 10L * 60L * 1000L
 
-    /** 403/451 are explicit refusals; everything else is not a reason to stop trying next cycle. */
+    /** Shortest pause after a 429, whatever `Retry-After` says (a "retry in 1 s" must not mean every cycle). */
+    const val RATE_LIMIT_MIN_COOLDOWN_MILLIS: Long = 60L * 1000L
+
+    /** Longest pause after a 429: never longer than any other window. */
+    const val RATE_LIMIT_MAX_COOLDOWN_MILLIS: Long = MAX_COOLDOWN_MILLIS
+
+    /** Pause after a 429 that carried no usable `Retry-After`. */
+    const val RATE_LIMIT_DEFAULT_COOLDOWN_MILLIS: Long = 5L * 60L * 1000L
+
+    /**
+     * 403/451 are explicit refusals and 429 an explicit "slow down" (its default window; the real one comes
+     * from `Retry-After`, see [rateLimitCooldownMillis]); everything else is not a reason to stop trying next
+     * cycle.
+     */
     fun cooldownMillisFor(kind: ProviderFailureKind): Long = when (kind) {
         ProviderFailureKind.BLOCKED -> MAX_COOLDOWN_MILLIS
+        ProviderFailureKind.RATE_LIMITED -> RATE_LIMIT_DEFAULT_COOLDOWN_MILLIS
         else -> 0L
     }
 
     fun kindForHttpCode(code: Int): ProviderFailureKind = when {
         code == 403 || code == 451 -> ProviderFailureKind.BLOCKED
+        code == 429 -> ProviderFailureKind.RATE_LIMITED
         code in 500..599 -> ProviderFailureKind.HTTP_5XX
+        // The transport only reports a 2xx as an error when its body was empty or blank.
+        code in 200..299 -> ProviderFailureKind.EMPTY
         else -> ProviderFailureKind.UNKNOWN
+    }
+
+    /**
+     * How long to leave a provider alone after a 429: its `Retry-After` (delta-seconds or an HTTP-date),
+     * clamped to [[RATE_LIMIT_MIN_COOLDOWN_MILLIS], [RATE_LIMIT_MAX_COOLDOWN_MILLIS]], or
+     * [RATE_LIMIT_DEFAULT_COOLDOWN_MILLIS] when the header is absent or unparseable.
+     */
+    fun rateLimitCooldownMillis(retryAfter: String?, nowMillis: Long): Long {
+        val requested = parseRetryAfterMillis(retryAfter, nowMillis) ?: return RATE_LIMIT_DEFAULT_COOLDOWN_MILLIS
+        return requested.coerceIn(RATE_LIMIT_MIN_COOLDOWN_MILLIS, RATE_LIMIT_MAX_COOLDOWN_MILLIS)
+    }
+
+    /**
+     * The delay a `Retry-After` header asks for, in milliseconds from [nowMillis] (may be zero or negative
+     * for a date in the past), or `null` when the header is absent or is neither delta-seconds nor an
+     * HTTP-date (RFC 9110: IMF-fixdate, plus the obsolete RFC 850 and asctime forms).
+     */
+    fun parseRetryAfterMillis(retryAfter: String?, nowMillis: Long): Long? {
+        val value = retryAfter?.trim().orEmpty()
+        if (value.isEmpty()) return null
+        if (value.all { it in '0'..'9' }) {
+            // An absurdly long all-digit value is still "a very long time", not garbage.
+            val seconds = value.toLongOrNull() ?: return Long.MAX_VALUE
+            return if (seconds > Long.MAX_VALUE / 1000L) Long.MAX_VALUE else seconds * 1000L
+        }
+        val dateMillis = parseHttpDateMillis(value) ?: return null
+        return dateMillis - nowMillis
+    }
+
+    private val HTTP_DATE_PATTERNS = listOf(
+        "EEE, dd MMM yyyy HH:mm:ss zzz",
+        "EEEE, dd-MMM-yy HH:mm:ss zzz",
+        "EEE MMM d HH:mm:ss yyyy"
+    )
+
+    private fun parseHttpDateMillis(value: String): Long? {
+        for (pattern in HTTP_DATE_PATTERNS) {
+            val format = SimpleDateFormat(pattern, Locale.US).apply {
+                isLenient = false
+                timeZone = TimeZone.getTimeZone("GMT")
+            }
+            val position = ParsePosition(0)
+            val parsed = runCatching { format.parse(value, position) }.getOrNull()
+            if (parsed != null && position.index == value.length) return parsed.time
+        }
+        return null
     }
 
     fun kindForThrowable(cause: Throwable): ProviderFailureKind = when {
@@ -270,12 +369,31 @@ class ProviderHealthRegistry(
         }
     }
 
+    /**
+     * A 429. The provider is left alone for the window its `Retry-After` asked for (see
+     * [ProviderCooldownPolicy.rateLimitCooldownMillis]); like a block, a manual refresh may spend one bypass
+     * attempt per [ProviderCooldownPolicy.MANUAL_OVERRIDE_MIN_INTERVAL_MILLIS].
+     */
+    fun recordRateLimited(providerId: String, retryAfter: String?, nowMillis: Long = clock()) {
+        recordFailure(
+            providerId = providerId,
+            kind = ProviderFailureKind.RATE_LIMITED,
+            nowMillis = nowMillis,
+            cooldownMillis = ProviderCooldownPolicy.rateLimitCooldownMillis(retryAfter, nowMillis)
+        )
+    }
+
+    /**
+     * @param cooldownMillis window to open instead of [ProviderCooldownPolicy.cooldownMillisFor] for [kind]
+     * (used for a 429's `Retry-After`); still capped at [ProviderCooldownPolicy.MAX_COOLDOWN_MILLIS].
+     */
     fun recordFailure(
         providerId: String,
         kind: ProviderFailureKind,
-        nowMillis: Long = clock()
+        nowMillis: Long = clock(),
+        cooldownMillis: Long? = null
     ) {
-        val blockWindow = ProviderCooldownPolicy.cooldownMillisFor(kind)
+        val blockWindow = cooldownMillis ?: ProviderCooldownPolicy.cooldownMillisFor(kind)
         // A strike is a *cycle* lost to unreachability, not a request: one cycle sends several requests to the
         // same provider (quotes, history, one order book per symbol), and counting each of them would open the
         // window inside a single cycle. Only the first UNREACHABLE of a provider in a cycle adds a strike.

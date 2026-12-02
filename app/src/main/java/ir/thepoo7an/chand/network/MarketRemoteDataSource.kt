@@ -13,7 +13,6 @@ import ir.thepoo7an.chand.network.MarketPriceMapper.ExchangeQuote
 import ir.thepoo7an.chand.util.AppLog
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.withTimeoutOrNull
@@ -182,29 +181,29 @@ class MarketRemoteDataSource(
                     .filter { it.id != "USDT" }
                     .map { "${it.id}USDT" }
 
-                val tgjuDeferred = async { fetchTgjuQuotes(nowMillis) }
-                val wallexDeferred = async { fetchWallexQuotes(nowMillis) }
-                val bitpinDeferred = async { fetchBitpinQuotes(nowMillis) }
-                val nobitexUsdtDeferred = async { fetchNobitexOrderbook("USDTIRT", nowMillis) }
-                val binanceDeferred = async { fetchBinanceQuotes(nowMillis, extraBinanceSymbols) }
-                val fxSnapshotDeferred = async { financialApi.fetchLiveUsdRateSnapshot(nowMillis) }
-                val goldSpotDeferred = async { financialApi.fetchLiveGoldSpotCandidate(nowMillis) }
-                val oilBatchDeferred = async { oilApi.fetchLiveOilQuotes(nowMillis) }
+                val tgjuDeferred = asyncWithinBudget { fetchTgjuQuotes(nowMillis) }
+                val wallexDeferred = asyncWithinBudget { fetchWallexQuotes(nowMillis) }
+                val bitpinDeferred = asyncWithinBudget { fetchBitpinQuotes(nowMillis) }
+                val nobitexUsdtDeferred = asyncWithinBudget { fetchNobitexOrderbook("USDTIRT", nowMillis) }
+                val binanceDeferred = asyncWithinBudget { fetchBinanceQuotes(nowMillis, extraBinanceSymbols) }
+                val fxSnapshotDeferred = asyncWithinBudget { financialApi.fetchLiveUsdRateSnapshot(nowMillis) }
+                val goldSpotDeferred = asyncWithinBudget { financialApi.fetchLiveGoldSpotCandidate(nowMillis) }
+                val oilBatchDeferred = asyncWithinBudget { oilApi.fetchLiveOilQuotes(nowMillis) }
 
-                val usdtSparkDeferred = async {
+                val usdtSparkDeferred = asyncWithinBudget {
                     fetchWallexUdfHistory("USDTTMN", TimeRange.H24, from24hSec, nowSec, AssetCategory.CRYPTO)
                         .ifEmpty { fetchNobitexUdf("USDTIRT", TimeRange.H24, from24hSec, nowSec, AssetCategory.CRYPTO) }
                 }
-                val btcSparkDeferred = async {
+                val btcSparkDeferred = asyncWithinBudget {
                     fetchWallexUdfHistory("BTCTMN", TimeRange.H24, from24hSec, nowSec, AssetCategory.CRYPTO)
                         .ifEmpty { fetchBinanceKlines("BTCUSDT", TimeRange.H24, AssetCategory.CRYPTO) }
                 }
-                val ethSparkDeferred = async {
+                val ethSparkDeferred = asyncWithinBudget {
                     fetchWallexUdfHistory("ETHTMN", TimeRange.H24, from24hSec, nowSec, AssetCategory.CRYPTO)
                         .ifEmpty { fetchBinanceKlines("ETHUSDT", TimeRange.H24, AssetCategory.CRYPTO) }
                 }
                 val from7dSec = nowSec - 7L * 24L * 3600L
-                val multiFxHistoryDeferred = async {
+                val multiFxHistoryDeferred = asyncWithinBudget {
                     financialApi.fetchMultiCurrencyRange(
                         symbols = effectiveFiats.map { it.fxCode },
                         fromSec = from7dSec,
@@ -212,9 +211,9 @@ class MarketRemoteDataSource(
                         range = TimeRange.D7
                     )
                 }
-                val goldSparkDeferred = async { fetchBinanceKlines("PAXGUSDT", TimeRange.H24, AssetCategory.GOLD) }
-                val tgjuUsdRecentDeferred = async { fetchTgjuTablePoints("price_dollar_rl", 7, AssetCategory.FIAT, TimeRange.D7) }
-                val tgjuGoldRecentDeferred = async { fetchTgjuTablePoints("geram18", 3, AssetCategory.GOLD, TimeRange.D7) }
+                val goldSparkDeferred = asyncWithinBudget { fetchBinanceKlines("PAXGUSDT", TimeRange.H24, AssetCategory.GOLD) }
+                val tgjuUsdRecentDeferred = asyncWithinBudget { fetchTgjuTablePoints("price_dollar_rl", 7, AssetCategory.FIAT, TimeRange.D7) }
+                val tgjuGoldRecentDeferred = asyncWithinBudget { fetchTgjuTablePoints("geram18", 3, AssetCategory.GOLD, TimeRange.D7) }
 
                 // Prices first: every quote source gets until the quotes deadline, and the sparkline/history
                 // requests until the (later) extras deadline. A source still running then is cancelled and this
@@ -578,14 +577,17 @@ class MarketRemoteDataSource(
     /**
      * The value of this request if it finishes by [deadlineNanos] (a [System.nanoTime] instant); otherwise
      * the request is cancelled and [fallback] - the same "nothing from this source" value a failure gives -
-     * is used. A request that already finished is always used, even past the deadline.
+     * is used. A request that already finished is always used, even past the deadline. A provider request cut
+     * short this way is recorded as [ProviderFailureKind.TIMEOUT].
      */
-    private suspend fun <T> Deferred<T>.awaitBy(deadlineNanos: Long, fallback: T, what: String): T {
-        if (isCompleted) return await()
+    private suspend fun <T> BudgetedCall<T>.awaitBy(deadlineNanos: Long, fallback: T, what: String): T {
+        if (deferred.isCompleted) return deferred.await()
         val remainingMillis = (deadlineNanos - System.nanoTime()) / 1_000_000L
-        val finished = if (remainingMillis > 0L) withTimeoutOrNull(remainingMillis) { Finished(await()) } else null
+        val finished = if (remainingMillis > 0L) withTimeoutOrNull(remainingMillis) { Finished(deferred.await()) } else null
         if (finished != null) return finished.value
-        cancel()
+        // Marks the source's token first, so its in-flight provider requests record TIMEOUT (see
+        // NetworkConfig.executeGetWithRetry); the refresh does not wait for them to unwind.
+        cancelForBudget()
         AppLog.w("Live refresh: $what missed its ${liveBudget.quotesMillis}/${liveBudget.extrasMillis} ms budget; publishing without it")
         return fallback
     }
