@@ -40,6 +40,7 @@ class MarketRemoteDataSource(
     private val wallexApi: WallexMarketService = WallexMarketService(client, health = health),
     private val nobitexApi: NobitexMarketService = NobitexMarketService(client, health = health),
     private val binanceApi: BinanceMarketService = BinanceMarketService(client, health = health),
+    private val coinGeckoApi: CoinGeckoMarketService = CoinGeckoMarketService(client, health = health),
     /** How long one live refresh may wait before it publishes what it already has. */
     private val liveBudget: LiveFetchBudget = LiveFetchBudget()
 ) : MarketDataSource {
@@ -73,17 +74,7 @@ class MarketRemoteDataSource(
         "XAU_OZ" to "ons"
     )
 
-    private val coinGeckoIds = mapOf(
-        "USDT" to "tether",
-        "BTC" to "bitcoin",
-        "ETH" to "ethereum",
-        "TON" to "the-open-network",
-        "SOL" to "solana",
-        "BNB" to "binancecoin",
-        "XRP" to "ripple",
-        "DOGE" to "dogecoin",
-        "XAU_OZ" to "pax-gold"
-    )
+    private val coinGeckoIds = CoinGeckoMarketService.DEFAULT_COIN_IDS
 
     private fun effectiveTgjuSlugs(): Map<String, String> {
         val cfg = LiveConfigRegistry.currentConfig()
@@ -1090,29 +1081,12 @@ class MarketRemoteDataSource(
         range: TimeRange,
         category: AssetCategory = AssetCategory.CRYPTO,
         spikeThresholdPct: Double = MarketValidationConfig.spikeThresholdPct(category, range)
-    ): List<AssetHistoryPoint> {
-        val days = when (range) {
-            TimeRange.H24 -> "1"
-            TimeRange.D7 -> "7"
-            TimeRange.M1 -> "30"
-            TimeRange.Y1 -> "365"
-        }
-        val tmpl = LiveConfigRegistry.currentConfig().endpoints.coinGeckoHistoryUrlTemplate
-        val url = if (tmpl.isNotBlank()) {
-            tmpl.replace("{coinId}", coinId)
-                .replace("{days}", days)
-        } else {
-            "https://api.coingecko.com/api/v3/coins/$coinId/market_chart?vs_currency=usd&days=$days"
-        }
-        val raw = executeGet(
-            url = url,
-            profile = NetworkConfig.RequestProfile.HISTORY,
-            providerId = ProviderHealth.COINGECKO
-        ) ?: return emptyList()
-        return parseCoinGeckoHistoryPayload(raw, spikeThresholdPct = spikeThresholdPct).also { points ->
-            health?.recordParsedPayload(ProviderHealth.COINGECKO, raw, usable = points.isNotEmpty())
-        }
-    }
+    ): List<AssetHistoryPoint> = coinGeckoApi.fetchHistory(
+        coinId = coinId,
+        range = range,
+        category = category,
+        spikeThresholdPct = spikeThresholdPct
+    )
 
     private suspend fun fetchNobitexOrderbook(symbol: String, nowMillis: Long): Pair<Double, Long>? =
         nobitexApi.fetchOrderbookQuote(symbol = symbol, nowMillis = nowMillis)
@@ -1381,36 +1355,11 @@ class MarketRemoteDataSource(
             spikeThresholdPct: Double = MarketValidationConfig.HISTORY_SPIKE_THRESHOLD_PCT
         ): List<AssetHistoryPoint> = BinanceMarketService.parseKlinesPayload(raw, spikeThresholdPct)
 
+        /** Delegating shim; the parser lives in [CoinGeckoMarketService.parseHistoryPayload]. */
         internal fun parseCoinGeckoHistoryPayload(
             raw: String,
             spikeThresholdPct: Double = MarketValidationConfig.HISTORY_SPIKE_THRESHOLD_PCT
-        ): List<AssetHistoryPoint> = runCatching {
-            val root = JSONObject(raw)
-            val prices = root.optJSONArray("prices") ?: return emptyList()
-            val list = ArrayList<AssetHistoryPoint>(prices.length())
-            for (i in 0 until prices.length()) {
-                val pair = prices.optJSONArray(i) ?: continue
-                val tsSec = pair.optLong(0) / 1000L
-                val price = pair.optDouble(1, -1.0)
-                if (tsSec > 0 && price > 0.0) {
-                    list.add(AssetHistoryPoint(tsSec, price))
-                }
-            }
-            val normalized = HistoryNormalizer.normalize(list, spikeThresholdPct = spikeThresholdPct)
-            if (normalized.size <= 120) {
-                normalized
-            } else {
-                val step = maxOf(1, normalized.size / 120)
-                val sampled = ArrayList<AssetHistoryPoint>(121)
-                for (i in normalized.indices step step) {
-                    sampled.add(normalized[i])
-                }
-                if (sampled.lastOrNull()?.timestampSec != normalized.last().timestampSec) {
-                    sampled.add(normalized.last())
-                }
-                sampled
-            }
-        }.getOrDefault(emptyList())
+        ): List<AssetHistoryPoint> = CoinGeckoMarketService.parseHistoryPayload(raw, spikeThresholdPct)
 
         internal fun parseNumeric(raw: String?): Double? = ProviderParsing.parseNumeric(raw)
     }
