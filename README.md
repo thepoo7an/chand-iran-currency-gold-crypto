@@ -236,8 +236,13 @@ CERT_SHA256=<your_release_cert_sha256> \
 ./gradlew :app:assembleGithubRelease -PenableAbiSplits=true
 
 # یک APK برای کافه‌بازار و مایکت (همان متغیرهای امضا)
-./gradlew :app:assembleStoreRelease -PversionCode=<versionCode> -PversionName=<versionName>
+./gradlew :app:assembleStoreRelease -PversionCode=<versionCode>
 ```
+
+### نسخه‌گذاری
+- **versionName** همان semver داخل [`version.txt`](version.txt) است (فعلاً `1.1.0`). بیلد محلی و CI هر دو آن را می‌خوانند و `-PversionName=...` همچنان می‌تواند آن را جایگزین کند. اگر مقدار آن `MAJOR.MINOR.PATCH[-prerelease][+build]` معتبر نباشد، `scripts/compute-version.sh` بیلد را متوقف می‌کند.
+- **versionCode** در CI از شمارهٔ اجرا به‌علاوهٔ متغیر مخزن `VERSION_CODE_OFFSET` ساخته می‌شود و ریلیز با تگ `build-<run>` (شمارهٔ اجرا) منتشر می‌شود. این عدد همیشه بالا می‌رود و تنها معیاری است که اندروید، فروشگاه‌ها و به‌روزرسان داخلی برای تشخیص نسخهٔ جدیدتر به کار می‌برند؛ بیلد محلی به‌طور پیش‌فرض `1` است (با `-PversionCode=...` تنظیم می‌شود).
+- **پیش از هر انتشار برای کاربران، `version.txt` را در یک commit روی `main` بالا ببرید.** تگ `v*` باید با `version.txt` یکی باشد وگرنه job انتشار شکست می‌خورد. عنوان ریلیزها `Nerkhnama v<versionName> (Build <versionCode>)` است.
 
 ### تنظیمات اختیاری ساخت
 - `EIA_API_KEY` / `-PeiaApiKey=...` — منبع رسمی EIA آمریکا برای برنت و WTI را فعال می‌کند.

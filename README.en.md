@@ -236,8 +236,13 @@ CERT_SHA256=<your_release_cert_sha256> \
 ./gradlew :app:assembleGithubRelease -PenableAbiSplits=true
 
 # A single APK for Cafe Bazaar and Myket (same signing variables)
-./gradlew :app:assembleStoreRelease -PversionCode=<versionCode> -PversionName=<versionName>
+./gradlew :app:assembleStoreRelease -PversionCode=<versionCode>
 ```
+
+### Versioning
+- **versionName** is the semver in [`version.txt`](version.txt) (currently `1.1.0`). Local builds and CI both read it; `-PversionName=...` still overrides it. `scripts/compute-version.sh` fails the build if it is not a valid `MAJOR.MINOR.PATCH[-prerelease][+build]`.
+- **versionCode** is computed in CI from the run number plus the `VERSION_CODE_OFFSET` repository variable; a release is tagged `build-<run>` (the run number). It always increases and is the only value Android, the stores and the in-app updater use to decide which build is newer; local builds default to `1` (`-PversionCode=...` to set it).
+- **Before a user-facing release, bump `version.txt`** in a commit on `main`. A `v*` tag must match `version.txt` or the release job fails. Releases are titled `Nerkhnama v<versionName> (Build <versionCode>)`.
 
 ### Optional build properties
 - `EIA_API_KEY` / `-PeiaApiKey=...` — enables the U.S. EIA Brent/WTI source.

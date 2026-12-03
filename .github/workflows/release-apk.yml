@@ -71,6 +71,9 @@ jobs:
       - name: Run publish policy self-tests
         run: bash scripts/test-publish-policy.sh
 
+      - name: Run version script self-tests
+        run: bash scripts/test-compute-version.sh
+
       - name: Resolve publish policy
         id: policy
         env:
@@ -283,7 +286,10 @@ jobs:
             } >> "$GITHUB_STEP_SUMMARY"
           fi
 
-      - name: Compute automatic app version
+      # versionCode = run number + VERSION_CODE_OFFSET (monotonic, the only "which build is newer" signal);
+      # versionName = the semver in version.txt, validated by the script. Bump version.txt before a
+      # user-facing release; a `v*` tag must match it.
+      - name: Compute app version (versionCode from the run, versionName from version.txt)
         env:
           RUN_NUMBER: ${{ github.run_number }}
           REF: ${{ github.ref }}

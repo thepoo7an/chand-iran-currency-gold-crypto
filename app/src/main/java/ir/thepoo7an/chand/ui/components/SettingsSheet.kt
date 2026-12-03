@@ -1170,12 +1170,12 @@ fun SettingsSheet(
                                         parsedSections.flatMap { it.items }.take(4)
                                     }
                                     val isDownloadingThis = updateDownloadState is AppUpdateDownloadState.Downloading &&
-                                        updateDownloadState.info.latestVersionName == info.latestVersionName
+                                        updateDownloadState.info.isSameReleaseAs(info)
                                     val readyThis = (updateDownloadState as? AppUpdateDownloadState.ReadyToInstall)?.takeIf {
-                                        it.info.latestVersionName == info.latestVersionName
+                                        it.info.isSameReleaseAs(info)
                                     }
                                     val errorThis = (updateDownloadState as? AppUpdateDownloadState.Error)?.takeIf {
-                                        it.info.latestVersionName == info.latestVersionName
+                                        it.info.isSameReleaseAs(info)
                                     }
                                     val canInstallApps = AppUpdateInstaller.canRequestPackageInstalls(context)
 
