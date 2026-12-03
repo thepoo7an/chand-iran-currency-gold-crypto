@@ -10,6 +10,7 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.test.core.app.ApplicationProvider
 import com.squareup.moshi.Moshi
+import ir.thepoo7an.chand.data.PreferencesRepository
 import ir.thepoo7an.chand.model.AppLanguage
 import ir.thepoo7an.chand.model.AppPreferences
 import ir.thepoo7an.chand.ui.theme.ChandTheme
@@ -29,6 +30,7 @@ import ir.thepoo7an.chand.ui.strings.EnStrings
 import ir.thepoo7an.chand.ui.strings.FaStrings
 import ir.thepoo7an.chand.ui.strings.NumberFormatters
 import java.io.File
+import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -49,6 +51,16 @@ class ChandAppRobolectricTest {
 
     @After
     fun tearDown() {
+        // This is the one test class that runs the real ChandApplication + MainActivity, whose
+        // startup syncs the published live config into the app-level `chand_prefs` DataStore - a
+        // process-wide singleton that outlives this test. Clear it so no later test (or a later
+        // hydration) can pick up a config persisted here.
+        runBlocking {
+            runCatching {
+                PreferencesRepository(ApplicationProvider.getApplicationContext<Context>())
+                    .resetLiveConfig()
+            }
+        }
         LiveConfigRegistry.resetToDefault()
     }
 

@@ -82,7 +82,7 @@ internal object UpdateTestFixtures {
 }
 
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [36], application = ChandApplication::class)
+@Config(sdk = [36], application = HermeticTestApplication::class)
 class UpdateHardeningTest {
 
     private fun interceptorClient(handler: (Request) -> Response): OkHttpClient =

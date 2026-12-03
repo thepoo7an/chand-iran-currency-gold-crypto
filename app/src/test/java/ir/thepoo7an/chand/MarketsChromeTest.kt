@@ -43,7 +43,7 @@ import org.robolectric.annotation.Config
  * depending on the network, a view model, or the device locale.
  */
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [36], application = ChandApplication::class, qualifiers = "w320dp-h640dp")
+@Config(sdk = [36], application = HermeticTestApplication::class, qualifiers = "w320dp-h640dp")
 class MarketsChromeTest {
 
     @get:Rule

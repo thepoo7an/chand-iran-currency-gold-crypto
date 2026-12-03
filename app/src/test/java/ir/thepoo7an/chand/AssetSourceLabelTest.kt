@@ -35,7 +35,7 @@ import org.robolectric.annotation.Config
  * label in full at 320dp, in both directions.
  */
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [36], application = ChandApplication::class, qualifiers = "w320dp-h640dp")
+@Config(sdk = [36], application = HermeticTestApplication::class, qualifiers = "w320dp-h640dp")
 class AssetSourceLabelTest {
 
     @get:Rule

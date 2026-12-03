@@ -24,7 +24,7 @@ import org.robolectric.annotation.Config
  * (`ir.thepoo7an.chand` and `chand-update-metadata.json`).
  */
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [36])
+@Config(sdk = [36], application = HermeticTestApplication::class)
 class UpdateArtifactNamingTest {
 
     private companion object {

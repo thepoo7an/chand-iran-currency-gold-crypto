@@ -33,7 +33,7 @@ import org.robolectric.annotation.Config
  * built-in defaults after repeated total refresh failures.
  */
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [36], application = ChandApplication::class)
+@Config(sdk = [36], application = HermeticTestApplication::class)
 class LiveConfigSelfHealingTest {
 
     @get:Rule
@@ -49,11 +49,9 @@ class LiveConfigSelfHealingTest {
             context,
             PreferenceDataStoreFactory.create { file }
         )
-        // `ChandApplication.onCreate` hydrates the *app-level* store on a background coroutine, and
-        // that store outlives a single test (the `preferencesDataStore` delegate is a process-wide
-        // singleton). A config persisted by an earlier test class could therefore be applied here
-        // mid-test and make these assertions flap. Clear it before resetting the registry so the
-        // in-flight hydration has nothing to apply.
+        // This class runs under HermeticTestApplication, so no startup hydration races these
+        // assertions. The app-level store is still a process-wide singleton that outlives a single
+        // test, so clear anything an earlier test persisted there before resetting the registry.
         runCatching { PreferencesRepository(context).resetLiveConfig() }
         LiveConfigRegistry.resetToDefault()
     }

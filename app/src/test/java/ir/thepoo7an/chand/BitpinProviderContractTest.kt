@@ -27,7 +27,7 @@ import org.robolectric.annotation.Config
  * silently degrading prices across the app.
  */
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [36])
+@Config(sdk = [36], application = HermeticTestApplication::class)
 class BitpinProviderContractTest {
 
     private companion object {

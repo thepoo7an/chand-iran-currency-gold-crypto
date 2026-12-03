@@ -29,7 +29,7 @@ import java.util.concurrent.atomic.AtomicInteger
  * the slowest request and its retries.
  */
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [36], application = ChandApplication::class)
+@Config(sdk = [36], application = HermeticTestApplication::class)
 class LiveFetchBudgetTest {
 
     private val release = CountDownLatch(1)

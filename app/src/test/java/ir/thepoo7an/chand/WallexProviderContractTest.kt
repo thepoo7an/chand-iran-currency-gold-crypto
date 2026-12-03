@@ -24,7 +24,7 @@ import org.robolectric.annotation.Config
  * `app/src/test/resources/fixtures/wallex/`.
  */
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [36])
+@Config(sdk = [36], application = HermeticTestApplication::class)
 class WallexProviderContractTest {
 
     private companion object {

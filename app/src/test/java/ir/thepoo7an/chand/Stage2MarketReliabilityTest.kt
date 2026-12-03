@@ -23,7 +23,7 @@ import org.robolectric.annotation.Config
 import kotlin.math.abs
 
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [36])
+@Config(sdk = [36], application = HermeticTestApplication::class)
 class Stage2MarketReliabilityTest {
 
     // -------------------------------------------------------------------------
