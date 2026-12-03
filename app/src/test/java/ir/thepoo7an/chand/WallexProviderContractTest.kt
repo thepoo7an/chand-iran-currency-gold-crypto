@@ -22,6 +22,11 @@ import org.robolectric.annotation.Config
 /**
  * Provider contract test for Wallex: recorded `/v1/markets` and `/v1/udf/history` payloads under
  * `app/src/test/resources/fixtures/wallex/`.
+ *
+ * `markets.json` is a real `GET https://api.wallex.ir/v1/markets` response captured on 2026-12-03,
+ * trimmed to the TMN and USDT pairs of the assets the app lists (the pairs sit under
+ * `result.symbols`). `markets_legacy.json` keeps the older `result.markets` shape, which the parser
+ * still accepts as a fallback.
  */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [36])
@@ -30,7 +35,7 @@ class WallexProviderContractTest {
     private companion object {
         const val NOW = 1_764_244_800_000L
 
-        /** `2025-11-27T10:15:00Z` — the item-level `updated_at` of the BTC/TMN pair. */
+        /** `2025-11-27T10:15:00Z` — the item-level `updated_at` of the BTC/TMN pair in the legacy fixture. */
         const val BTC_SOURCE_TS = 1_764_238_500_000L
 
         fun fixture(name: String): String = requireNotNull(
@@ -52,8 +57,68 @@ class WallexProviderContractTest {
     }
 
     @Test
-    fun `the recorded markets payload merges the TMN and USDT sides of one asset`() {
+    fun `the live result-symbols payload yields quotes for every listed asset that traded`() {
         val quotes = WallexMarketService.parseQuotesPayload(fixture("markets.json"), NOW)
+
+        // TON's pairs publish "-" for every stat (no trades in 24h) and are skipped, not zero-filled.
+        assertEquals(setOf("USDT", "BTC", "ETH", "SOL", "BNB", "XRP", "DOGE"), quotes.keys)
+    }
+
+    @Test
+    fun `the live payload merges the TMN and USDT sides of one asset from stats`() {
+        val quotes = WallexMarketService.parseQuotesPayload(fixture("markets.json"), NOW)
+
+        val btc = requireNotNull(quotes["BTC"])
+        assertEquals(16_450_255_773.0, btc.priceToman ?: 0.0, 0.01)
+        assertEquals(53_683.89, btc.priceUsd ?: 0.0, 0.0001)
+        assertEquals(18_119_999_999.0, btc.highToman ?: 0.0, 0.01)
+        assertEquals(16_400_000_009.0, btc.lowToman ?: 0.0, 0.01)
+        assertEquals(60_150.0, btc.highUsd ?: 0.0, 0.0001)
+        assertEquals(53_683.89, btc.lowUsd ?: 0.0, 0.0001)
+        assertEquals("the TMN side's 24h change wins", -8.01, btc.changePct, 0.001)
+        assertEquals("the live payload carries no per-pair timestamp", 0L, btc.timestampMillis)
+
+        val doge = requireNotNull(quotes["DOGE"])
+        assertEquals(16_665.0, doge.priceToman ?: 0.0, 0.01)
+        assertEquals(0.05509, doge.priceUsd ?: 0.0, 0.0000001)
+    }
+
+    @Test
+    fun `USDT is a Toman quote from the USDTTMN pair with no fabricated USD side`() {
+        val quotes = WallexMarketService.parseQuotesPayload(fixture("markets.json"), NOW)
+
+        val usdt = requireNotNull(quotes["USDT"])
+        assertEquals(306_534.0, usdt.priceToman ?: 0.0, 0.01)
+        assertNull(usdt.priceUsd)
+        assertEquals(306_534.0, usdt.highToman ?: 0.0, 0.01)
+        assertEquals(299_149.0, usdt.lowToman ?: 0.0, 0.01)
+        assertEquals(2.36, usdt.changePct, 0.001)
+        assertEquals(0L, usdt.timestampMillis)
+    }
+
+    @Test
+    fun `result-symbols wins over result-markets when both are present`() {
+        val both = """
+            {
+              "result": {
+                "symbols": {
+                  "USDTTMN": { "baseAsset": "USDT", "quoteAsset": "TMN", "stats": { "lastPrice": "306534.0000000000000000" } }
+                },
+                "markets": {
+                  "USDTTMN": { "baseAsset": "USDT", "quoteAsset": "TMN", "price": "71280" }
+                }
+              }
+            }
+        """.trimIndent()
+
+        val quotes = WallexMarketService.parseQuotesPayload(both, NOW)
+
+        assertEquals(306_534.0, quotes.getValue("USDT").priceToman ?: 0.0, 0.01)
+    }
+
+    @Test
+    fun `the legacy result-markets payload merges the TMN and USDT sides of one asset`() {
+        val quotes = WallexMarketService.parseQuotesPayload(fixture("markets_legacy.json"), NOW)
 
         val btc = requireNotNull(quotes["BTC"])
         assertEquals(61_250_000_000.0, btc.priceToman ?: 0.0, 0.01)
@@ -65,8 +130,8 @@ class WallexProviderContractTest {
     }
 
     @Test
-    fun `a TMN-only pair is a Toman quote with no fabricated USD side`() {
-        val quotes = WallexMarketService.parseQuotesPayload(fixture("markets.json"), NOW)
+    fun `a legacy TMN-only pair is a Toman quote with no fabricated USD side`() {
+        val quotes = WallexMarketService.parseQuotesPayload(fixture("markets_legacy.json"), NOW)
 
         val eth = requireNotNull(quotes["ETH"])
         assertEquals("thousands separators are tolerated", 2_510_000_000.0, eth.priceToman ?: 0.0, 0.01)
@@ -77,7 +142,7 @@ class WallexProviderContractTest {
 
     @Test
     fun `a pair quoted in IRT instead of TMN is not treated as a Toman quote`() {
-        val quotes = WallexMarketService.parseQuotesPayload(fixture("markets.json"), NOW)
+        val quotes = WallexMarketService.parseQuotesPayload(fixture("markets_legacy.json"), NOW)
 
         assertFalse(quotes.containsKey("USDT"))
         assertEquals(setOf("BTC", "ETH"), quotes.keys)
@@ -106,6 +171,7 @@ class WallexProviderContractTest {
         assertTrue(WallexMarketService.parseQuotesPayload("", NOW).isEmpty())
         assertTrue(WallexMarketService.parseQuotesPayload("{}", NOW).isEmpty())
         assertTrue(WallexMarketService.parseQuotesPayload("""{"result": {}}""", NOW).isEmpty())
+        assertTrue(WallexMarketService.parseQuotesPayload("""{"result": {"symbols": {}}}""", NOW).isEmpty())
         assertTrue(WallexMarketService.parseQuotesPayload("<html>502</html>", NOW).isEmpty())
     }
 
@@ -147,7 +213,8 @@ class WallexProviderContractTest {
 
         val quotes = WallexMarketService(client).fetchQuotes(NOW)
 
-        assertEquals(setOf("BTC", "ETH"), quotes.keys)
-        assertEquals(61_250_000_000.0, quotes.getValue("BTC").priceToman ?: 0.0, 0.01)
+        assertEquals(setOf("USDT", "BTC", "ETH", "SOL", "BNB", "XRP", "DOGE"), quotes.keys)
+        assertEquals(16_450_255_773.0, quotes.getValue("BTC").priceToman ?: 0.0, 0.01)
+        assertEquals(306_534.0, quotes.getValue("USDT").priceToman ?: 0.0, 0.01)
     }
 }
