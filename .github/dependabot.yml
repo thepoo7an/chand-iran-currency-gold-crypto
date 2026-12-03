@@ -1,26 +1,99 @@
+# Dependabot version updates for Nerkhnama.
+#
+# - Gradle: versions live in gradle/libs.versions.toml (version catalog), which Dependabot reads from the
+#   root project directory.
+# - GitHub Actions: every `uses:` in .github/workflows.
+#
+# Runs weekly on Saturday morning Tehran time so the PRs are waiting at the start of the Iranian work week.
+# Related libraries are grouped so one PR moves them together (e.g. the Kotlin compiler plugins and KSP,
+# which must stay in lock-step). A dependency that matches several groups lands in the FIRST matching
+# group, so the order of the groups below matters.
+#
+# Group updates are limited to minor/patch. Major bumps still arrive, but as their own PRs, so a breaking
+# upgrade never hides inside a batch of routine ones.
+#
+# Dependabot PRs run ci.yml (pull_request) only. They get a read-only token and no repository secrets;
+# ci.yml needs neither (it signs with an ephemeral throwaway key). release-apk.yml does not trigger on
+# pull_request, so a Dependabot PR can never publish a release.
 version: 2
 updates:
   - package-ecosystem: "gradle"
     directory: "/"
     schedule:
-      interval: "monthly"
-    open-pull-requests-limit: 3
+      interval: "weekly"
+      day: "saturday"
+      time: "06:00"
+      timezone: "Asia/Tehran"
+    open-pull-requests-limit: 5
+    commit-message:
+      prefix: "deps"
+    labels:
+      - "dependencies"
+    ignore:
+      # Major versions of the Android Gradle Plugin and Kotlin need a manual migration (DSL/API removals,
+      # compiler and Compose-compiler changes, matching KSP release, R8/keep-rule fallout), so they are not
+      # proposed automatically. Minor and patch updates still come through.
+      - dependency-name: "com.android.application"
+        update-types: ["version-update:semver-major"]
+      - dependency-name: "com.android.tools.build:gradle"
+        update-types: ["version-update:semver-major"]
+      # (org.jetbrains.kotlin.* = the Kotlin Gradle plugins; kotlinx.* libraries are not covered.)
+      - dependency-name: "org.jetbrains.kotlin.*"
+        update-types: ["version-update:semver-major"]
+      - dependency-name: "org.jetbrains.kotlin:*"
+        update-types: ["version-update:semver-major"]
     groups:
-      compose:
+      # Test-only libraries. Listed first so androidx.test.* lands here rather than in the androidx group.
+      # okhttp's mockwebserver is deliberately NOT here: it shares the `okhttp` version.ref with okhttp
+      # itself, so it must move in the networking group.
+      test-libs:
+        update-types: ["minor", "patch"]
         patterns:
-          - "androidx.compose*"
-          - "androidx.activity:activity-compose"
-          - "androidx.navigation:navigation-compose"
-      androidx:
+          - "junit:junit"
+          - "org.robolectric*"
+          - "androidx.test*"
+      # Kotlin compiler plugins (compose, serialization), KSP and AGP: toolchain pieces that are only
+      # compatible in specific combinations, so they move together.
+      kotlin-ksp-agp:
+        update-types: ["minor", "patch"]
+        patterns:
+          - "org.jetbrains.kotlin.*"
+          - "org.jetbrains.kotlin:*"
+          - "com.google.devtools.ksp*"
+          - "com.android.application"
+          - "com.android.tools.build*"
+      # Networking: OkHttp (+ mockwebserver), Retrofit (+ Moshi converter) and Moshi codegen.
+      networking:
+        update-types: ["minor", "patch"]
+        patterns:
+          - "com.squareup.okhttp3*"
+          - "com.squareup.retrofit2*"
+          - "com.squareup.moshi*"
+      # AndroidX including the Compose BOM, activity/navigation-compose, lifecycle, Glance, WorkManager.
+      androidx-compose:
+        update-types: ["minor", "patch"]
         patterns:
           - "androidx.*"
-        exclude-patterns:
-          - "androidx.compose*"
-          - "androidx.activity:activity-compose"
-          - "androidx.navigation:navigation-compose"
+      # kotlinx libraries (coroutines incl. coroutines-test, serialization) — not toolchain, but they
+      # release together and are easiest to review as one PR.
+      kotlinx:
+        update-types: ["minor", "patch"]
+        patterns:
+          - "org.jetbrains.kotlinx*"
 
   - package-ecosystem: "github-actions"
     directory: "/"
     schedule:
-      interval: "monthly"
-    open-pull-requests-limit: 3
+      interval: "weekly"
+      day: "saturday"
+      time: "06:00"
+      timezone: "Asia/Tehran"
+    open-pull-requests-limit: 5
+    commit-message:
+      prefix: "deps"
+    labels:
+      - "dependencies"
+    groups:
+      github-actions:
+        patterns:
+          - "*"
