@@ -1161,8 +1161,9 @@ class MarketRemoteDataSource(
             Triple("XAUT", "Bitpin", bitpin["XAUT"]),
             Triple("XAUT", "Nobitex", nobitexStats["XAUT"])
         )
-        for ((token, exchange, quote) in domestic) {
-            val usd = quote?.priceUsd?.takeIf { it.isFinite() && it in 1000.0..10_000.0 } ?: continue
+        for ((token, exchange, candidate) in domestic) {
+            val quote = candidate ?: continue
+            val usd = quote.priceUsd?.takeIf { it.isFinite() && it in 1000.0..10_000.0 } ?: continue
             return ExchangeQuote(
                 priceToman = null,
                 priceUsd = usd,
