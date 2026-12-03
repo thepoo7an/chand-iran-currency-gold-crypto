@@ -60,6 +60,26 @@ object ProviderLabels {
         return trimmed
     }
 
+    /**
+     * Short attribution of a crypto asset's **dollar** price (`MarketAsset.usdPriceSourceLabel`):
+     * a median/average of exchanges' USDT pairs -> `median` / `میانه`, the last-resort
+     * `ASSET/TMN ÷ USDT/TMN` (`Calculated USD (…)`) -> `calculated` / `محاسبه‌ای`, a single provider ->
+     * its usual short name. Blank stays blank.
+     */
+    fun usdSourceShort(raw: String, isFa: Boolean): String {
+        val trimmed = raw.trim()
+        if (trimmed.isEmpty()) return ""
+        return when {
+            trimmed.startsWith(CALCULATED_USD_PREFIX, ignoreCase = true) -> if (isFa) "محاسبه‌ای" else "calculated"
+            trimmed.startsWith("Calculated Median", ignoreCase = true) ||
+                trimmed.startsWith("Calculated Avg", ignoreCase = true) -> if (isFa) "میانه" else "median"
+            else -> short(trimmed, isFa)
+        }
+    }
+
+    /** Must match `CryptoPriceMapper.CALCULATED_USD_LABEL_PREFIX` (the network layer is internal). */
+    const val CALCULATED_USD_PREFIX = "Calculated USD ("
+
     /** True when [raw] is a fixed ECB-median style label, so a caller can assert on it cheaply. */
     fun isCalculatedMedian(raw: String): Boolean =
         raw.trim().startsWith("Calculated Median", ignoreCase = true)

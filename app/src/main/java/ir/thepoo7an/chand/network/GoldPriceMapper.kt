@@ -14,6 +14,12 @@ import kotlin.math.abs
  */
 internal object GoldPriceMapper {
 
+    /** Attribution of the Binance PAXG/USDT gold-token quote. */
+    const val BINANCE_PAXG_SOURCE = "Binance PAXG"
+
+    /** Attribution of a domestic gold-token quote, e.g. `PAXG (Nobitex)`; a token, not spot gold. */
+    fun domesticTokenSourceName(token: String, exchange: String): String = "$token ($exchange)"
+
     val SUPPORTED_GOLDS: List<MarketPriceMapper.GoldSpec> = listOf(
         MarketPriceMapper.GoldSpec("GOLD_18K", "GRAM", "طلای ۱۸ عیار", "18K Gold", "✨", "geram18"),
         MarketPriceMapper.GoldSpec("GOLD_24K", "GRAM24", "طلای ۲۴ عیار", "24K Gold", "✨", "geram24"),
@@ -43,7 +49,12 @@ internal object GoldPriceMapper {
         tgjuFailed: Boolean = false,
         binanceFailed: Boolean = false,
         goldApiFailed: Boolean = false,
-        currencyApiFailed: Boolean = false
+        currencyApiFailed: Boolean = false,
+        /**
+         * Attribution of [paxgQuote]: `Binance PAXG`, or a domestic gold token such as `PAXG (Nobitex)`
+         * when Binance is unreachable. A token tracks gold but is not spot, so the label always says so.
+         */
+        paxgSourceName: String = BINANCE_PAXG_SOURCE
     ): List<MarketAsset> {
         val onsRaw = tgju["ons"]
         val allSpotCandidates = mutableListOf<MarketPriceMapper.PriceCandidate>()
@@ -78,21 +89,26 @@ internal object GoldPriceMapper {
 
         val hasPrimarySpot = allSpotCandidates.any { it.unavailabilityReason == null && it.isPrimary }
         val paxgValid = paxgQuote?.priceUsd?.takeIf { it.isFinite() && it in 1000.0..10_000.0 }
+        // 24h change of the gold token itself (USDT pair). Never replaced by the USD/Toman change: that is a
+        // different market, so with no token and no TGJU ons change the change is reported as unavailable.
+        val paxgChangePct = paxgQuote
+            ?.let { q -> q.usdChangePct ?: q.changePct.takeIf { q.priceToman == null } }
+            ?.takeIf { it.isFinite() && paxgValid != null }
         when {
             paxgValid != null -> allSpotCandidates.add(
                 MarketPriceMapper.PriceCandidate(
-                    sourceName = "Binance PAXG",
+                    sourceName = paxgSourceName,
                     price = paxgValid,
                     isPrimary = !hasPrimarySpot,
                     timestampMillis = paxgQuote.timestampMillis.coerceAtLeast(0L),
-                    changePct = paxgQuote.changePct,
+                    changePct = paxgChangePct ?: 0.0,
                     highToman = paxgQuote.highUsd?.let { it * usdToman },
                     lowToman = paxgQuote.lowUsd?.let { it * usdToman }
                 )
             )
             paxgQuote?.priceUsd != null -> allSpotCandidates.add(
                 MarketPriceMapper.PriceCandidate(
-                    sourceName = "Binance PAXG",
+                    sourceName = paxgSourceName,
                     price = paxgQuote.priceUsd,
                     isPrimary = false,
                     timestampMillis = paxgQuote.timestampMillis.coerceAtLeast(0L),
@@ -101,7 +117,7 @@ internal object GoldPriceMapper {
             )
             else -> allSpotCandidates.add(
                 MarketPriceMapper.PriceCandidate(
-                    sourceName = "Binance PAXG",
+                    sourceName = paxgSourceName,
                     price = 0.0,
                     isPrimary = false,
                     unavailabilityReason = if (binanceFailed) {
@@ -181,16 +197,18 @@ internal object GoldPriceMapper {
 
             if (spec.id == "XAU_OZ") {
                 val xauPrice = onsUsd * usdToman
-                val changePct = paxgQuote?.changePct ?: onsRaw?.changePct ?: usdChangePct
+                val xauChangePct = paxgChangePct ?: onsRaw?.changePct
+                val changePct = xauChangePct ?: 0.0
                 val changeToman = xauPrice * changePct / 100.0
                 val xauSource = onsConsensus?.sourceAttributionLabel?.let { "$it + USD" }
                     ?: "Offline Reference"
-                val xauHigh = paxgQuote?.highUsd?.takeIf { it > 0.0 }?.let { it * usdToman }
-                val xauLow = paxgQuote?.lowUsd?.takeIf { it > 0.0 }?.let { it * usdToman }
-                val spark = when {
-                    goldSpark.size >= 4 -> MarketValidationHelpers.scaleSeriesToCurrent(goldSpark, xauPrice)
-                    usdtSpark.size >= 4 -> MarketValidationHelpers.scaleSeriesToCurrent(usdtSpark, xauPrice)
-                    else -> emptyList()
+                val xauHigh = paxgQuote?.highUsd?.takeIf { it > 0.0 && paxgValid != null }?.let { it * usdToman }
+                val xauLow = paxgQuote?.lowUsd?.takeIf { it > 0.0 && paxgValid != null }?.let { it * usdToman }
+                // Only a gold-shaped series may be drawn as gold; the USDT curve is not a fallback.
+                val spark = if (goldSpark.size >= 4) {
+                    MarketValidationHelpers.scaleSeriesToCurrent(goldSpark, xauPrice)
+                } else {
+                    emptyList()
                 }
                 val xauCandidateRecords = onsConsensus?.candidateRecords?.map { rec ->
                     rec.copy(
@@ -233,7 +251,8 @@ internal object GoldPriceMapper {
                         disputed = onsConsensus?.disputed == true,
                         singleSource = onsConsensus?.singleSource ?: true,
                         isCalculatedPrice = onsConsensus?.isCalculated == true,
-                        candidates = xauCandidateRecords
+                        candidates = xauCandidateRecords,
+                        isChange24hAvailable = xauChangePct != null
                     )
                 )
                 continue
@@ -265,10 +284,10 @@ internal object GoldPriceMapper {
                         sourceTimestampMillis = ts,
                         nowMillis = nowMillis
                     )
-                    val spark = when {
-                        goldSpark.size >= 4 -> MarketValidationHelpers.scaleSeriesToCurrent(goldSpark, price)
-                        usdtSpark.size >= 4 -> MarketValidationHelpers.scaleSeriesToCurrent(usdtSpark, price)
-                        else -> emptyList()
+                    val spark = if (goldSpark.size >= 4) {
+                        MarketValidationHelpers.scaleSeriesToCurrent(goldSpark, price)
+                    } else {
+                        emptyList()
                     }
                     result.add(
                         MarketAsset(
@@ -414,10 +433,10 @@ internal object GoldPriceMapper {
                     sourceTimestampMillis = ts,
                     nowMillis = nowMillis
                 )
-                val spark = when {
-                    goldSpark.size >= 4 -> MarketValidationHelpers.scaleSeriesToCurrent(goldSpark, price)
-                    usdtSpark.size >= 4 -> MarketValidationHelpers.scaleSeriesToCurrent(usdtSpark, price)
-                    else -> emptyList()
+                val spark = if (goldSpark.size >= 4) {
+                    MarketValidationHelpers.scaleSeriesToCurrent(goldSpark, price)
+                } else {
+                    emptyList()
                 }
                 val goldCandidates = buildList {
                     add(
@@ -480,12 +499,13 @@ internal object GoldPriceMapper {
                 )
             } else if (hasRealOns && usdToman > 1_000.0) {
                 val price = fallbackTheoretical
-                val changePct = paxgQuote?.changePct ?: usdChangePct
+                // A price derived from XAU × USD/Toman: its change is the gold token's, or unavailable.
+                val changePct = paxgChangePct ?: 0.0
                 val changeToman = price * changePct / 100.0
-                val spark = when {
-                    goldSpark.size >= 4 -> MarketValidationHelpers.scaleSeriesToCurrent(goldSpark, price)
-                    usdtSpark.size >= 4 -> MarketValidationHelpers.scaleSeriesToCurrent(usdtSpark, price)
-                    else -> emptyList()
+                val spark = if (goldSpark.size >= 4) {
+                    MarketValidationHelpers.scaleSeriesToCurrent(goldSpark, price)
+                } else {
+                    emptyList()
                 }
                 val spotLabel = onsConsensus!!.sourceAttributionLabel
                 val fallbackCandidates = buildList {
@@ -540,7 +560,8 @@ internal object GoldPriceMapper {
                         disputed = onsConsensus.disputed,
                         singleSource = onsConsensus.singleSource,
                         isCalculatedPrice = true,
-                        candidates = fallbackCandidates
+                        candidates = fallbackCandidates,
+                        isChange24hAvailable = paxgChangePct != null
                     )
                 )
             } else {

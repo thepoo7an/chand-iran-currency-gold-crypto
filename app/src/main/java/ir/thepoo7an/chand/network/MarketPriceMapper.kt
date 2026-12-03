@@ -29,10 +29,13 @@ import ir.thepoo7an.chand.model.SourceCandidateRecord
  *       combined with free-market `USD/TMN` (`usdToman / fxPerUsd`).
  * 3. **Cryptocurrencies (`USDT`, `BTC`, `ETH`, ...)**:
  *    - `USDT`: Cross-source consensus across `Wallex` (primary), `Bitpin`, `Nobitex` (`>3%` rule applied).
- *    - Non-USDT: Cross-source consensus across `Wallex TMN` (primary), `Bitpin IRT`, and `Binance USDT * usdtToman`.
+ *    - Non-USDT: Cross-source consensus across `Wallex TMN` (primary), `Bitpin IRT`, `Nobitex IRT`, and
+ *      `Binance USDT * usdtToman` (only when Binance answered). The dollar price is the median of the
+ *      exchanges' USDT pairs (see `CryptoPriceMapper.resolveCryptoUsd`).
  * 4. **Gold & Physical Coins**:
- *    - Global spot (`XAU_OZ`): Cross-source USD spot consensus (`GoldAPI` primary, `Binance PAXG`,
- *      `CurrencyAPI XAU`, `TGJU ons`) multiplied by `usdToman`.
+ *    - Global spot (`XAU_OZ`): Cross-source USD spot consensus (`GoldAPI` primary, `Binance PAXG` or, when
+ *      Binance is unreachable, a domestic `PAXG`/`XAUT` USDT token quote, `CurrencyAPI XAU`, `TGJU ons`)
+ *      multiplied by `usdToman`. Its 24h change is the token's or TGJU's, never the USD/Toman change.
  *    - Benchmark gold (`GOLD_18K`, `GOLD_24K`, `GOLD_MESGHAL`): TGJU direct quote, or derived from `XAU_OZ * usdToman`.
  *    - Physical CBI coins (`COIN_EMAMI`, `COIN_BAHAR`, `COIN_HALF`, `COIN_QUARTER`, `COIN_GERAMI`):
  *      TGJU market quote (with separately computed intrinsic melt value & bubble estimate), else last valid
@@ -290,7 +293,10 @@ object MarketPriceMapper {
         nobitexFailed: Boolean = false,
         usdtBasisSourceLabel: String = "",
         usdtBasisIsCalculated: Boolean = false,
-        usdtBasisCandidates: List<SourceCandidateRecord> = emptyList()
+        usdtBasisCandidates: List<SourceCandidateRecord> = emptyList(),
+        nobitex: ExchangeQuote? = null,
+        nobitexStatsFailed: Boolean = false,
+        usdtTomanBySource: Map<String, Double> = emptyMap()
     ): MarketAsset? = CryptoPriceMapper.mapCryptoAsset(
         spec = spec,
         usdtToman = usdtToman,
@@ -310,7 +316,10 @@ object MarketPriceMapper {
         nobitexFailed = nobitexFailed,
         usdtBasisSourceLabel = usdtBasisSourceLabel,
         usdtBasisIsCalculated = usdtBasisIsCalculated,
-        usdtBasisCandidates = usdtBasisCandidates
+        usdtBasisCandidates = usdtBasisCandidates,
+        nobitex = nobitex,
+        nobitexStatsFailed = nobitexStatsFailed,
+        usdtTomanBySource = usdtTomanBySource
     )
 
     /**
@@ -338,7 +347,8 @@ object MarketPriceMapper {
         tgjuFailed: Boolean = false,
         binanceFailed: Boolean = false,
         goldApiFailed: Boolean = false,
-        currencyApiFailed: Boolean = false
+        currencyApiFailed: Boolean = false,
+        paxgSourceName: String = "Binance PAXG"
     ): List<MarketAsset> = GoldPriceMapper.mapGoldAssets(
         tgju = tgju,
         usdToman = usdToman,
@@ -356,7 +366,8 @@ object MarketPriceMapper {
         tgjuFailed = tgjuFailed,
         binanceFailed = binanceFailed,
         goldApiFailed = goldApiFailed,
-        currencyApiFailed = currencyApiFailed
+        currencyApiFailed = currencyApiFailed,
+        paxgSourceName = paxgSourceName
     )
 
     fun mapOilAssets(

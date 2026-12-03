@@ -54,3 +54,17 @@ degrading across the whole app.
 | Binance | **done** | `BinanceMarketService` (24h USDT tickers, USD side only + klines, incl. the PAXG gold sparkline), fixtures `fixtures/binance/{ticker_24hr,klines}.json` |
 | CoinGecko | **done** | `CoinGeckoMarketService` (USD `market_chart` history, the fallback when Binance klines are too short), fixture `fixtures/coingecko/market_chart.json` |
 | TGJU | **done** | `TgjuMarketService` (ajax.json quotes, summary-table daily closes, per-slug unit scale), fixtures `fixtures/tgju/{ajax,summary_table}.json` |
+
+## Binance is optional (decision 2026-12-03)
+
+The app must work fully when Binance is filtered or blocked. Binance is one more input, never the only one.
+
+| Value | Primary | Fallback | Last resort |
+| --- | --- | --- | --- |
+| Crypto dollar price (BTC, ETH, SOL, BNB, XRP, DOGE) | cross-source result of the USDT pairs of Nobitex (`/market/stats`), Bitpin (tickers), Wallex, plus Binance when it answers — same rule and `cryptoDisagreementThresholdPct` as every other price | — | `ASSET/TMN ÷ USDT/TMN` of the same exchange, labelled `Calculated USD (…)`, never a Toman input |
+| Crypto 24h change, dollar high/low | USDT side of the selected source | USDT side of another accepted source | unavailable (never the Toman-side change) |
+| Crypto Toman price | Wallex TMN, Bitpin IRT, Nobitex Rial ÷ 10 | Binance USDT × USDT/Toman (when Binance answered) | — |
+| Gold-token quote (ounce change, high/low, spot candidate) | Binance PAXG | Bitpin PAXG → Nobitex PAXG → Bitpin XAUT → Nobitex XAUT, labelled `PAXG (Bitpin)` etc. | TGJU `ons` change; otherwise unavailable (never the USD/Toman change) |
+| Gold 24h sparkline / chart | Binance PAXGUSDT klines when already answered | Nobitex PAXGUSDT UDF → Bitpin PAXG_USDT candles | empty (never the USDT curve) |
+| BTC/ETH sparkline | Wallex TMN UDF | Nobitex IRT UDF | Binance klines |
+| TON | Binance | — (no Iranian exchange lists a live TON market) | row kept as cached, else unavailable |

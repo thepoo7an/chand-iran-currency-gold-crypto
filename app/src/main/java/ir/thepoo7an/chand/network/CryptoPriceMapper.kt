@@ -2,13 +2,19 @@ package ir.thepoo7an.chand.network
 
 import ir.thepoo7an.chand.model.AssetCategory
 import ir.thepoo7an.chand.model.CandidateExclusionReason
+import ir.thepoo7an.chand.model.CandidateStatus
 import ir.thepoo7an.chand.model.DataFreshness
 import ir.thepoo7an.chand.model.MarketAsset
 import ir.thepoo7an.chand.model.SourceCandidateRecord
-import kotlin.math.abs
 
 /**
  * Cryptocurrency price mapping (USDT cross-exchange median and non-USDT TMN/USDT consensus).
+ *
+ * For a non-USDT asset the Toman price and the dollar price are decided separately:
+ * - Toman: Wallex TMN (primary), Bitpin IRT, Nobitex Rial ÷ 10, and Binance USDT × USDT/Toman when
+ *   Binance answered. A dollar price derived from a Toman quote is never counted as a Toman input.
+ * - Dollar: the USDT pairs of Nobitex, Bitpin, Wallex (and Binance when reachable), see
+ *   [resolveCryptoUsd]. Binance is optional everywhere: the app works fully without it.
  */
 internal object CryptoPriceMapper {
 
@@ -42,7 +48,15 @@ internal object CryptoPriceMapper {
         nobitexFailed: Boolean = false,
         usdtBasisSourceLabel: String = "",
         usdtBasisIsCalculated: Boolean = false,
-        usdtBasisCandidates: List<SourceCandidateRecord> = emptyList()
+        usdtBasisCandidates: List<SourceCandidateRecord> = emptyList(),
+        /** Nobitex `/market/stats` quote for this asset (Toman and USDT sides), `null` when absent. */
+        nobitex: MarketPriceMapper.ExchangeQuote? = null,
+        nobitexStatsFailed: Boolean = false,
+        /**
+         * Each exchange's own USDT/Toman rate (`"Wallex"`, `"Bitpin"`, `"Nobitex"`), used only for the
+         * last-resort calculated dollar price `ASSET/TMN ÷ USDT/TMN` of that same exchange.
+         */
+        usdtTomanBySource: Map<String, Double> = emptyMap()
     ): MarketAsset? {
         if (spec.id == "USDT") {
             val wallexValid = wallex?.priceToman?.takeIf { it.isFinite() && it > 1_000.0 }
@@ -216,9 +230,18 @@ internal object CryptoPriceMapper {
             )
         }
 
-        val priceUsd = binance?.priceUsd ?: wallex?.priceUsd ?: bitpin?.priceUsd
+        val usdResolution = resolveCryptoUsd(
+            nobitex = nobitex,
+            bitpin = bitpin,
+            wallex = wallex,
+            binance = binance,
+            usdtTomanBySource = usdtTomanBySource,
+            nowMillis = nowMillis
+        )
+        val priceUsd = usdResolution?.priceUsd
         val wallexValid = wallex?.priceToman?.takeIf { it.isFinite() && it > 0.0 }
         val bitpinValid = bitpin?.priceToman?.takeIf { it.isFinite() && it > 0.0 }
+        val nobitexValid = nobitex?.priceToman?.takeIf { it.isFinite() && it > 0.0 }
         val binanceValidUsd = binance?.priceUsd?.takeIf { it.isFinite() && it > 0.0 }
         val safeUsdtTs = usdtSourceTimestampMillis.coerceAtLeast(0L)
 
@@ -293,6 +316,30 @@ internal object CryptoPriceMapper {
                 )
             }
 
+            // Nobitex's own Rial market (from /market/stats). Listed only when Nobitex was asked and either
+            // answered for this asset or failed as a whole: an asset Nobitex does not list (TON) gets no row.
+            when {
+                nobitex != null && nobitexValid != null -> add(
+                    MarketPriceMapper.PriceCandidate(
+                        sourceName = "Nobitex",
+                        price = nobitexValid,
+                        isPrimary = wallexValid == null && bitpinValid == null,
+                        timestampMillis = nobitex.timestampMillis.coerceAtLeast(0L),
+                        changePct = nobitex.changePct,
+                        highToman = nobitex.highToman,
+                        lowToman = nobitex.lowToman
+                    )
+                )
+                nobitexStatsFailed -> add(
+                    MarketPriceMapper.PriceCandidate(
+                        sourceName = "Nobitex",
+                        price = 0.0,
+                        isPrimary = false,
+                        unavailabilityReason = CandidateExclusionReason.PROVIDER_FAILURE
+                    )
+                )
+            }
+
             when {
                 binanceValidUsd != null && usdtToman > 0.0 -> {
                     val binanceTs = binance.timestampMillis.coerceAtLeast(0L)
@@ -301,7 +348,7 @@ internal object CryptoPriceMapper {
                         MarketPriceMapper.PriceCandidate(
                             sourceName = "Binance",
                             price = binanceValidUsd * usdtToman,
-                            isPrimary = wallexValid == null && bitpinValid == null,
+                            isPrimary = wallexValid == null && bitpinValid == null && nobitexValid == null,
                             timestampMillis = combinedTs,
                             changePct = binance.changePct,
                             highToman = binance.highUsd?.takeIf { it > 0.0 }?.let { it * usdtToman },
@@ -341,10 +388,11 @@ internal object CryptoPriceMapper {
         ) ?: return null
 
         val priceToman = consensus.price
-        val changePct = binance?.changePct?.takeIf { abs(it) > 0.001 }
-            ?: wallex?.changePct?.takeIf { abs(it) > 0.001 }
-            ?: bitpin?.changePct?.takeIf { abs(it) > 0.001 }
-            ?: 0.0
+        // The 24h change is the dollar (USDT-pair) change of the source the dollar price came from. The
+        // Toman-side change also carries the USDT/Toman move, so it is never used as a stand-in: with no
+        // USDT side the change is reported as unavailable instead.
+        val usdChangePct = usdResolution?.changePct
+        val changePct = usdChangePct ?: 0.0
         val changeToman = priceToman * (changePct / 100.0)
 
         val usesDerivedBinance = "Binance" in consensus.acceptedSources
@@ -400,8 +448,197 @@ internal object CryptoPriceMapper {
             disputed = consensus.disputed,
             singleSource = consensus.singleSource,
             isCalculatedPrice = isCalculatedPrice,
-            candidates = consensus.candidateRecords
+            candidates = consensus.candidateRecords,
+            isChange24hAvailable = usdChangePct != null,
+            change24hUsd = if (usdChangePct != null && priceUsd != null) priceUsd * usdChangePct / 100.0 else null,
+            high24hUsd = usdResolution?.highUsd,
+            low24hUsd = usdResolution?.lowUsd,
+            usdPriceSourceLabel = usdResolution?.sourceLabel.orEmpty()
         )
     }
+
+    /**
+     * The dollar price of a crypto asset, decided independently of its Toman price.
+     *
+     * 1. **USDT pairs** (Nobitex, Bitpin, Wallex, plus Binance when it answered) go through the same
+     *    cross-source rule as every other price ([MarketValidationHelpers.validateCrossSourcePrices] with
+     *    `cryptoDisagreementThresholdPct`): one source is taken as is, two agreeing sources are averaged
+     *    and two disagreeing ones fall back to the primary, three or more give the median of the inliers.
+     *    The primary is the first available of Nobitex, Bitpin, Wallex, Binance.
+     *    The 24h change and high/low are the USDT-side values of the selected source (or of the first
+     *    accepted source that published them).
+     * 2. Only when **no** USDT pair is available: each exchange's own `ASSET/TMN ÷ USDT/TMN`, through the
+     *    same rule, labelled `Calculated USD (…)`. It carries no change and no high/low, because a Toman
+     *    change would also contain the USDT/Toman move.
+     *
+     * `null` when neither path produced a price.
+     */
+    internal fun resolveCryptoUsd(
+        nobitex: MarketPriceMapper.ExchangeQuote?,
+        bitpin: MarketPriceMapper.ExchangeQuote?,
+        wallex: MarketPriceMapper.ExchangeQuote?,
+        binance: MarketPriceMapper.ExchangeQuote?,
+        usdtTomanBySource: Map<String, Double>,
+        nowMillis: Long
+    ): CryptoUsdResolution? {
+        val bySource = linkedMapOf(
+            "Nobitex" to nobitex,
+            "Bitpin" to bitpin,
+            "Wallex" to wallex,
+            "Binance" to binance
+        )
+        val direct = bySource.entries.mapNotNull { (name, quote) ->
+            val q = quote ?: return@mapNotNull null
+            val usd = q.priceUsd?.takeIf { it.isFinite() && it > 0.0 } ?: return@mapNotNull null
+            Triple(name, q, usd)
+        }
+        if (direct.isNotEmpty()) {
+            val consensus = MarketValidationHelpers.validateCrossSourcePrices(
+                candidates = direct.mapIndexed { index, (name, quote, usd) ->
+                    MarketPriceMapper.PriceCandidate(
+                        sourceName = name,
+                        price = usd,
+                        isPrimary = index == 0,
+                        timestampMillis = quote.timestampMillis.coerceAtLeast(0L)
+                    )
+                },
+                thresholdPct = MarketValidationConfig.effectiveCryptoDisagreementThresholdPct(),
+                nowMillis = nowMillis,
+                staleMaxAgeMillis = MarketValidationConfig.effectiveCryptoLiveMaxAgeMillis()
+            )
+            if (consensus != null) {
+                val ordered = listOf(consensus.selectedCandidate.sourceName) +
+                    consensus.acceptedSources.filter { it != consensus.selectedCandidate.sourceName }
+                val changeSource = ordered.firstOrNull { name -> bySource[name]?.usdSideChangePct() != null }
+                val rangeSource = ordered.firstOrNull { name ->
+                    val q = bySource[name]
+                    (q?.highUsd ?: 0.0) > 0.0 && (q?.lowUsd ?: 0.0) > 0.0
+                }
+                val rangeQuote = rangeSource?.let { bySource[it] }
+                return CryptoUsdResolution(
+                    priceUsd = consensus.price,
+                    changePct = changeSource?.let { bySource[it]?.usdSideChangePct() },
+                    highUsd = rangeQuote?.highUsd?.let { maxOf(it, consensus.price) },
+                    lowUsd = rangeQuote?.lowUsd?.let { minOf(it, consensus.price) },
+                    sourceLabel = consensus.sourceAttributionLabel,
+                    isCalculated = consensus.isCalculated,
+                    isDerivedFromToman = false,
+                    disputed = consensus.disputed
+                )
+            }
+        }
+
+        val derived = listOf("Nobitex" to nobitex, "Bitpin" to bitpin, "Wallex" to wallex).mapNotNull { (name, quote) ->
+            val q = quote ?: return@mapNotNull null
+            val toman = q.priceToman?.takeIf { it.isFinite() && it > 0.0 } ?: return@mapNotNull null
+            val usdtToman = usdtTomanBySource[name]?.takeIf { it.isFinite() && it > 1_000.0 } ?: return@mapNotNull null
+            Triple(name, q, toman / usdtToman)
+        }
+        if (derived.isEmpty()) return null
+        val derivedConsensus = MarketValidationHelpers.validateCrossSourcePrices(
+            candidates = derived.mapIndexed { index, (name, quote, usd) ->
+                MarketPriceMapper.PriceCandidate(
+                    sourceName = name,
+                    price = usd,
+                    isPrimary = index == 0,
+                    timestampMillis = quote.timestampMillis.coerceAtLeast(0L)
+                )
+            },
+            thresholdPct = MarketValidationConfig.effectiveCryptoDisagreementThresholdPct(),
+            nowMillis = nowMillis,
+            staleMaxAgeMillis = MarketValidationConfig.effectiveCryptoLiveMaxAgeMillis()
+        ) ?: return null
+        return CryptoUsdResolution(
+            priceUsd = derivedConsensus.price,
+            changePct = null,
+            highUsd = null,
+            lowUsd = null,
+            sourceLabel = "$CALCULATED_USD_LABEL_PREFIX${derivedConsensus.acceptedSources.joinToString("+")})",
+            isCalculated = true,
+            isDerivedFromToman = true,
+            disputed = derivedConsensus.disputed
+        )
+    }
+
+    /** Prefix of the attribution of a dollar price derived as `ASSET/TMN ÷ USDT/TMN`. */
+    const val CALCULATED_USD_LABEL_PREFIX = "Calculated USD ("
+
+    /** How [resolveCryptoUsd] arrived at a crypto asset's dollar price. */
+    internal data class CryptoUsdResolution(
+        val priceUsd: Double,
+        /** USDT-side 24h change in percent; `null` = not available (never the Toman-side change). */
+        val changePct: Double?,
+        val highUsd: Double?,
+        val lowUsd: Double?,
+        val sourceLabel: String,
+        val isCalculated: Boolean,
+        /** `true` for the last-resort `ASSET/TMN ÷ USDT/TMN` price. */
+        val isDerivedFromToman: Boolean,
+        val disputed: Boolean
+    )
+
+    /** The USDT-pair 24h change: published explicitly, or the only change a USD-only quote carries. */
+    private fun MarketPriceMapper.ExchangeQuote.usdSideChangePct(): Double? =
+        usdChangePct?.takeIf { it.isFinite() }
+            ?: changePct.takeIf { priceToman == null && priceUsd != null && it.isFinite() }
+
+    /**
+     * The row kept for a crypto asset no provider priced in this refresh (TON when Binance is unreachable:
+     * no Iranian exchange lists a live TON market). The last valid price is shown as `CACHED` when the
+     * snapshot has one; otherwise the row is `UNAVAILABLE` with a zero price, which the feed, the detail
+     * sheet and the widgets already render as "—". The asset never silently disappears from the list.
+     */
+    fun unavailableCryptoAsset(
+        spec: MarketPriceMapper.CryptoSpec,
+        cached: MarketAsset?,
+        nowMillis: Long,
+        failedSources: List<String> = emptyList()
+    ): MarketAsset {
+        val records = failedSources.map { name ->
+            SourceCandidateRecord(
+                sourceName = name,
+                priceToman = null,
+                rawPrice = null,
+                sourceTimestampMillis = 0L,
+                fetchedAtMillis = 0L,
+                isPrimary = false,
+                status = CandidateStatus.REJECTED,
+                exclusionReason = CandidateExclusionReason.PROVIDER_FAILURE
+            )
+        }
+        val usableCached = cached
+            ?.takeIf { it.category == AssetCategory.CRYPTO && it.priceToman.isFinite() && it.priceToman > 0.0 }
+            ?.takeIf { it.freshness != DataFreshness.UNAVAILABLE }
+        if (usableCached != null) {
+            return usableCached.copy(freshness = DataFreshness.CACHED)
+        }
+        return MarketAsset(
+            id = spec.id,
+            symbol = spec.id,
+            nameFa = spec.nameFa,
+            nameEn = spec.nameEn,
+            category = AssetCategory.CRYPTO,
+            badgeText = spec.badge,
+            accentHex = spec.accentHex,
+            priceToman = 0.0,
+            priceUsd = null,
+            change24hPercent = 0.0,
+            change24hToman = 0.0,
+            high24hToman = null,
+            low24hToman = null,
+            sparkline = emptyList(),
+            sourceLabel = "Unavailable",
+            updatedAtMillis = nowMillis,
+            freshness = DataFreshness.UNAVAILABLE,
+            sourceTimestampMillis = 0L,
+            fetchedAtMillis = nowMillis,
+            disputed = false,
+            singleSource = false,
+            isCalculatedPrice = false,
+            candidates = records,
+            isChange24hAvailable = false
+        )
+    }
+
 }
 

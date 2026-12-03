@@ -185,6 +185,7 @@ class MarketRemoteDataSource(
                 val wallexDeferred = asyncWithinBudget { fetchWallexQuotes(nowMillis) }
                 val bitpinDeferred = asyncWithinBudget { fetchBitpinQuotes(nowMillis) }
                 val nobitexUsdtDeferred = asyncWithinBudget { fetchNobitexOrderbook("USDTIRT", nowMillis) }
+                val nobitexStatsDeferred = asyncWithinBudget { nobitexApi.fetchMarketStats() }
                 val binanceDeferred = asyncWithinBudget { fetchBinanceQuotes(nowMillis, extraBinanceSymbols) }
                 val fxSnapshotDeferred = asyncWithinBudget { financialApi.fetchLiveUsdRateSnapshot(nowMillis) }
                 val goldSpotDeferred = asyncWithinBudget { financialApi.fetchLiveGoldSpotCandidate(nowMillis) }
@@ -196,10 +197,12 @@ class MarketRemoteDataSource(
                 }
                 val btcSparkDeferred = asyncWithinBudget {
                     fetchWallexUdfHistory("BTCTMN", TimeRange.H24, from24hSec, nowSec, AssetCategory.CRYPTO)
+                        .ifEmpty { fetchNobitexUdf("BTCIRT", TimeRange.H24, from24hSec, nowSec, AssetCategory.CRYPTO) }
                         .ifEmpty { fetchBinanceKlines("BTCUSDT", TimeRange.H24, AssetCategory.CRYPTO) }
                 }
                 val ethSparkDeferred = asyncWithinBudget {
                     fetchWallexUdfHistory("ETHTMN", TimeRange.H24, from24hSec, nowSec, AssetCategory.CRYPTO)
+                        .ifEmpty { fetchNobitexUdf("ETHIRT", TimeRange.H24, from24hSec, nowSec, AssetCategory.CRYPTO) }
                         .ifEmpty { fetchBinanceKlines("ETHUSDT", TimeRange.H24, AssetCategory.CRYPTO) }
                 }
                 val from7dSec = nowSec - 7L * 24L * 3600L
@@ -211,7 +214,15 @@ class MarketRemoteDataSource(
                         range = TimeRange.D7
                     )
                 }
-                val goldSparkDeferred = asyncWithinBudget { fetchBinanceKlines("PAXGUSDT", TimeRange.H24, AssetCategory.GOLD) }
+                // Gold-token (PAXG/USDT) 24h shape: Binance when it answers, otherwise Nobitex, then Bitpin.
+                val goldSparkDeferred = asyncWithinBudget {
+                    fetchGoldTokenUsdHistory(
+                        TimeRange.H24,
+                        from24hSec,
+                        nowSec,
+                        MarketValidationConfig.spikeThresholdPct(AssetCategory.GOLD, TimeRange.H24)
+                    ).first
+                }
                 val tgjuUsdRecentDeferred = asyncWithinBudget { fetchTgjuTablePoints("price_dollar_rl", 7, AssetCategory.FIAT, TimeRange.D7) }
                 val tgjuGoldRecentDeferred = asyncWithinBudget { fetchTgjuTablePoints("geram18", 3, AssetCategory.GOLD, TimeRange.D7) }
 
@@ -223,6 +234,7 @@ class MarketRemoteDataSource(
                 val wallex = wallexDeferred.awaitBy(quotesDeadlineNanos, emptyMap(), "Wallex quotes")
                 val bitpin = bitpinDeferred.awaitBy(quotesDeadlineNanos, emptyMap(), "Bitpin quotes")
                 val nobitexUsdt = nobitexUsdtDeferred.awaitBy(quotesDeadlineNanos, null, "Nobitex USDT")
+                val nobitexStats = nobitexStatsDeferred.awaitBy(quotesDeadlineNanos, emptyMap(), "Nobitex stats")
                 val binance = binanceDeferred.awaitBy(quotesDeadlineNanos, emptyMap(), "Binance quotes")
                 val fxSnapshot = fxSnapshotDeferred.awaitBy(
                     quotesDeadlineNanos,
@@ -280,7 +292,7 @@ class MarketRemoteDataSource(
                 if (tgju.isNotEmpty()) activeSources.add("TGJU")
                 if (wallex.isNotEmpty()) activeSources.add("Wallex")
                 if (bitpin.isNotEmpty()) activeSources.add("Bitpin")
-                if (nobitexUsdt != null) activeSources.add("Nobitex")
+                if (nobitexUsdt != null || nobitexStats.isNotEmpty()) activeSources.add("Nobitex")
                 if (binance.isNotEmpty()) activeSources.add("Binance")
                 if (liveGoldSpotCandidate != null) activeSources.add("GoldAPI")
                 if (fxSnapshot.consensusRates.isNotEmpty() || fxSnapshot.goldSpotXauCandidates.isNotEmpty()) {
@@ -304,6 +316,7 @@ class MarketRemoteDataSource(
                 val wallexFailed = wallex.isEmpty()
                 val bitpinFailed = bitpin.isEmpty()
                 val nobitexFailed = nobitexUsdt == null
+                val nobitexStatsFailed = nobitexStats.isEmpty()
                 val binanceFailed = binance.isEmpty()
                 val goldApiFailed = liveGoldSpotCandidate == null
                 val currencyApiFailed = "CurrencyAPI" in fxSnapshot.failedProviders
@@ -422,6 +435,7 @@ class MarketRemoteDataSource(
                 if (liveGoldSpotCandidate != null) spotCandidates.add(liveGoldSpotCandidate)
                 spotCandidates.addAll(fxSnapshot.goldSpotXauCandidates)
 
+                val goldToken = resolveGoldTokenQuote(binance, nobitexStats, bitpin)
                 val mappedGolds = MarketPriceMapper.mapGoldAssets(
                     tgju = tgju,
                     usdToman = usdToman,
@@ -429,7 +443,7 @@ class MarketRemoteDataSource(
                     usdBasisFreshness = resolvedUsd.usdFreshness,
                     usdSourceTimestampMillis = resolvedUsd.usdSourceTimestampMillis,
                     goldSpotCandidates = spotCandidates,
-                    paxgQuote = binance["PAXG"],
+                    paxgQuote = goldToken.first,
                     tgjuGoldRecent = tgjuGoldRecent,
                     goldSpark = goldSpark,
                     usdtSpark = usdtSpark,
@@ -439,7 +453,8 @@ class MarketRemoteDataSource(
                     tgjuFailed = tgjuFailed,
                     binanceFailed = binanceFailed,
                     goldApiFailed = goldApiFailed,
-                    currencyApiFailed = currencyApiFailed
+                    currencyApiFailed = currencyApiFailed,
+                    paxgSourceName = goldToken.second
                 ).filterNot { isAssetDisabled(it.id, liveConfig) }
                     .map { applyAssetOverride(it, liveConfig) }
                 assets.addAll(mappedGolds)
@@ -498,6 +513,19 @@ class MarketRemoteDataSource(
                         }
                     }
 
+                // Each exchange's own USDT/Toman, only for the last-resort ASSET/TMN ÷ USDT/TMN dollar price.
+                val usdtTomanBySource = buildMap {
+                    wallex["USDT"]?.priceToman?.let { put("Wallex", it) }
+                    bitpin["USDT"]?.priceToman?.let { put("Bitpin", it) }
+                    (nobitexStats["USDT"]?.priceToman ?: nobitexUsdt?.first)?.let { put("Nobitex", it) }
+                }
+                val failedCryptoSources = buildList {
+                    if (wallexFailed) add("Wallex")
+                    if (bitpinFailed) add("Bitpin")
+                    if (nobitexStatsFailed) add("Nobitex")
+                    if (binanceFailed) add("Binance")
+                }
+
                 effectiveCryptos.forEach { spec ->
                     val sparkInput = when (spec.id) {
                         "USDT" -> usdtSpark
@@ -505,7 +533,7 @@ class MarketRemoteDataSource(
                         "ETH" -> ethSpark
                         else -> emptyList()
                     }
-                    MarketPriceMapper.mapCryptoAsset(
+                    val mapped = MarketPriceMapper.mapCryptoAsset(
                         spec = spec,
                         usdtToman = usdtToman,
                         usdtChangePct = usdtChangePct,
@@ -524,8 +552,19 @@ class MarketRemoteDataSource(
                         nobitexFailed = nobitexFailed,
                         usdtBasisSourceLabel = resolvedUsd.usdtSourceLabel,
                         usdtBasisIsCalculated = resolvedUsd.usdtIsCalculated,
-                        usdtBasisCandidates = resolvedUsd.usdtCandidates
-                    )?.let { assets.add(it) }
+                        usdtBasisCandidates = resolvedUsd.usdtCandidates,
+                        nobitex = nobitexStats[spec.id],
+                        nobitexStatsFailed = nobitexStatsFailed,
+                        usdtTomanBySource = usdtTomanBySource
+                    ) ?: CryptoPriceMapper.unavailableCryptoAsset(
+                        // No provider priced this asset (TON while Binance is unreachable): keep the row as
+                        // cached / unavailable instead of letting it vanish from the list.
+                        spec = spec,
+                        cached = cachedAssetsById[spec.id],
+                        nowMillis = fetchDoneMillis,
+                        failedSources = failedCryptoSources
+                    )
+                    assets.add(mapped)
                 }
 
                 val effectiveOilSpecs = MarketPriceMapper.SUPPORTED_OILS
@@ -704,7 +743,7 @@ class MarketRemoteDataSource(
                 if (asset.category == AssetCategory.GOLD) {
                     if (asset.id == "XAU_OZ") {
                         val paxgDeferred = async {
-                            fetchBinanceKlines("PAXGUSDT", range, AssetCategory.GOLD, spikeThresholdPct = 0.0)
+                            fetchGoldTokenUsdHistory(range, fromSec, nowSec, spikeThresholdPct = 0.0)
                         }
                         val goldApiDeferred = async {
                             if (range != TimeRange.H24) {
@@ -715,11 +754,11 @@ class MarketRemoteDataSource(
                         }
                         val usdBaseDeferred = async { fetchUsdTomanHistory(range, fromSec, nowSec) }
 
-                        val paxgRaw = paxgDeferred.await()
+                        val (paxgRaw, paxgLabel) = paxgDeferred.await()
                         val goldCdnRaw = goldApiDeferred.await()
                         val (usdPts, usdSrc) = usdBaseDeferred.await()
                         val (primaryRaw, corroboratingRaw, goldSrc) = if (paxgRaw.size >= 4) {
-                            Triple(paxgRaw, goldCdnRaw, "PAXG")
+                            Triple(paxgRaw, goldCdnRaw, paxgLabel)
                         } else {
                             Triple(goldCdnRaw, paxgRaw, "GoldAPI")
                         }
@@ -764,7 +803,7 @@ class MarketRemoteDataSource(
                     // 24H Gold or fallback -> combine global gold (PAXG or GoldAPI XAU) with real USD/TMN history
                     if (liveAppendPrice > 0.0 && asset.id in setOf("XAU_OZ", "GOLD_18K", "GOLD_24K", "GOLD_MESGHAL")) {
                         val paxgDeferred = async {
-                            fetchBinanceKlines("PAXGUSDT", range, AssetCategory.GOLD, spikeThresholdPct = 0.0)
+                            fetchGoldTokenUsdHistory(range, fromSec, nowSec, spikeThresholdPct = 0.0)
                         }
                         val goldApiDeferred = async {
                             if (range != TimeRange.H24) {
@@ -774,11 +813,11 @@ class MarketRemoteDataSource(
                             }
                         }
                         val usdBaseDeferred = async { fetchUsdTomanHistory(range, fromSec, nowSec) }
-                        val paxgRaw = paxgDeferred.await()
+                        val (paxgRaw, paxgLabel) = paxgDeferred.await()
                         val goldCdnRaw = goldApiDeferred.await()
                         val (usdPts, usdSrc) = usdBaseDeferred.await()
                         val (primaryRaw, corroboratingRaw, goldSrc) = if (paxgRaw.size >= 4) {
-                            Triple(paxgRaw, goldCdnRaw, "PAXG")
+                            Triple(paxgRaw, goldCdnRaw, paxgLabel)
                         } else {
                             Triple(goldCdnRaw, paxgRaw, "GoldAPI")
                         }
@@ -1055,6 +1094,89 @@ class MarketRemoteDataSource(
         spikeThresholdPct = spikeThresholdPct
     )
 
+    /**
+     * The 24h/7D/… shape of the PAXG gold token in USD, as `(points, label)`.
+     *
+     * Binance `PAXGUSDT` is preferred when it has already answered; Nobitex `PAXGUSDT` UDF is requested at
+     * the same time so a filtered Binance never holds the series back, and Bitpin `PAXG_USDT` candles are the
+     * last resort. The label names the token and the exchange (`PAXG`, `PAXG (Nobitex)`, `PAXG (Bitpin)`):
+     * a token tracks gold closely but is not spot gold. An empty list means no gold-shaped series exists;
+     * callers must then show nothing rather than another market's curve.
+     */
+    private suspend fun fetchGoldTokenUsdHistory(
+        range: TimeRange,
+        fromSec: Long,
+        toSec: Long,
+        spikeThresholdPct: Double
+    ): Pair<List<AssetHistoryPoint>, String> = coroutineScope {
+        val binanceDeferred = async {
+            fetchBinanceKlines("PAXGUSDT", range, AssetCategory.GOLD, spikeThresholdPct = spikeThresholdPct)
+        }
+        val nobitexDeferred = async {
+            fetchNobitexUdf("PAXGUSDT", range, fromSec, toSec, AssetCategory.GOLD, spikeThresholdPct = spikeThresholdPct)
+        }
+        val nobitexPts = nobitexDeferred.await()
+        if (nobitexPts.size >= 4) {
+            // Use Binance only if it already finished; never wait on a possibly filtered host.
+            if (binanceDeferred.isCompleted) {
+                val binancePts = binanceDeferred.await()
+                if (binancePts.size >= 4) return@coroutineScope binancePts to GOLD_TOKEN_BINANCE_LABEL
+            } else {
+                binanceDeferred.cancel()
+            }
+            return@coroutineScope nobitexPts to GoldPriceMapper.domesticTokenSourceName("PAXG", "Nobitex")
+        }
+        val binancePts = binanceDeferred.await()
+        if (binancePts.size >= 4) return@coroutineScope binancePts to GOLD_TOKEN_BINANCE_LABEL
+        val bitpinPts = bitpinApi.fetchCandles(
+            symbol = "PAXG_USDT",
+            range = range,
+            fromSec = fromSec,
+            toSec = toSec,
+            category = AssetCategory.GOLD,
+            spikeThresholdPct = spikeThresholdPct
+        )
+        if (bitpinPts.size >= 4) return@coroutineScope bitpinPts to GoldPriceMapper.domesticTokenSourceName("PAXG", "Bitpin")
+        emptyList<AssetHistoryPoint>() to ""
+    }
+
+    /**
+     * The gold-token quote used for the ounce's 24h change, high/low and as a spot candidate, with its
+     * attribution: Binance `PAXG` when it answered; otherwise the first of Bitpin `PAXG`, Nobitex `PAXG`,
+     * Bitpin `XAUT`, Nobitex `XAUT` with a USDT price in the plausible ounce range. A domestic quote is
+     * reduced to its USDT side so no Toman-side change can leak into the gold change.
+     */
+    private fun resolveGoldTokenQuote(
+        binance: Map<String, ExchangeQuote>,
+        nobitexStats: Map<String, ExchangeQuote>,
+        bitpin: Map<String, ExchangeQuote>
+    ): Pair<ExchangeQuote?, String> {
+        val binancePaxg = binance["PAXG"]
+        if (binancePaxg?.priceUsd?.let { it.isFinite() && it in 1000.0..10_000.0 } == true) {
+            return binancePaxg to GoldPriceMapper.BINANCE_PAXG_SOURCE
+        }
+        val domestic = listOf(
+            Triple("PAXG", "Bitpin", bitpin["PAXG"]),
+            Triple("PAXG", "Nobitex", nobitexStats["PAXG"]),
+            Triple("XAUT", "Bitpin", bitpin["XAUT"]),
+            Triple("XAUT", "Nobitex", nobitexStats["XAUT"])
+        )
+        for ((token, exchange, quote) in domestic) {
+            val usd = quote?.priceUsd?.takeIf { it.isFinite() && it in 1000.0..10_000.0 } ?: continue
+            return ExchangeQuote(
+                priceToman = null,
+                priceUsd = usd,
+                changePct = quote.usdChangePct ?: Double.NaN,
+                highUsd = quote.highUsd,
+                lowUsd = quote.lowUsd,
+                timestampMillis = quote.timestampMillis,
+                usdChangePct = quote.usdChangePct
+            ) to GoldPriceMapper.domesticTokenSourceName(token, exchange)
+        }
+        // Nothing usable: keep the Binance slot so the breakdown shows why the token is missing.
+        return binancePaxg to GoldPriceMapper.BINANCE_PAXG_SOURCE
+    }
+
     private suspend fun fetchNobitexOrderbook(symbol: String, nowMillis: Long): Pair<Double, Long>? =
         nobitexApi.fetchOrderbookQuote(symbol = symbol, nowMillis = nowMillis)
 
@@ -1207,6 +1329,9 @@ class MarketRemoteDataSource(
     }
 
     companion object {
+        /** History label of the Binance PAXG series (kept short: it is combined with the USD base label). */
+        const val GOLD_TOKEN_BINANCE_LABEL = "PAXG"
+
         /** Delegating shim; the parser lives in [TgjuMarketService.parseQuotesPayload]. */
         internal fun parseTgjuQuotesPayload(
             raw: String,
