@@ -294,6 +294,56 @@ class OilApiService(
         const val SOURCE_YAHOO = "Yahoo Finance"
         const val SOURCE_CNBC = "CNBC"
         const val SOURCE_EIA = "U.S. EIA"
+
+        /**
+         * TGJU (an Iranian host) republishes Brent in USD/barrel under `oil_brent` in the same `ajax.json`
+         * the app already fetches for currencies and gold, so it costs no extra request. It is the only oil
+         * source reachable on an Iranian IP without a VPN; TGJU has no live WTI (`oil` is a stale monthly
+         * row), so it never prices WTI.
+         */
+        const val SOURCE_TGJU = "TGJU"
+        const val TGJU_BRENT_SLUG = "oil_brent"
+
+        /** Oil asset ids TGJU can price (see [SOURCE_TGJU]). */
+        val TGJU_OIL_ASSET_IDS: Set<String> = setOf("BRENT")
+
+        /**
+         * Adds TGJU's Brent quote to [batch] as one more configured oil provider. TGJU's ajax parser divides
+         * every `p` by 10 (Rial to Toman); Brent is quoted in USD like the gold ounce, so the factor is
+         * undone here. An empty [tgjuQuotes] map means TGJU failed this refresh; a map without `oil_brent`
+         * means TGJU simply published no Brent row.
+         */
+        fun withTgjuBrent(
+            batch: OilMarketBatch,
+            tgjuQuotes: Map<String, MarketPriceMapper.TgjuQuote>
+        ): OilMarketBatch {
+            val configured = (batch.configuredProviders + SOURCE_TGJU).distinct()
+            if (tgjuQuotes.isEmpty()) {
+                return batch.copy(
+                    configuredProviders = configured,
+                    failedProviders = batch.failedProviders + SOURCE_TGJU
+                )
+            }
+            val quote = tgjuQuotes[TGJU_BRENT_SLUG] ?: return batch.copy(configuredProviders = configured)
+            val priceUsd = quote.priceToman * 10.0
+            val snapshot = OilQuoteSnapshot(
+                assetId = "BRENT",
+                sourceName = SOURCE_TGJU,
+                priceUsd = priceUsd,
+                currency = "USD",
+                unit = UNIT_USD_PER_BARREL,
+                change24hPct = quote.changePct.takeIf { it.isFinite() },
+                change24hUsd = (quote.changeToman * 10.0).takeIf { it.isFinite() },
+                high24hUsd = quote.highToman?.times(10.0)?.takeIf { it.isFinite() && it > 0.0 },
+                low24hUsd = quote.lowToman?.times(10.0)?.takeIf { it.isFinite() && it > 0.0 },
+                sourceTimestampMillis = quote.timestampMillis.coerceAtLeast(0L),
+                isPrimary = false
+            )
+            return batch.copy(
+                quotesByProvider = batch.quotesByProvider + (SOURCE_TGJU to mapOf("BRENT" to snapshot)),
+                configuredProviders = configured
+            )
+        }
         const val UNIT_USD_PER_BARREL = "USD/barrel"
 
         internal const val MIN_VALID_USD_PER_BARREL = 5.0

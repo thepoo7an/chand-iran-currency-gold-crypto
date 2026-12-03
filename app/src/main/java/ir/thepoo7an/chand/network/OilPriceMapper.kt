@@ -87,6 +87,10 @@ object OilPriceMapper {
         val quoteBySource = LinkedHashMap<String, OilApiService.OilQuoteSnapshot>()
 
         batch.configuredProviders.forEachIndexed { idx, providerName ->
+            // TGJU prices Brent only; it is not a missing source for WTI.
+            if (providerName == OilApiService.SOURCE_TGJU && spec.id !in OilApiService.TGJU_OIL_ASSET_IDS) {
+                return@forEachIndexed
+            }
             val providerFailed = providerName in batch.failedProviders
             val snapshot = batch.quotesByProvider[providerName]?.get(spec.id)
             if (providerFailed) {

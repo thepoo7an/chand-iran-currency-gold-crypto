@@ -11,7 +11,11 @@ import org.json.JSONObject
  * Nobitex (نوبیتکس) public market data — the third provider split out of `MarketRemoteDataSource`,
  * one provider per change (see `docs/provider-split.md`).
  *
- * - Quotes: `https://api.nobitex.ir/v2/orderbook/{symbol}` (live config `nobitexOrderbookUrlTemplate`).
+ * - Quotes: the documented `https://apiv2.nobitex.ir/v3/orderbook/{symbol}` (live config
+ *   `nobitexOrderbookUrlTemplate`), on the same host as stats and history so one host is one health
+ *   record. The legacy `api.nobitex.ir/v2` host answered 403 to a non-Iranian IP on 2026-12-03 while
+ *   `apiv2` answered; the payload shape (`status`, `lastUpdate`, `lastTradePrice`, `bids`, `asks`) is the
+ *   same, so a v2 override in live config still parses.
  *   Nobitex publishes `lastTradePrice` in **Rial**, so the quote is divided by
  *   [RIALS_PER_TOMAN] to reach the Toman scale the rest of the app uses.
  * - History: `https://apiv2.nobitex.ir/market/udf/history` (live config `nobitexUdfUrlTemplate`,
@@ -24,14 +28,16 @@ import org.json.JSONObject
  *   limit of 20 requests per minute, so it is called once per refresh. The whole request fails
  *   (`InvalidCurrency`) if one listed currency is unknown to Nobitex, which is why only
  *   [STATS_SOURCE_CURRENCIES] are ever asked for (TON is not listed on Nobitex). The payload has no
- *   timestamp, so every stats quote reports `0L` (unknown).
+ *   timestamp, so every stats quote is stamped with the response time (`Date` header minus `Age`, else
+ *   the local receive time): it is a live snapshot, and leaving it unknown made live crypto show as
+ *   "delayed". Nobitex's CDN caches it for at most 10 s (`cache-control: max-age=10`).
  *
  * Failure semantics match the rest of the network layer: an unreachable, malformed or non-`ok`
- * payload degrades to `null` / an empty list, never to a zero price. A quote without its own
- * `lastUpdate` reports `0L` (unknown) — the fetch time is never used as proof of a market
- * observation, so the freshness chips cannot claim data is newer than it is.
+ * payload degrades to `null` / an empty list, never to a zero price. An order book quote without its
+ * own `lastUpdate` reports `0L` (unknown); the refresh's `nowMillis` is never used as a timestamp.
+ * Only `/market/stats`, which has no observation time at all, uses the response time.
  *
- * Contract fixtures: `app/src/test/resources/fixtures/nobitex/{orderbook,udf_history,udf_history_paxgusdt,
+ * Contract fixtures: `app/src/test/resources/fixtures/nobitex/{orderbook_v3,orderbook,udf_history,udf_history_paxgusdt,
  * market_stats,market_stats_invalid_currency}.json`.
  */
 class NobitexMarketService(
@@ -101,11 +107,11 @@ class NobitexMarketService(
                 health = health
             )
         ) {
-            is NetworkOutcome.Success -> outcome.data
+            is NetworkOutcome.Success -> outcome
             is NetworkOutcome.HttpError, is NetworkOutcome.Failure -> return emptyMap()
         }
-        return parseMarketStatsPayload(raw).also { quotes ->
-            health?.recordParsedPayload(ProviderHealth.NOBITEX, raw, usable = quotes.isNotEmpty())
+        return parseMarketStatsPayload(raw.data, responseAtMillis = raw.receivedAtMillis).also { quotes ->
+            health?.recordParsedPayload(ProviderHealth.NOBITEX, raw.data, usable = quotes.isNotEmpty())
         }
     }
 
@@ -150,7 +156,8 @@ class NobitexMarketService(
     }
 
     companion object {
-        const val DEFAULT_ORDERBOOK_URL_PREFIX = "https://api.nobitex.ir/v2/orderbook/"
+        /** Documented v3 order book (`apidocs.nobitex.ir`), same host as stats and UDF history. */
+        const val DEFAULT_ORDERBOOK_URL_PREFIX = "https://apiv2.nobitex.ir/v3/orderbook/"
         const val DEFAULT_UDF_URL = "https://apiv2.nobitex.ir/market/udf/history"
         const val USDT_IRT_SYMBOL = "USDTIRT"
 
@@ -173,9 +180,11 @@ class NobitexMarketService(
         /**
          * Parses a `/market/stats` payload (`{"status":"ok","stats":{"btc-usdt":{…},"btc-rls":{…}}}`).
          * A pair marked `isClosed`, or with a missing/zero `latest`, is skipped. Nobitex publishes no
-         * observation time here, so [ExchangeQuote.timestampMillis] stays `0L` (unknown).
+         * observation time here, so [ExchangeQuote.timestampMillis] is [responseAtMillis]: the time the
+         * response was produced (`Date` minus `Age`, else the receive time), which [fetchMarketStats]
+         * supplies. A bare parse (the default `0L`) keeps it unknown.
          */
-        fun parseMarketStatsPayload(raw: String): Map<String, ExchangeQuote> = runCatching {
+        fun parseMarketStatsPayload(raw: String, responseAtMillis: Long = 0L): Map<String, ExchangeQuote> = runCatching {
             val root = JSONObject(raw)
             if (root.optString("status") != "ok") return emptyMap()
             val stats = root.optJSONObject("stats") ?: return emptyMap()
@@ -217,7 +226,7 @@ class NobitexMarketService(
                     lowToman = t?.low,
                     highUsd = u?.high,
                     lowUsd = u?.low,
-                    timestampMillis = 0L,
+                    timestampMillis = responseAtMillis.coerceAtLeast(0L),
                     usdChangePct = u?.change
                 )
             }
@@ -228,7 +237,7 @@ class NobitexMarketService(
         const val RIALS_PER_TOMAN = 10.0
 
         /**
-         * Parses a `/v2/orderbook/{symbol}` payload. [nowMillis] is the fetch time and is
+         * Parses a `/v3/orderbook/{symbol}` payload (the legacy `/v2` shape is identical). [nowMillis] is the fetch time and is
          * deliberately not used as a source timestamp: a quote without its own `lastUpdate`
          * reports `0L` (unknown) instead of borrowing the fetch time.
          */

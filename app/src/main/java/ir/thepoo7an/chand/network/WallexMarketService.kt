@@ -17,14 +17,15 @@ import org.json.JSONObject
  *   yields one [ExchangeQuote]. The live payload has no top-level `price`/`change_24h` and no
  *   per-pair timestamp: the price is `stats.lastPrice`, the change `stats.24h_ch`, `high`/`low`
  *   come from `stats.24h_highPrice`/`stats.24h_lowPrice`, and a pair with no trades publishes
- *   `"-"` for all of them and is skipped.
+ *   `"-"` for all of them and is skipped. A pair without a timestamp of its own is stamped with the
+ *   response time (`Date` header minus `Age`, else the receive time) by [fetchQuotes].
  * - History: `https://api.wallex.ir/v1/udf/history` (live config `wallexUdfUrlTemplate`, which
  *   accepts `{symbol}`, `{resolution}`, `{from}`, `{to}`). Series shorter than a few points are
  *   rejected by the caller, not here: this service returns whatever the provider published.
  *
  * Failure semantics match the rest of the network layer: unreachable, malformed or explicitly
- * non-`ok` payloads degrade to an empty result, and a quote without its own timestamp reports
- * `0L` instead of borrowing the fetch time.
+ * non-`ok` payloads degrade to an empty result. A bare parse reports `0L` for a quote without its own
+ * timestamp; only the fetch path supplies the response time (never the refresh's `nowMillis`).
  */
 class WallexMarketService(
     private val client: OkHttpClient = NetworkConfig.sharedClient,
@@ -45,11 +46,11 @@ class WallexMarketService(
                 health = health
             )
         ) {
-            is NetworkOutcome.Success -> outcome.data
+            is NetworkOutcome.Success -> outcome
             is NetworkOutcome.HttpError, is NetworkOutcome.Failure -> return emptyMap()
         }
-        return parseQuotesPayload(raw, nowMillis).also { quotes ->
-            health?.recordParsedPayload(ProviderHealth.WALLEX, raw, usable = quotes.isNotEmpty())
+        return parseQuotesPayload(raw.data, nowMillis, responseAtMillis = raw.receivedAtMillis).also { quotes ->
+            health?.recordParsedPayload(ProviderHealth.WALLEX, raw.data, usable = quotes.isNotEmpty())
         }
     }
 
@@ -97,9 +98,17 @@ class WallexMarketService(
         const val DEFAULT_MARKETS_URL = "https://api.wallex.ir/v1/markets"
         const val DEFAULT_UDF_URL = "https://api.wallex.ir/v1/udf/history"
 
+        /**
+         * @param responseAtMillis when the response was produced ([NetworkOutcome.Success.receivedAtMillis]).
+         * The live payload has no per-pair time, so a pair without its own timestamp is stamped with it -
+         * the answer is a live snapshot of the order book, and stamping it keeps live data from showing as
+         * "delayed". `0L` (the default, and what a bare parse of a fixture uses) keeps such pairs unknown.
+         * [nowMillis] is still never used as a timestamp.
+         */
         fun parseQuotesPayload(
             raw: String,
-            nowMillis: Long = System.currentTimeMillis()
+            nowMillis: Long = System.currentTimeMillis(),
+            responseAtMillis: Long = 0L
         ): Map<String, ExchangeQuote> = runCatching {
             val root = JSONObject(raw)
             val resultObj = root.optJSONObject("result") ?: return emptyMap()
@@ -152,7 +161,7 @@ class WallexMarketService(
                 val usdt = usdtPrices[base]
                 val ts = tmn?.timestampMillis?.takeIf { it > 0L }
                     ?: usdt?.timestampMillis?.takeIf { it > 0L }
-                    ?: 0L
+                    ?: responseAtMillis.coerceAtLeast(0L)
                 result[base] = ExchangeQuote(
                     priceToman = tmn?.price,
                     priceUsd = usdt?.price,

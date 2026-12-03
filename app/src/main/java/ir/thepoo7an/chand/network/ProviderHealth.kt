@@ -137,6 +137,20 @@ object ProviderCooldownPolicy {
      */
     const val UNREACHABLE_STRIKES_BEFORE_COOLDOWN: Int = 3
 
+    /**
+     * The same threshold for a provider outside Iran ([IranFirstPolicy.isForeignProvider]). On an Iranian IP
+     * such a host is usually filtered, so it is set aside after two lost cycles instead of three; a single
+     * bad cell hand-off still never sidelines it.
+     */
+    const val FOREIGN_UNREACHABLE_STRIKES_BEFORE_COOLDOWN: Int = 2
+
+    fun unreachableStrikesBeforeCooldown(providerId: String): Int =
+        if (IranFirstPolicy.isForeignProvider(providerId)) {
+            FOREIGN_UNREACHABLE_STRIKES_BEFORE_COOLDOWN
+        } else {
+            UNREACHABLE_STRIKES_BEFORE_COOLDOWN
+        }
+
     /** Deliberately far shorter than [MAX_COOLDOWN_MILLIS]: unreachability is often the network, not a block. */
     const val UNREACHABLE_COOLDOWN_MILLIS: Long = 10L * 60L * 1000L
 
@@ -407,7 +421,7 @@ class ProviderHealthRegistry(
                 else -> base.consecutiveUnreachable
             }
             val strikeWindow = kind == ProviderFailureKind.UNREACHABLE &&
-                strikes >= ProviderCooldownPolicy.UNREACHABLE_STRIKES_BEFORE_COOLDOWN
+                strikes >= ProviderCooldownPolicy.unreachableStrikesBeforeCooldown(providerId)
             val windowMillis = when {
                 blockWindow > 0L -> blockWindow
                 strikeWindow -> ProviderCooldownPolicy.UNREACHABLE_COOLDOWN_MILLIS

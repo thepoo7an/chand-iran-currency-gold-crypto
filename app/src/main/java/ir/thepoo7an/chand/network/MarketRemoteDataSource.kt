@@ -181,6 +181,9 @@ class MarketRemoteDataSource(
                     .filter { it.id != "USDT" }
                     .map { "${it.id}USDT" }
 
+                // Iran first: the Iranian sources start first and are what the refresh waits for. The foreign
+                // ones run alongside, but once the Iranian prices are in they only get a short grace
+                // (LiveFetchBudget.foreignGraceMillis) - a filtered host must not hold the screen back.
                 val tgjuDeferred = asyncWithinBudget { fetchTgjuQuotes(nowMillis) }
                 val wallexDeferred = asyncWithinBudget { fetchWallexQuotes(nowMillis) }
                 val bitpinDeferred = asyncWithinBudget { fetchBitpinQuotes(nowMillis) }
@@ -235,9 +238,23 @@ class MarketRemoteDataSource(
                 val bitpin = bitpinDeferred.awaitBy(quotesDeadlineNanos, emptyMap(), "Bitpin quotes")
                 val nobitexUsdt = nobitexUsdtDeferred.awaitBy(quotesDeadlineNanos, null, "Nobitex USDT")
                 val nobitexStats = nobitexStatsDeferred.awaitBy(quotesDeadlineNanos, emptyMap(), "Nobitex stats")
-                val binance = binanceDeferred.awaitBy(quotesDeadlineNanos, emptyMap(), "Binance quotes")
+                // The Iranian quotes are in (or out of time). When they already carry the essentials - the
+                // Tehran dollar and a USDT market - a foreign source still running gets only the grace;
+                // otherwise (Iranian hosts unreachable, e.g. abroad) it keeps the whole quotes budget.
+                val domesticDoneNanos = System.nanoTime()
+                val domesticReady = tgjuAjax.isNotEmpty() &&
+                    (wallex.isNotEmpty() || bitpin.isNotEmpty() || nobitexStats.isNotEmpty() || nobitexUsdt != null)
+                val foreignQuotesDeadlineNanos =
+                    liveBudget.foreignDeadlineNanos(quotesDeadlineNanos, domesticDoneNanos, domesticReady)
+                val foreignExtrasDeadlineNanos = liveBudget.foreignDeadlineNanos(
+                    extrasDeadlineNanos,
+                    domesticDoneNanos,
+                    domesticReady,
+                    extraGraceMillis = liveBudget.extrasMillis - liveBudget.quotesMillis
+                )
+                val binance = binanceDeferred.awaitBy(foreignQuotesDeadlineNanos, emptyMap(), "Binance quotes")
                 val fxSnapshot = fxSnapshotDeferred.awaitBy(
-                    quotesDeadlineNanos,
+                    foreignQuotesDeadlineNanos,
                     FinancialApiService.SourcedFxSnapshot(
                         candidatesBySymbol = emptyMap(),
                         consensusRates = emptyMap(),
@@ -245,9 +262,9 @@ class MarketRemoteDataSource(
                     ),
                     "FX rates"
                 )
-                val liveGoldSpotCandidate = goldSpotDeferred.awaitBy(quotesDeadlineNanos, null, "gold spot")
-                val oilBatch = oilBatchDeferred.awaitBy(
-                    quotesDeadlineNanos,
+                val liveGoldSpotCandidate = goldSpotDeferred.awaitBy(foreignQuotesDeadlineNanos, null, "gold spot")
+                val foreignOilBatch = oilBatchDeferred.awaitBy(
+                    foreignQuotesDeadlineNanos,
                     OilApiService.OilMarketBatch(
                         quotesByProvider = emptyMap(),
                         failedProviders = emptySet(),
@@ -256,7 +273,7 @@ class MarketRemoteDataSource(
                     "oil quotes"
                 )
 
-                val multiFxHistory = multiFxHistoryDeferred.awaitBy(extrasDeadlineNanos, emptyMap(), "FX history")
+                val multiFxHistory = multiFxHistoryDeferred.awaitBy(foreignExtrasDeadlineNanos, emptyMap(), "FX history")
                 val usdtSpark = usdtSparkDeferred.awaitBy(extrasDeadlineNanos, emptyList(), "USDT sparkline").map { it.priceToman }
                 val btcSpark = btcSparkDeferred.awaitBy(extrasDeadlineNanos, emptyList(), "BTC sparkline").map { it.priceToman }
                 val ethSpark = ethSparkDeferred.awaitBy(extrasDeadlineNanos, emptyList(), "ETH sparkline").map { it.priceToman }
@@ -288,6 +305,10 @@ class MarketRemoteDataSource(
                     emptyMap()
                 }
 
+                // TGJU's Brent (already in ajax.json) joins the foreign oil sources: on an Iranian IP it is
+                // often the only one that answers.
+                val oilBatch = OilApiService.withTgjuBrent(foreignOilBatch, tgju)
+
                 val activeSources = mutableListOf<String>()
                 if (tgju.isNotEmpty()) activeSources.add("TGJU")
                 if (wallex.isNotEmpty()) activeSources.add("Wallex")
@@ -299,7 +320,7 @@ class MarketRemoteDataSource(
                     activeSources.add("FinancialFX")
                 }
                 if (oilBatch.quotesByProvider.isNotEmpty()) {
-                    activeSources.addAll(oilBatch.quotesByProvider.keys)
+                    activeSources.addAll(oilBatch.quotesByProvider.keys.filterNot { it in activeSources })
                 }
 
                 if (activeSources.isEmpty()) {
@@ -1385,14 +1406,39 @@ class MarketRemoteDataSource(
  */
 data class LiveFetchBudget(
     val quotesMillis: Long = DEFAULT_QUOTES_MILLIS,
-    val extrasMillis: Long = DEFAULT_EXTRAS_MILLIS
+    val extrasMillis: Long = DEFAULT_EXTRAS_MILLIS,
+    /**
+     * How long a foreign source may still run once the Iranian quotes are in and already carry the
+     * essentials (see [foreignDeadlineNanos]). Longer than [IranFirstPolicy.FOREIGN_CONNECT_TIMEOUT_MILLIS],
+     * so a filtered host usually fails on its own (an UNREACHABLE strike that leads to its cooldown) before
+     * the grace runs out; a reachable foreign API answers well within it.
+     */
+    val foreignGraceMillis: Long = DEFAULT_FOREIGN_GRACE_MILLIS
 ) {
     init {
         require(quotesMillis > 0L && extrasMillis >= quotesMillis) { "extras budget must not end before quotes" }
+        require(foreignGraceMillis >= 0L) { "foreign grace must not be negative" }
+    }
+
+    /**
+     * Deadline (a [System.nanoTime] instant) for a foreign source whose normal deadline is [deadlineNanos].
+     * When [domesticReady] (the Iranian quotes finished at [domesticDoneNanos] with the essentials), it is
+     * at most [foreignGraceMillis] + [extraGraceMillis] after that; never later than [deadlineNanos].
+     */
+    fun foreignDeadlineNanos(
+        deadlineNanos: Long,
+        domesticDoneNanos: Long,
+        domesticReady: Boolean,
+        extraGraceMillis: Long = 0L
+    ): Long {
+        if (!domesticReady) return deadlineNanos
+        val graceNanos = (foreignGraceMillis + extraGraceMillis.coerceAtLeast(0L)) * 1_000_000L
+        return minOf(deadlineNanos, domesticDoneNanos + graceNanos)
     }
 
     companion object {
         const val DEFAULT_QUOTES_MILLIS = 12_000L
         const val DEFAULT_EXTRAS_MILLIS = 15_000L
+        const val DEFAULT_FOREIGN_GRACE_MILLIS = 3_500L
     }
 }

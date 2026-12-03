@@ -67,7 +67,7 @@ import java.util.concurrent.atomic.AtomicLong
  * - 200 + malformed / non-JSON / JSON without a usable price / an ordinary HTML page → MALFORMED.
  * - 200 + empty or blank body → EMPTY, not retried, no cooldown.
  * - no response / stalled body past the read timeout → TIMEOUT (a read timeout, not UNREACHABLE).
- * - connection refused → UNREACHABLE; three cycles of it → 10-minute cooldown.
+ * - connection refused → UNREACHABLE; three cycles of it (two for a foreign provider) → 10-minute cooldown.
  * - a call the live-fetch budget cancels → TIMEOUT (no strike, no cooldown); a call cancelled for any
  *   other reason (the caller's own timeout, the screen going away) → nothing recorded at all.
  */
@@ -98,6 +98,13 @@ class ProviderHttpContractTest(private val case: ProviderCase) {
         /** The registry's clock; independent of [NOW] so a success stamp is unambiguous. */
         private const val CLOCK_START = 1_800_000_000_000L
 
+        /**
+         * `Date` header every mocked answer carries (a real server always sends one). Wallex markets and
+         * Nobitex stats have no observation time in the payload, so their fetch path stamps quotes with it.
+         */
+        private const val MOCK_DATE_HEADER = "Thu, 03 Dec 2026 11:51:41 GMT"
+        private const val MOCK_DATE_MILLIS = 1_796_298_701_000L
+
         /** Read timeout the test interceptor imposes; far below every profile's own timeout. */
         private const val SHORT_READ_TIMEOUT_MS = 300
 
@@ -113,7 +120,7 @@ class ProviderHttpContractTest(private val case: ProviderCase) {
                 expectedPathPrefix = "/v1/markets",
                 profile = NetworkConfig.RequestProfile.FAST_QUOTE,
                 fetch = { c, h -> WallexMarketService(c, h).fetchQuotes(NOW) },
-                parse = { WallexMarketService.parseQuotesPayload(it, NOW) }
+                parse = { WallexMarketService.parseQuotesPayload(it, NOW, responseAtMillis = MOCK_DATE_MILLIS) }
             ),
             ProviderCase(
                 label = "Wallex markets (legacy result.markets shape)",
@@ -122,7 +129,7 @@ class ProviderHttpContractTest(private val case: ProviderCase) {
                 expectedPathPrefix = "/v1/markets",
                 profile = NetworkConfig.RequestProfile.FAST_QUOTE,
                 fetch = { c, h -> WallexMarketService(c, h).fetchQuotes(NOW) },
-                parse = { WallexMarketService.parseQuotesPayload(it, NOW) }
+                parse = { WallexMarketService.parseQuotesPayload(it, NOW, responseAtMillis = MOCK_DATE_MILLIS) }
             ),
             ProviderCase(
                 label = "Wallex UDF history",
@@ -140,8 +147,8 @@ class ProviderHttpContractTest(private val case: ProviderCase) {
             ProviderCase(
                 label = "Nobitex orderbook",
                 providerId = ProviderHealth.NOBITEX,
-                fixturePath = "fixtures/nobitex/orderbook.json",
-                expectedPathPrefix = "/v2/orderbook/USDTIRT",
+                fixturePath = "fixtures/nobitex/orderbook_v3.json",
+                expectedPathPrefix = "/v3/orderbook/USDTIRT",
                 profile = NetworkConfig.RequestProfile.FAST_QUOTE,
                 fetch = { c, h -> NobitexMarketService(c, h).fetchOrderbookQuote(nowMillis = NOW) },
                 parse = { NobitexMarketService.parseOrderbookPayload(it, NOW) }
@@ -166,7 +173,7 @@ class ProviderHttpContractTest(private val case: ProviderCase) {
                 expectedPathPrefix = "/market/stats?srcCurrency=btc,eth,sol,bnb,xrp,doge,paxg,xaut,usdt&dstCurrency=usdt,rls",
                 profile = NetworkConfig.RequestProfile.FAST_QUOTE,
                 fetch = { c, h -> NobitexMarketService(c, h).fetchMarketStats() },
-                parse = { NobitexMarketService.parseMarketStatsPayload(it) }
+                parse = { NobitexMarketService.parseMarketStatsPayload(it, responseAtMillis = MOCK_DATE_MILLIS) }
             ),
             ProviderCase(
                 label = "Nobitex UDF history (USDT pair)",
@@ -314,7 +321,8 @@ class ProviderHttpContractTest(private val case: ProviderCase) {
         health = ProviderHealthRegistry(clock = { clock.get() })
         server = MockWebServer()
         server.dispatcher = object : Dispatcher() {
-            override fun dispatch(request: RecordedRequest): MockResponse = respond(request)
+            override fun dispatch(request: RecordedRequest): MockResponse =
+                respond(request).setHeader("Date", MOCK_DATE_HEADER)
         }
         server.start()
         targetHost = server.hostName
@@ -710,10 +718,11 @@ class ProviderHttpContractTest(private val case: ProviderCase) {
     }
 
     @Test
-    fun `a refused connection is UNREACHABLE and three such cycles open the short cooldown`() {
+    fun `a refused connection is UNREACHABLE and the provider's strike threshold opens the short cooldown`() {
         server.shutdown()
 
-        repeat(ProviderCooldownPolicy.UNREACHABLE_STRIKES_BEFORE_COOLDOWN) { cycle ->
+        // Three cycles for an Iranian provider, two for a foreign one (IranFirstPolicy).
+        repeat(ProviderCooldownPolicy.unreachableStrikesBeforeCooldown(case.providerId)) { cycle ->
             health.beginCycle()
             assertTrue(isEmptyResult(fetch()))
             assertEquals(ProviderFailureKind.UNREACHABLE, record().lastFailureKind)
