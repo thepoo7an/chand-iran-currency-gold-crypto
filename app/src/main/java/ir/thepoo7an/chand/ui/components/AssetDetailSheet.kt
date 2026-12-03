@@ -281,8 +281,11 @@ fun AssetDetailSheet(
                         isOilUsd && asset.priceToman > 0.0 ->
                             "${strings.oilTomanEstimatePrefix} ${NumberFormatters.formatToman(asset.priceToman, prefs.usePersianDigits)} ${strings.tomanUnit}"
                         isOilUsd -> strings.chartInteractiveHint
-                        else -> asset.priceUsd?.let {
-                            NumberFormatters.formatUsd(it, prefs.usePersianDigits)
+                        else -> asset.priceUsd?.let { usd ->
+                            val usdText = NumberFormatters.formatUsd(usd, prefs.usePersianDigits)
+                            // Crypto dollar prices are decided apart from the Toman price; say where from.
+                            val usdSource = ProviderLabels.usdSourceShort(asset.usdPriceSourceLabel, isFa)
+                            if (usdSource.isNotEmpty()) "$usdText · $usdSource" else usdText
                         } ?: strings.chartInteractiveHint
                     }
                     CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {

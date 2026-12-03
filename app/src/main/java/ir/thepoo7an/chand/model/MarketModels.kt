@@ -144,7 +144,13 @@ data class MarketAsset(
     val isChange24hAvailable: Boolean = true,
     val change24hUsd: Double? = null,
     val high24hUsd: Double? = null,
-    val low24hUsd: Double? = null
+    val low24hUsd: Double? = null,
+    /**
+     * Where [priceUsd] came from when it is decided apart from the Toman price (crypto): a provider
+     * name, `Calculated Median (…)` / `Calculated Avg (…)`, or `Calculated USD (…)` for the last-resort
+     * `ASSET/TMN ÷ USDT/TMN`. Blank when the dollar price simply follows the Toman source.
+     */
+    val usdPriceSourceLabel: String = ""
 ) {
     val isUsdPerBarrel: Boolean
         get() = primaryUnit == PriceDisplayUnit.USD_PER_BARREL
