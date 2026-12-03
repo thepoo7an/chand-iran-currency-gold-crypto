@@ -153,7 +153,8 @@ class BinanceMarketService(
                     changePct = change,
                     highUsd = high,
                     lowUsd = low,
-                    timestampMillis = closeTime
+                    timestampMillis = closeTime,
+                    usdChangePct = change
                 )
             }
             map

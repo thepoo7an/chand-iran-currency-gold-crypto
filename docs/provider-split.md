@@ -48,9 +48,9 @@ degrading across the whole app.
 | --- | --- | --- |
 | Frankfurter / gold spot (`FinancialApiService`) | done before this effort | already a separate service |
 | Crude oil (`OilApiService`) | done before this effort | already a separate service |
-| Bitpin | **done** | `BitpinMarketService`, fixture `fixtures/bitpin/markets.json` |
+| Bitpin | **done** | `BitpinMarketService` (documented `/api/v1/mkt/tickers/` quotes, legacy `/v1/mkt/markets/` still parsed, `/api/v1/mkt/candles/`), fixtures `fixtures/bitpin/{tickers,markets,candles_paxg_usdt_1h}.json` |
 | Wallex | **done** | `WallexMarketService` (quotes + UDF history, incl. the USDT/BTC/ETH sparklines), fixtures `fixtures/wallex/{markets,udf_history}.json` |
-| Nobitex | **done** | `NobitexMarketService` (Rial→Toman orderbook quote + UDF history), fixtures `fixtures/nobitex/{orderbook,udf_history}.json` |
+| Nobitex | **done** | `NobitexMarketService` (Rial→Toman orderbook quote, `/market/stats` USDT + Rial 24h stats, UDF history in Toman or USDT), fixtures `fixtures/nobitex/{orderbook,udf_history,udf_history_paxgusdt,market_stats,market_stats_invalid_currency}.json` |
 | Binance | **done** | `BinanceMarketService` (24h USDT tickers, USD side only + klines, incl. the PAXG gold sparkline), fixtures `fixtures/binance/{ticker_24hr,klines}.json` |
 | CoinGecko | **done** | `CoinGeckoMarketService` (USD `market_chart` history, the fallback when Binance klines are too short), fixture `fixtures/coingecko/market_chart.json` |
 | TGJU | **done** | `TgjuMarketService` (ajax.json quotes, summary-table daily closes, per-slug unit scale), fixtures `fixtures/tgju/{ajax,summary_table}.json` |

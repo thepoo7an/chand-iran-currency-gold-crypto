@@ -160,13 +160,57 @@ class ProviderHttpContractTest(private val case: ProviderCase) {
                 parse = { NobitexMarketService.parseUdfPayload(it, SPIKE) }
             ),
             ProviderCase(
-                label = "Bitpin markets",
+                label = "Nobitex market stats",
+                providerId = ProviderHealth.NOBITEX,
+                fixturePath = "fixtures/nobitex/market_stats.json",
+                expectedPathPrefix = "/market/stats?srcCurrency=btc,eth,sol,bnb,xrp,doge,paxg,xaut,usdt&dstCurrency=usdt,rls",
+                profile = NetworkConfig.RequestProfile.FAST_QUOTE,
+                fetch = { c, h -> NobitexMarketService(c, h).fetchMarketStats() },
+                parse = { NobitexMarketService.parseMarketStatsPayload(it) }
+            ),
+            ProviderCase(
+                label = "Nobitex UDF history (USDT pair)",
+                providerId = ProviderHealth.NOBITEX,
+                fixturePath = "fixtures/nobitex/udf_history_paxgusdt.json",
+                expectedPathPrefix = "/market/udf/history?symbol=PAXGUSDT",
+                profile = NetworkConfig.RequestProfile.HISTORY,
+                fetch = { c, h ->
+                    NobitexMarketService(c, h).fetchUdfHistory(
+                        "PAXGUSDT", TimeRange.H24, FROM_SEC, TO_SEC, AssetCategory.GOLD, SPIKE
+                    )
+                },
+                parse = { NobitexMarketService.parseUdfPayload(it, SPIKE, divisor = 1.0) }
+            ),
+            ProviderCase(
+                label = "Bitpin tickers",
                 providerId = ProviderHealth.BITPIN,
-                fixturePath = "fixtures/bitpin/markets.json",
-                expectedPathPrefix = "/v1/mkt/markets/",
+                fixturePath = "fixtures/bitpin/tickers.json",
+                expectedPathPrefix = "/api/v1/mkt/tickers/",
                 profile = NetworkConfig.RequestProfile.FAST_QUOTE,
                 fetch = { c, h -> BitpinMarketService(c, h).fetchQuotes(NOW) },
                 parse = { BitpinMarketService.parseQuotesPayload(it, NOW) }
+            ),
+            ProviderCase(
+                label = "Bitpin tickers (legacy markets shape)",
+                providerId = ProviderHealth.BITPIN,
+                fixturePath = "fixtures/bitpin/markets.json",
+                expectedPathPrefix = "/api/v1/mkt/tickers/",
+                profile = NetworkConfig.RequestProfile.FAST_QUOTE,
+                fetch = { c, h -> BitpinMarketService(c, h).fetchQuotes(NOW) },
+                parse = { BitpinMarketService.parseQuotesPayload(it, NOW) }
+            ),
+            ProviderCase(
+                label = "Bitpin candles",
+                providerId = ProviderHealth.BITPIN,
+                fixturePath = "fixtures/bitpin/candles_paxg_usdt_1h.json",
+                expectedPathPrefix = "/api/v1/mkt/candles/?symbol=PAXG_USDT",
+                profile = NetworkConfig.RequestProfile.HISTORY,
+                fetch = { c, h ->
+                    BitpinMarketService(c, h).fetchCandles(
+                        "PAXG_USDT", TimeRange.H24, FROM_SEC, TO_SEC, AssetCategory.GOLD, SPIKE
+                    )
+                },
+                parse = { BitpinMarketService.parseCandlesPayload(it, "1h", SPIKE) }
             ),
             ProviderCase(
                 label = "TGJU ajax quotes",

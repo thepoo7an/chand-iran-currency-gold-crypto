@@ -15,6 +15,10 @@ data class RemoteEndpointsConfig(
     val bitpinMarketsUrl: String = "",
     val nobitexOrderbookUrlTemplate: String = "",
     val nobitexUdfUrlTemplate: String = "",
+    /** Nobitex `/market/stats`; may carry `{src}` / `{dst}`. Optional, blank = built-in default. */
+    val nobitexStatsUrl: String = "",
+    /** Bitpin `/api/v1/mkt/candles/`; `{symbol}`, `{resolution}`, `{from}`, `{to}`. Optional. */
+    val bitpinCandlesUrlTemplate: String = "",
     val binanceTickerUrl: String = "",
     val binanceKlinesUrlTemplate: String = "",
     val coinGeckoHistoryUrlTemplate: String = "",

@@ -63,7 +63,13 @@ object MarketPriceMapper {
         val lowToman: Double? = null,
         val highUsd: Double? = null,
         val lowUsd: Double? = null,
-        val timestampMillis: Long = 0L
+        val timestampMillis: Long = 0L,
+        /**
+         * 24h change of the **USDT** pair alone, `null` when the provider published no USDT side.
+         * [changePct] prefers the Toman side, which also moves with USDT/Toman; a dollar change has to
+         * come from here instead.
+         */
+        val usdChangePct: Double? = null
     )
 
     data class PriceCandidate(
