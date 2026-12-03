@@ -161,7 +161,8 @@ class WallexMarketService(
                     lowToman = tmn?.low,
                     highUsd = usdt?.high,
                     lowUsd = usdt?.low,
-                    timestampMillis = ts
+                    timestampMillis = ts,
+                    usdChangePct = usdt?.change
                 )
             }
             result

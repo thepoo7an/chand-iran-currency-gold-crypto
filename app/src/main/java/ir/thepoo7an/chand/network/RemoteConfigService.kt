@@ -155,6 +155,8 @@ object LiveConfigRegistry {
             bitpinMarketsUrl = cleanUrl(ep.bitpinMarketsUrl),
             nobitexOrderbookUrlTemplate = cleanUrl(ep.nobitexOrderbookUrlTemplate),
             nobitexUdfUrlTemplate = cleanUrl(ep.nobitexUdfUrlTemplate),
+            nobitexStatsUrl = cleanUrl(ep.nobitexStatsUrl),
+            bitpinCandlesUrlTemplate = cleanUrl(ep.bitpinCandlesUrlTemplate),
             binanceTickerUrl = cleanUrl(ep.binanceTickerUrl),
             binanceKlinesUrlTemplate = cleanUrl(ep.binanceKlinesUrlTemplate),
             coinGeckoHistoryUrlTemplate = cleanUrl(ep.coinGeckoHistoryUrlTemplate),

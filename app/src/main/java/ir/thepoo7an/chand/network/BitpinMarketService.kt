@@ -1,23 +1,36 @@
 package ir.thepoo7an.chand.network
 
+import ir.thepoo7an.chand.model.AssetCategory
+import ir.thepoo7an.chand.model.AssetHistoryPoint
+import ir.thepoo7an.chand.model.TimeRange
 import ir.thepoo7an.chand.network.MarketPriceMapper.ExchangeQuote
 import okhttp3.OkHttpClient
+import org.json.JSONArray
 import org.json.JSONObject
 
 /**
- * Bitpin (بیت‌پین) public market quotes — the first provider split out of the 1,600-line
+ * Bitpin (بیت‌پین) public market data — the first provider split out of the 1,600-line
  * `MarketRemoteDataSource`, one provider per change.
  *
- * Endpoint: `https://api.bitpin.ir/v1/mkt/markets/` (overridable through the live config's
- * `bitpinMarketsUrl`). Each entry of `results` describes a pair by currency codes and carries a
- * `price_info` block; pairs quoted in `IRT` become the Toman quote, pairs quoted in `USDT` become
- * the USD basis used when the Toman side is missing. Anything else is ignored on purpose.
+ * - Quotes: the documented `https://api.bitpin.ir/api/v1/mkt/tickers/` endpoint (overridable through
+ *   the live config's `bitpinMarketsUrl`). It is a flat JSON array of
+ *   `{symbol, price, daily_change_price, low, high, timestamp}` — about 170 KB instead of the ~3 MB
+ *   of the undocumented `/v1/mkt/markets/` listing the app used before — and it carries the 24h
+ *   high/low and a per-pair timestamp (epoch seconds). Pairs quoted in `IRT` (which on Bitpin is
+ *   **Toman**) become the Toman side, pairs quoted in `USDT` become the USD side; anything else is
+ *   ignored on purpose. The older `{"results": [...]}` listing is still parsed, so a live config that
+ *   points `bitpinMarketsUrl` at it keeps working.
+ * - Candles: `https://api.bitpin.ir/api/v1/mkt/candles/` (live config `bitpinCandlesUrlTemplate`,
+ *   placeholders `{symbol}`, `{resolution}`, `{from}`, `{to}`). Bitpin silently falls back to its
+ *   default resolution for an unknown `res`, so every candle's `resolution` is checked against the
+ *   requested one and a mismatching payload is discarded instead of being drawn on the wrong scale.
+ *   Closes are returned **as published** (USDT for a `…_USDT` pair); the caller owns the unit.
  *
- * Failure semantics: an unreachable or malformed payload yields an **empty map**, never a zero
- * price — the aggregator reports the provider as failed and the cross-source comparison shows it
- * as unavailable instead of publishing a fabricated rate.
+ * Failure semantics: an unreachable or malformed payload yields an **empty map / list**, never a
+ * zero price — the aggregator reports the provider as failed and the cross-source comparison shows
+ * it as unavailable instead of publishing a fabricated rate.
  *
- * Contract fixture: `app/src/test/resources/fixtures/bitpin/markets.json`.
+ * Contract fixtures: `app/src/test/resources/fixtures/bitpin/{tickers,markets,candles_paxg_usdt_1h}.json`.
  */
 class BitpinMarketService(
     private val client: OkHttpClient = NetworkConfig.sharedClient,
@@ -28,7 +41,7 @@ class BitpinMarketService(
     /** Live Toman/USD quotes keyed by base asset code (e.g. `BTC`, `USDT`). */
     suspend fun fetchQuotes(nowMillis: Long = System.currentTimeMillis()): Map<String, ExchangeQuote> {
         val url = LiveConfigRegistry.currentConfig().endpoints.bitpinMarketsUrl
-            .ifBlank { DEFAULT_MARKETS_URL }
+            .ifBlank { DEFAULT_TICKERS_URL }
         val raw = when (
             val outcome = NetworkConfig.executeGetWithRetry(
                 client = client,
@@ -46,22 +59,119 @@ class BitpinMarketService(
         }
     }
 
+    /**
+     * Candle closes for [symbol] (e.g. `PAXG_USDT`) in the pair's own quote unit, oldest first. An empty
+     * list means "Bitpin has nothing usable for this series"; the caller decides whether to fall back.
+     */
+    suspend fun fetchCandles(
+        symbol: String,
+        range: TimeRange,
+        fromSec: Long,
+        toSec: Long,
+        category: AssetCategory = AssetCategory.CRYPTO,
+        spikeThresholdPct: Double = MarketValidationConfig.spikeThresholdPct(category, range)
+    ): List<AssetHistoryPoint> {
+        val resolution = candleResolution(range)
+        val template = LiveConfigRegistry.currentConfig().endpoints.bitpinCandlesUrlTemplate
+        val url = if (template.isNotBlank()) {
+            template.replace("{symbol}", symbol)
+                .replace("{resolution}", resolution)
+                .replace("{from}", fromSec.toString())
+                .replace("{to}", toSec.toString())
+        } else {
+            "$DEFAULT_CANDLES_URL?symbol=$symbol&from=$fromSec&to=$toSec&res=$resolution"
+        }
+        val raw = when (
+            val outcome = NetworkConfig.executeGetWithRetry(
+                client = client,
+                url = url,
+                profile = NetworkConfig.RequestProfile.HISTORY,
+                providerId = ProviderHealth.BITPIN,
+                health = health
+            )
+        ) {
+            is NetworkOutcome.Success -> outcome.data
+            is NetworkOutcome.HttpError, is NetworkOutcome.Failure -> return emptyList()
+        }
+        return parseCandlesPayload(raw, resolution, spikeThresholdPct).also { points ->
+            health?.recordParsedPayload(ProviderHealth.BITPIN, raw, usable = points.isNotEmpty())
+        }
+    }
+
     companion object {
-        const val DEFAULT_MARKETS_URL = "https://api.bitpin.ir/v1/mkt/markets/"
+        /** Documented ticker endpoint (`docs.bitpin.ir/v1/docs/market-data/tickers`, 80 req/min). */
+        const val DEFAULT_TICKERS_URL = "https://api.bitpin.ir/api/v1/mkt/tickers/"
+
+        /** The undocumented ~3 MB listing used before; still parsed when a live config points at it. */
+        const val LEGACY_MARKETS_URL = "https://api.bitpin.ir/v1/mkt/markets/"
+
+        /** Documented candles endpoint (`docs.bitpin.ir/v1/docs/market-data/candles`). */
+        const val DEFAULT_CANDLES_URL = "https://api.bitpin.ir/api/v1/mkt/candles/"
+
+        /** Bitpin `res` per chart range (`1h`, `4h`, `1d` are the values Bitpin echoes back). */
+        fun candleResolution(range: TimeRange): String = when (range) {
+            TimeRange.H24 -> "1h"
+            TimeRange.D7 -> "4h"
+            TimeRange.M1, TimeRange.Y1 -> "1d"
+        }
+
+        private data class BitpinSide(
+            val price: Double,
+            val change: Double?,
+            val high: Double?,
+            val low: Double?,
+            val timestampMillis: Long
+        )
 
         /**
-         * Parses a `/mkt/markets/` payload. [nowMillis] is the fetch time and is deliberately not
-         * used as a source timestamp: a quote without its own timestamp reports `0L` (unknown)
-         * so the freshness chips never claim data is newer than it is.
+         * Parses either the `/api/v1/mkt/tickers/` array or the legacy `/v1/mkt/markets/` listing.
+         * [nowMillis] is the fetch time and is deliberately not used as a source timestamp: a quote
+         * without its own timestamp reports `0L` (unknown) so the freshness chips never claim data is
+         * newer than it is.
          */
         fun parseQuotesPayload(
             raw: String,
             nowMillis: Long = System.currentTimeMillis()
         ): Map<String, ExchangeQuote> = runCatching {
-            val root = JSONObject(raw)
+            val trimmed = raw.trimStart()
+            if (trimmed.startsWith("[")) {
+                parseTickersArray(JSONArray(trimmed))
+            } else {
+                parseLegacyMarkets(JSONObject(trimmed))
+            }
+        }.getOrDefault(emptyMap())
+
+        private fun parseTickersArray(arr: JSONArray): Map<String, ExchangeQuote> {
+            val tmnPrices = mutableMapOf<String, BitpinSide>()
+            val usdtPrices = mutableMapOf<String, BitpinSide>()
+            for (i in 0 until arr.length()) {
+                val item = arr.optJSONObject(i) ?: continue
+                val symbol = item.optString("symbol")
+                val sep = symbol.lastIndexOf('_')
+                if (sep <= 0 || sep == symbol.lastIndex) continue
+                val base = symbol.substring(0, sep)
+                val quote = symbol.substring(sep + 1)
+                if (item.isNull("price")) continue
+                val price = ProviderParsing.parseNumeric(item.optString("price"))?.takeIf { it > 0.0 } ?: continue
+                val change = if (item.isNull("daily_change_price")) {
+                    null
+                } else {
+                    item.optDouble("daily_change_price", Double.NaN).takeIf { it.isFinite() }
+                }
+                val high = if (item.isNull("high")) null else ProviderParsing.parseNumeric(item.optString("high"))?.takeIf { it > 0.0 }
+                val low = if (item.isNull("low")) null else ProviderParsing.parseNumeric(item.optString("low"))?.takeIf { it > 0.0 }
+                val ts = ProviderParsing.parseQuoteTimestampMillis(item)
+                when (quote) {
+                    "IRT" -> tmnPrices[base] = BitpinSide(price, change, high, low, ts)
+                    "USDT" -> usdtPrices[base] = BitpinSide(price, change, high, low, ts)
+                }
+            }
+            return merge(tmnPrices, usdtPrices)
+        }
+
+        private fun parseLegacyMarkets(root: JSONObject): Map<String, ExchangeQuote> {
             val results = root.optJSONArray("results") ?: return emptyMap()
             val rootTs = ProviderParsing.parseQuoteTimestampMillis(root)
-            data class BitpinSide(val price: Double, val change: Double, val timestampMillis: Long)
             val tmnPrices = mutableMapOf<String, BitpinSide>()
             val usdtPrices = mutableMapOf<String, BitpinSide>()
 
@@ -81,12 +191,18 @@ class BitpinMarketService(
                 val itemTs = ProviderParsing.parseQuoteTimestampMillis(priceInfo, item)
                     .takeIf { it > 0L } ?: rootTs
                 if (quote == "IRT" && price > 0) {
-                    tmnPrices[base] = BitpinSide(price, change, itemTs)
+                    tmnPrices[base] = BitpinSide(price, change, null, null, itemTs)
                 } else if (quote == "USDT" && price > 0) {
-                    usdtPrices[base] = BitpinSide(price, change, itemTs)
+                    usdtPrices[base] = BitpinSide(price, change, null, null, itemTs)
                 }
             }
+            return merge(tmnPrices, usdtPrices)
+        }
 
+        private fun merge(
+            tmnPrices: Map<String, BitpinSide>,
+            usdtPrices: Map<String, BitpinSide>
+        ): Map<String, ExchangeQuote> {
             val allBases = tmnPrices.keys + usdtPrices.keys
             val map = mutableMapOf<String, ExchangeQuote>()
             for (base in allBases) {
@@ -99,10 +215,40 @@ class BitpinMarketService(
                     priceToman = tmn?.price,
                     priceUsd = usdt?.price,
                     changePct = tmn?.change ?: usdt?.change ?: 0.0,
-                    timestampMillis = ts
+                    highToman = tmn?.high,
+                    lowToman = tmn?.low,
+                    highUsd = usdt?.high,
+                    lowUsd = usdt?.low,
+                    timestampMillis = ts,
+                    usdChangePct = usdt?.change
                 )
             }
-            map
-        }.getOrDefault(emptyMap())
+            return map
+        }
+
+        /**
+         * Parses a `/api/v1/mkt/candles/` array (`[{"close", "ts", "resolution", …}]`) into close points
+         * stamped with the candle's own `ts` (seconds), then normalises them. Candles whose `resolution`
+         * is not [expectedResolution] are dropped (Bitpin's silent fallback for an unknown `res`).
+         */
+        fun parseCandlesPayload(
+            raw: String,
+            expectedResolution: String,
+            spikeThresholdPct: Double = MarketValidationConfig.HISTORY_SPIKE_THRESHOLD_PCT
+        ): List<AssetHistoryPoint> = runCatching {
+            val arr = JSONArray(raw.trim())
+            val list = ArrayList<AssetHistoryPoint>(arr.length())
+            for (i in 0 until arr.length()) {
+                val item = arr.optJSONObject(i) ?: continue
+                val res = item.optString("resolution")
+                if (res.isNotEmpty() && !res.equals(expectedResolution, ignoreCase = true)) continue
+                val tsSec = item.optDouble("ts", Double.NaN).takeIf { it.isFinite() && it > 0.0 }?.toLong()
+                    ?: (item.optLong("time", 0L) / 1000L).takeIf { it > 0L }
+                    ?: continue
+                val close = ProviderParsing.parseNumeric(item.optString("close"))?.takeIf { it > 0.0 } ?: continue
+                list.add(AssetHistoryPoint(tsSec, close))
+            }
+            HistoryNormalizer.normalize(list.sortedBy { it.timestampSec }, spikeThresholdPct = spikeThresholdPct)
+        }.getOrDefault(emptyList())
     }
 }

@@ -54,11 +54,14 @@ correct.
     "tgjuTableUrlTemplate": "",    // placeholders: {slug}, {from}, {to}
     "wallexMarketsUrl": "",
     "wallexUdfUrlTemplate": "",
-    "bitpinMarketsUrl": "",
+    "bitpinMarketsUrl": "",          // default: /api/v1/mkt/tickers/ (the legacy /v1/mkt/markets/ shape is still parsed)
     "nobitexOrderbookUrlTemplate": "",  // {symbol}
     "nobitexUdfUrlTemplate": "",        // {symbol}, {resolution}, {from}, {to}
+    "nobitexStatsUrl": "",              // optional; may carry {src} and {dst} (comma lists)
+    "bitpinCandlesUrlTemplate": "",     // optional; {symbol}, {resolution}, {from}, {to}
     "binanceTickerUrl": "",
-    "binanceKlinesUrlTemplate": "",
+    "binanceKlinesUrlTemplate": "",   // both Binance URLs accept the market-data-only mirror, e.g.
+                                      // https://data-api.binance.vision/api/v3/ticker/24hr?symbols={symbols}
     "coinGeckoHistoryUrlTemplate": "",
     "frankfurterLatestUrls": [],
     "frankfurterSeriesUrlTemplates": [],
