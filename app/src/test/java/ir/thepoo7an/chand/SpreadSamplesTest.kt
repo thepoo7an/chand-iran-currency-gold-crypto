@@ -29,7 +29,7 @@ import org.robolectric.annotation.Config
 
 // Robolectric: the store logs through android.util.Log on its failure paths.
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [36], application = ChandApplication::class)
+@Config(sdk = [36], application = HermeticTestApplication::class)
 class SpreadSamplesTest {
 
     @get:Rule

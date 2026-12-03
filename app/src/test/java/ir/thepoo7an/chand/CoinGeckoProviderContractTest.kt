@@ -33,7 +33,7 @@ import java.net.SocketTimeoutException
  * malformed body) degrades to nothing.
  */
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [36])
+@Config(sdk = [36], application = HermeticTestApplication::class)
 class CoinGeckoProviderContractTest {
 
     private companion object {

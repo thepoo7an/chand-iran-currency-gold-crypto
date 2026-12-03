@@ -55,7 +55,7 @@ import java.time.Duration
 import java.util.Locale
 
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [36], application = ChandApplication::class)
+@Config(sdk = [36], application = HermeticTestApplication::class)
 class WidgetRenderingRobolectricTest {
 
     private object TestGlanceId : GlanceId

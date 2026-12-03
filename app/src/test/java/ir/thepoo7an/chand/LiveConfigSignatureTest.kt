@@ -24,7 +24,7 @@ import org.robolectric.annotation.Config
  * `scripts/sign-live-config.py` and a throw-away key pair whose public half is [TEST_PUBLIC_KEY].
  */
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [36], application = ChandApplication::class)
+@Config(sdk = [36], application = HermeticTestApplication::class)
 class LiveConfigSignatureTest {
 
     private val trustedTestKeys = mapOf("test-key" to TEST_PUBLIC_KEY)

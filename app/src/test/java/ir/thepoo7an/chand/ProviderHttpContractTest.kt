@@ -72,7 +72,7 @@ import java.util.concurrent.atomic.AtomicLong
  *   other reason (the caller's own timeout, the screen going away) → nothing recorded at all.
  */
 @RunWith(ParameterizedRobolectricTestRunner::class)
-@Config(sdk = [36])
+@Config(sdk = [36], application = HermeticTestApplication::class)
 class ProviderHttpContractTest(private val case: ProviderCase) {
 
     /** One provider endpoint as the app calls it, plus the fixture parse it must agree with. */

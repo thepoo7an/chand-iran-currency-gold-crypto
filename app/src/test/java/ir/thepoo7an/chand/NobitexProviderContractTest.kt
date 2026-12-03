@@ -31,7 +31,7 @@ import org.robolectric.annotation.Config
  * the fetch time.
  */
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [36])
+@Config(sdk = [36], application = HermeticTestApplication::class)
 class NobitexProviderContractTest {
 
     private companion object {

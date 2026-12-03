@@ -36,7 +36,7 @@ import java.net.SocketTimeoutException
  * to nothing.
  */
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [36])
+@Config(sdk = [36], application = HermeticTestApplication::class)
 class TgjuProviderContractTest {
 
     private companion object {
