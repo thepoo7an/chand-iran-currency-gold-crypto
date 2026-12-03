@@ -96,12 +96,12 @@ fun UpdateCatalogDialog(
     val canInstallApps = AppUpdateInstaller.canRequestPackageInstalls(context)
 
     val isDownloadingThis = downloadState is AppUpdateDownloadState.Downloading &&
-        downloadState.info.latestVersionName == info.latestVersionName
+        downloadState.info.isSameReleaseAs(info)
     val readyThis = (downloadState as? AppUpdateDownloadState.ReadyToInstall)?.takeIf {
-        it.info.latestVersionName == info.latestVersionName
+        it.info.isSameReleaseAs(info)
     }
     val errorThis = (downloadState as? AppUpdateDownloadState.Error)?.takeIf {
-        it.info.latestVersionName == info.latestVersionName
+        it.info.isSameReleaseAs(info)
     }
 
     Dialog(

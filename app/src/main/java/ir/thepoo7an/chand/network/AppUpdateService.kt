@@ -81,7 +81,15 @@ data class AppUpdateInfo(
     val expectedPackageName: String = UpdateSecurityValidator.EXPECTED_PACKAGE_NAME,
     val expectedSha256: String = "",
     val hasVerifiedMetadata: Boolean = false
-)
+) {
+    /**
+     * Whether [other] describes the same release build. versionName comes from version.txt and is not
+     * unique per build (two builds can both be "1.1.0"), so the build's versionCode is part of the
+     * identity; the name is kept so a legacy release without a build number still matches itself.
+     */
+    fun isSameReleaseAs(other: AppUpdateInfo): Boolean =
+        latestVersionCode == other.latestVersionCode && latestVersionName == other.latestVersionName
+}
 
 sealed interface AppUpdateState {
     data object Idle : AppUpdateState
@@ -791,13 +799,14 @@ class AppUpdateService(
             remoteVersionName: String,
             remoteBuildCode: Int?
         ): Boolean {
-            if (remoteBuildCode != null && remoteBuildCode > currentVersionCode) {
-                return true
+            // versionCode is the only ordering signal: versionName is a human-facing semver from
+            // version.txt and is not tied to the build counter (1.0.62 -> 1.1.0 is a new build, and a
+            // name can stay the same across builds). The name is only consulted for a legacy release
+            // whose tag and title carry no build number at all.
+            if (remoteBuildCode != null) {
+                return remoteBuildCode > currentVersionCode
             }
-            val semverCmp = compareVersionStrings(remoteVersionName, currentVersionName)
-            if (semverCmp > 0) return true
-            if (semverCmp < 0) return false
-            return remoteBuildCode != null && remoteBuildCode > currentVersionCode
+            return compareVersionStrings(remoteVersionName, currentVersionName) > 0
         }
 
         fun compareVersionStrings(a: String, b: String): Int {

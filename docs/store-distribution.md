@@ -48,18 +48,26 @@ SDK, upload API or store-specific build step exists in the project. A store rele
 upload of the store APK.
 
 1. **Release from `main` first.** Cut the GitHub release as usual (`release-apk.yml`). The workflow
-   computes the versionCode/versionName (`scripts/compute-version.sh`) and tags the commit
-   `build-<run>`. The store upload reuses that commit and that exact version, so the two channels
-   never disagree about which build is newer.
-2. **Build the store APK from that tag with the same version.** The version is not stored in
-   the repo: a local build without it gets `versionCode=1` / `1.0.0-dev`, which no store or phone
-   will accept as an update. Read both values from the release (its `chand-update-metadata.json`,
-   or `aapt2 dump badging` on its universal APK) and pass them in. Use the same release keystore and
-   env vars as above:
+   computes the version with `scripts/compute-version.sh`: the **versionCode** is the CI run number
+   (plus the `VERSION_CODE_OFFSET` repository variable) and the commit is tagged `build-<run>` (the
+   run number); the **versionName** is the semver committed in `version.txt` (validated by the
+   script). The store
+   upload reuses that commit and that exact version, so the two channels never disagree about which
+   build is newer. Android, both stores and the in-app updater order builds by versionCode only; the
+   versionName is display text and may stay the same across builds.
+
+   > Bump `version.txt` (e.g. `1.1.0` → `1.2.0`) in a commit on `main` before a user-facing release.
+2. **Build the store APK from that tag with the same version.** Only the versionName is stored in
+   the repo (`version.txt`); the versionCode is not, so a local build without it gets
+   `versionCode=1`, which no store or phone will accept as an update. Read the versionCode from the
+   release (its `chand-update-metadata.json`, or `aapt2 dump badging` on its universal APK) and pass
+   it in. The versionName defaults to `version.txt` at that tag; `-PversionName` still overrides it
+   if it ever has to. Use the same release keystore and env vars as above:
 
    ```bash
    git checkout build-<run>
-   ./gradlew :app:assembleStoreRelease -PversionCode=<versionCode> -PversionName=<versionName>
+   ./gradlew :app:assembleStoreRelease -PversionCode=<versionCode>
+   # versionName comes from version.txt; add -PversionName=<versionName> only to override it
    # -> app/build/outputs/apk/store/release/app-store-release.apk
    ```
 

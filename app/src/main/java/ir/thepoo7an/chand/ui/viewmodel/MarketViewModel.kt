@@ -718,7 +718,7 @@ class MarketViewModel(
                 fileSizeBytes = existingApk.length()
             )
         } else if (currentDownload is AppUpdateDownloadState.ReadyToInstall &&
-            currentDownload.info.latestVersionName != info.latestVersionName
+            !currentDownload.info.isSameReleaseAs(info)
         ) {
             _updateDownloadState.value = AppUpdateDownloadState.Idle
         }

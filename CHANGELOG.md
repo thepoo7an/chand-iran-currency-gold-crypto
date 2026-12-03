@@ -7,6 +7,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+- **Versioning**: `versionName` now comes from the committed `version.txt` (semver, starting at `1.1.0`) instead of following the CI run counter (`1.0.<run>`), and `scripts/compute-version.sh` rejects an invalid value. `versionCode`, the `build-<run>` tags and `chand-update-metadata.json` are unchanged. The in-app updater now orders releases by build number only (the name is a fallback only for a release with no build number) and treats two builds with the same name as different releases.
+
 ### Added
 - **Compact asset cards**: an asset card is now exactly as tall as its content. A card with no usable sparkline drops the chart slot entirely (168dp; 182dp with the oil benchmark line) instead of leaving a large empty band under the price, and the card, the list row and the widget picker agree on the same heights.
 - **Markets-screen clarity pass**: the brand title can no longer wrap mid-word (`maxLines = 1` + a size ladder that steps down to 23sp at 320dp), every price surface shares **one** formatting policy (`< 1M` full integer with separators, `≥ 1M` compact with two decimals — `255.56M`, `12.9M`) including sparkline axis labels, widgets and the converter, delta chips show the absolute move **and** its percentage (`↑322.3K • +1.2%`), the header clock is replaced by a functional `Last sync: 09:37` / «آخرین همگام‌سازی: ۰۹:۳۷» line, long provider attributions (`Calculated Median (Frankfurter)`) get short labels (`Median (ECB)` / «میانگین (ECB)»), the category chip row keeps its 16dp insets so the first and last chip are never clipped, and the long provider sentence is replaced by `Sources: N` plus an ℹ️ button that opens a **data sources sheet** (each provider, when it was last fetched, and the assets it feeds) — correct in RTL and LTR.

@@ -19,8 +19,14 @@ android {
     val resolvedVersionCode = System.getenv("VERSION_CODE")?.toIntOrNull()
       ?: project.findProperty("versionCode")?.toString()?.toIntOrNull()
       ?: 1
+    // versionName is the semver in the committed version.txt (CI passes the same value through
+    // VERSION_NAME after scripts/compute-version.sh validates it); -PversionName still overrides it.
+    // versionCode stays CI-computed and is the only value used to decide which build is newer.
+    val versionTxtName = providers.fileContents(rootProject.layout.projectDirectory.file("version.txt"))
+      .asText.orNull?.trim()?.takeIf { it.isNotBlank() }
     val resolvedVersionName = System.getenv("VERSION_NAME")?.takeIf { it.isNotBlank() }
       ?: project.findProperty("versionName")?.toString()?.takeIf { it.isNotBlank() }
+      ?: versionTxtName
       ?: "1.0.0-dev"
     println("Nerkhnama build version -> versionCode=$resolvedVersionCode, versionName=$resolvedVersionName")
 
