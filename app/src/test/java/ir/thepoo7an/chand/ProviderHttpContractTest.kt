@@ -116,6 +116,15 @@ class ProviderHttpContractTest(private val case: ProviderCase) {
                 parse = { WallexMarketService.parseQuotesPayload(it, NOW) }
             ),
             ProviderCase(
+                label = "Wallex markets (legacy result.markets shape)",
+                providerId = ProviderHealth.WALLEX,
+                fixturePath = "fixtures/wallex/markets_legacy.json",
+                expectedPathPrefix = "/v1/markets",
+                profile = NetworkConfig.RequestProfile.FAST_QUOTE,
+                fetch = { c, h -> WallexMarketService(c, h).fetchQuotes(NOW) },
+                parse = { WallexMarketService.parseQuotesPayload(it, NOW) }
+            ),
+            ProviderCase(
                 label = "Wallex UDF history",
                 providerId = ProviderHealth.WALLEX,
                 fixturePath = "fixtures/wallex/udf_history.json",

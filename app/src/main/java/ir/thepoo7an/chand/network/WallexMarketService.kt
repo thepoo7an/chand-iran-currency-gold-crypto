@@ -11,9 +11,13 @@ import org.json.JSONObject
  * Wallex (والکس) public market data: live Toman/USD quotes and the UDF history used for the
  * crypto sparklines and charts.
  *
- * - Quotes: `https://api.wallex.ir/v1/markets` (live config `wallexMarketsUrl`). Pairs quoted in
+ * - Quotes: `https://api.wallex.ir/v1/markets` (live config `wallexMarketsUrl`). The pairs sit
+ *   under `result.symbols` (the older `result.markets` shape is still accepted). Pairs quoted in
  *   `TMN` are Toman quotes, pairs quoted in `USDT` are the USD basis; a pair carrying both sides
- *   yields one [ExchangeQuote] with `high`/`low` from the `stats` block.
+ *   yields one [ExchangeQuote]. The live payload has no top-level `price`/`change_24h` and no
+ *   per-pair timestamp: the price is `stats.lastPrice`, the change `stats.24h_ch`, `high`/`low`
+ *   come from `stats.24h_highPrice`/`stats.24h_lowPrice`, and a pair with no trades publishes
+ *   `"-"` for all of them and is skipped.
  * - History: `https://api.wallex.ir/v1/udf/history` (live config `wallexUdfUrlTemplate`, which
  *   accepts `{symbol}`, `{resolution}`, `{from}`, `{to}`). Series shorter than a few points are
  *   rejected by the caller, not here: this service returns whatever the provider published.
@@ -99,7 +103,11 @@ class WallexMarketService(
         ): Map<String, ExchangeQuote> = runCatching {
             val root = JSONObject(raw)
             val resultObj = root.optJSONObject("result") ?: return emptyMap()
-            val markets = resultObj.optJSONObject("markets") ?: return emptyMap()
+            // Live `/v1/markets` publishes the pairs under `result.symbols` (verified 2026-12-03);
+            // `result.markets` is the older shape, still accepted as a fallback.
+            val markets = resultObj.optJSONObject("symbols")
+                ?: resultObj.optJSONObject("markets")
+                ?: return emptyMap()
             val rootTs = ProviderParsing.parseQuoteTimestampMillis(resultObj, root)
             data class WallexSide(
                 val price: Double,
