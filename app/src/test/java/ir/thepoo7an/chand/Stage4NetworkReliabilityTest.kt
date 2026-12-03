@@ -103,9 +103,11 @@ class Stage4NetworkReliabilityTest {
             }
         }
 
+        // An Iranian host: a foreign one is not retried after a connect-level failure (IranFirstPolicy), which
+        // IranFirstNetworkTest covers.
         val outcome = NetworkConfig.executeGetWithRetry(
             client = client,
-            url = "https://example.invalid/retry-test",
+            url = "https://api.wallex.ir/retry-test",
             maxAttempts = 4,
             baseDelayMillis = 1L,
             maxDelayMillis = 5L

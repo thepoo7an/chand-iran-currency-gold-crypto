@@ -53,6 +53,9 @@ class BinanceOptionalPricingTest {
         const val NOW = 1_796_296_200_000L
         const val USDT_TOMAN = 306_000.0
 
+        /** When the crypto fixtures were recorded (Bitpin `timestamp` 1796296154 = 11:09:14 UTC). */
+        const val FIXTURE_CAPTURE_DATE = "Thu, 03 Dec 2026 11:09:14 GMT"
+
         fun fixture(path: String): String = requireNotNull(
             BinanceOptionalPricingTest::class.java.classLoader?.getResourceAsStream("fixtures/$path")
         ) { "fixtures/$path is missing from the test resources" }
@@ -339,6 +342,10 @@ class BinanceOptionalPricingTest {
                     .protocol(Protocol.HTTP_1_1)
                     .code(code)
                     .message(if (code == 200) "OK" else "Error")
+                    // The fixtures were captured at 11:09:14 UTC (Bitpin's own timestamps); Nobitex stats and
+                    // Wallex markets take their time from this header, so every source is as old as it
+                    // really was and the result does not depend on when the test runs.
+                    .header("Date", FIXTURE_CAPTURE_DATE)
                     .body(body.toResponseBody("application/json".toMediaType()))
                     .build()
             })
