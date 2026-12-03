@@ -7,6 +7,7 @@ import kotlinx.coroutines.suspendCancellableCoroutine
 import okhttp3.CacheControl
 import okhttp3.Call
 import okhttp3.Callback
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.Response
@@ -55,7 +56,12 @@ enum class TomanRateBasis(
 }
 
 sealed interface NetworkOutcome<out T> {
-    data class Success<T>(val data: T) : NetworkOutcome<T>
+    /**
+     * @param receivedAtMillis when the answer was produced: the response's `Date` header minus its `Age`
+     * (see [NetworkConfig.responseTimestampMillis]), else the local receive time; `0L` when unknown (a
+     * value that did not come off the wire). Only providers whose payload has no observation time use it.
+     */
+    data class Success<T>(val data: T, val receivedAtMillis: Long = 0L) : NetworkOutcome<T>
     /**
      * A response that carried no usable payload.
      *
@@ -139,6 +145,8 @@ object NetworkConfig {
             .readTimeout(READ_TIMEOUT_SEC, TimeUnit.SECONDS)
             .writeTimeout(WRITE_TIMEOUT_SEC, TimeUnit.SECONDS)
             .callTimeout(CALL_TIMEOUT_SEC, TimeUnit.SECONDS)
+            // Shortens only foreign hosts' timeouts so a filtered host fails fast on an Iranian IP.
+            .addInterceptor(IranFirstPolicy.foreignTimeoutInterceptor)
             .addInterceptor { chain ->
                 val req = chain.request().newBuilder()
                     .cacheControl(CacheControl.FORCE_NETWORK)
@@ -190,6 +198,23 @@ object NetworkConfig {
                 (("currency-api@" in lower || "currency-api.pages.dev" in lower) && "latest" !in lower) -> RequestProfile.HISTORY
             else -> RequestProfile.FAST_QUOTE
         }
+    }
+
+    /** Host of [url], or `""` when it does not parse. */
+    internal fun hostOf(url: String): String = url.toHttpUrlOrNull()?.host.orEmpty()
+
+    /** Longest `Age` a cached answer may subtract; a larger value is treated as garbage. */
+    private const val MAX_AGE_HEADER_SECONDS = 24L * 3600L
+
+    /**
+     * When a response was produced, for providers whose payload carries no observation time (Nobitex
+     * `/market/stats`, Wallex `/v1/markets`): the `Date` header minus a CDN's `Age`, else the local receive
+     * time. A payload's own timestamp always wins over this (the callers only fill a `0L`).
+     */
+    fun responseTimestampMillis(dateHeaderMillis: Long?, ageHeader: String?, localReceiveMillis: Long): Long {
+        val date = dateHeaderMillis?.takeIf { it > 0L } ?: return localReceiveMillis
+        val ageSeconds = ageHeader?.trim()?.toLongOrNull()?.takeIf { it in 0L..MAX_AGE_HEADER_SECONDS } ?: 0L
+        return date - ageSeconds * 1000L
     }
 
     fun computeBackoffMillis(
@@ -288,6 +313,11 @@ object NetworkConfig {
                                 return@execute attemptOutcome
                             }
                             lastError = attemptOutcome.cause
+                            // A foreign host that could not be reached at all is filtered more often than
+                            // flaky: a second attempt would only double the wait (IranFirstPolicy).
+                            if (!IranFirstPolicy.shouldRetryNetworkFailure(hostOf(url), attemptOutcome.cause)) {
+                                return@execute attemptOutcome
+                            }
                         }
                     }
 
@@ -385,7 +415,14 @@ object NetworkConfig {
                             ) {
                                 NetworkOutcome.HttpError(resp.code, url, cloudflareChallenge = true)
                             } else {
-                                NetworkOutcome.Success(body)
+                                NetworkOutcome.Success(
+                                    body,
+                                    receivedAtMillis = responseTimestampMillis(
+                                        dateHeaderMillis = runCatching { resp.headers.getDate("Date")?.time }.getOrNull(),
+                                        ageHeader = resp.header("Age"),
+                                        localReceiveMillis = System.currentTimeMillis()
+                                    )
+                                )
                             }
                         } else {
                             NetworkOutcome.HttpError(resp.code, url, retryAfter = resp.header("Retry-After"))

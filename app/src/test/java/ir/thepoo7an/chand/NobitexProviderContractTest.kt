@@ -23,8 +23,9 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 
 /**
- * Provider contract test for Nobitex: recorded `/v2/orderbook` and `/market/udf/history` payloads
- * under `app/src/test/resources/fixtures/nobitex/`.
+ * Provider contract test for Nobitex: recorded `/v3/orderbook` (real `apiv2.nobitex.ir` response saved
+ * 2026-12-03 11:51 UTC as `orderbook_v3.json`), the older `/v2/orderbook` shape (`orderbook.json`) and
+ * `/market/udf/history` payloads under `app/src/test/resources/fixtures/nobitex/`.
  *
  * The two properties this test exists to protect: Nobitex publishes Rial (the app works in Toman),
  * and a quote without its own `lastUpdate` must report an unknown timestamp rather than borrowing
@@ -41,7 +42,10 @@ class NobitexProviderContractTest {
         /** `lastUpdate` of the recorded orderbook payload. */
         const val QUOTE_SOURCE_TS = 1_764_241_140_000L
 
-        const val ORDERBOOK_URL = "https://api.nobitex.ir/v2/orderbook/USDTIRT"
+        /** `lastUpdate` of the recorded v3 orderbook payload (real, 2026-12-03). */
+        const val V3_QUOTE_SOURCE_TS = 1_796_298_709_967L
+
+        const val ORDERBOOK_URL = "https://apiv2.nobitex.ir/v3/orderbook/USDTIRT"
         const val UDF_URL = "https://apiv2.nobitex.ir/market/udf/history"
 
         fun fixture(name: String): String = requireNotNull(
@@ -131,15 +135,54 @@ class NobitexProviderContractTest {
     }
 
     @Test
-    fun `fetchOrderbookQuote uses the built-in endpoint through the retry pipeline`() = runBlocking {
+    fun `the real v3 orderbook payload converts Rial to Toman and keeps its source timestamp`() {
+        val quote = requireNotNull(NobitexMarketService.parseOrderbookPayload(fixture("orderbook_v3.json"), NOW))
+
+        assertEquals("3062980 Rial is 306298 Toman", 306_298.0, quote.first, 0.001)
+        assertEquals(V3_QUOTE_SOURCE_TS, quote.second)
+    }
+
+    @Test
+    fun `fetchOrderbookQuote uses the documented apiv2 v3 endpoint through the retry pipeline`() = runBlocking {
         val requested = mutableListOf<String>()
+
+        val quote = requireNotNull(
+            NobitexMarketService(recordingClient(fixture("orderbook_v3.json"), requested))
+                .fetchOrderbookQuote(NobitexMarketService.USDT_IRT_SYMBOL, NOW)
+        )
+
+        assertEquals(listOf(ORDERBOOK_URL), requested)
+        assertEquals(306_298.0, quote.first, 0.001)
+        assertEquals("the order book keeps its own lastUpdate", V3_QUOTE_SOURCE_TS, quote.second)
+    }
+
+    @Test
+    fun `quotes, stats and history share one Nobitex host`() {
+        val host = "apiv2.nobitex.ir"
+        assertTrue(NobitexMarketService.DEFAULT_ORDERBOOK_URL_PREFIX.startsWith("https://$host/v3/orderbook/"))
+        assertTrue(NobitexMarketService.DEFAULT_STATS_URL.startsWith("https://$host/"))
+        assertTrue(NobitexMarketService.DEFAULT_UDF_URL.startsWith("https://$host/"))
+    }
+
+    @Test
+    fun `a live-config v2 orderbook override still parses`() = runBlocking {
+        val requested = mutableListOf<String>()
+        assertTrue(
+            LiveConfigRegistry.applyConfig(
+                RemoteAppConfig(
+                    endpoints = RemoteEndpointsConfig(
+                        nobitexOrderbookUrlTemplate = "https://api.nobitex.ir/v2/orderbook/{symbol}"
+                    )
+                )
+            )
+        )
 
         val quote = requireNotNull(
             NobitexMarketService(recordingClient(fixture("orderbook.json"), requested))
                 .fetchOrderbookQuote(NobitexMarketService.USDT_IRT_SYMBOL, NOW)
         )
 
-        assertEquals(listOf(ORDERBOOK_URL), requested)
+        assertEquals(listOf("https://api.nobitex.ir/v2/orderbook/USDTIRT"), requested)
         assertEquals(298_700.0, quote.first, 0.001)
         assertEquals(QUOTE_SOURCE_TS, quote.second)
     }

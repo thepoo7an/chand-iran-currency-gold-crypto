@@ -55,7 +55,7 @@ correct.
     "wallexMarketsUrl": "",
     "wallexUdfUrlTemplate": "",
     "bitpinMarketsUrl": "",          // default: /api/v1/mkt/tickers/ (the legacy /v1/mkt/markets/ shape is still parsed)
-    "nobitexOrderbookUrlTemplate": "",  // {symbol}
+    "nobitexOrderbookUrlTemplate": "",  // {symbol}; default https://apiv2.nobitex.ir/v3/orderbook/{symbol} (a /v2 URL still parses)
     "nobitexUdfUrlTemplate": "",        // {symbol}, {resolution}, {from}, {to}
     "nobitexStatsUrl": "",              // optional; may carry {src} and {dst} (comma lists)
     "bitpinCandlesUrlTemplate": "",     // optional; {symbol}, {resolution}, {from}, {to}
