@@ -1,0 +1,42 @@
+[
+ {
+  "symbol": "BTC_IRT",
+  "price": "15651982240",
+  "daily_change_price": -7.9599,
+  "low": "15501000000",
+  "high": "17199078590",
+  "timestamp": 1796369655.63781
+ },
+ {
+  "symbol": "BTC_USDT",
+  "price": "51567.49",
+  "daily_change_price": -8.07,
+  "low": "51000.00",
+  "high": "56542.10",
+  "timestamp": 1796369644.137467
+ },
+ {
+  "symbol": "USDT_IRT",
+  "price": "303669",
+  "daily_change_price": 1.2199,
+  "low": "299987",
+  "high": "306925",
+  "timestamp": 1796328066.365401
+ },
+ {
+  "symbol": "ETH_USDT",
+  "price": "1562.18",
+  "daily_change_price": -0.9899,
+  "low": "1485.64",
+  "high": "1655.79",
+  "timestamp": 1796369337.10857
+ },
+ {
+  "symbol": "ETH_IRT",
+  "price": "473661062",
+  "daily_change_price": -0.65,
+  "low": "453640678",
+  "high": "504939142",
+  "timestamp": 1796369656.787528
+ }
+]
