@@ -5,7 +5,6 @@ import android.appwidget.AppWidgetManager
 import android.content.Context
 import android.content.Intent
 import android.widget.RemoteViews
-import androidx.annotation.DrawableRes
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.Dp
@@ -17,7 +16,6 @@ import androidx.datastore.core.DataStore
 import androidx.glance.GlanceId
 import androidx.glance.GlanceModifier
 import androidx.glance.ImageProvider
-import androidx.glance.LocalContext
 import androidx.glance.LocalSize
 import androidx.glance.action.ActionParameters
 import androidx.glance.action.actionStartActivity
@@ -26,7 +24,6 @@ import androidx.glance.appwidget.GlanceAppWidget
 import androidx.glance.appwidget.SizeMode
 import androidx.glance.appwidget.action.ActionCallback
 import androidx.glance.appwidget.action.actionRunCallback
-import androidx.glance.appwidget.cornerRadius
 import androidx.glance.appwidget.provideContent
 import androidx.glance.background
 import androidx.glance.currentState
@@ -41,12 +38,10 @@ import androidx.glance.layout.fillMaxSize
 import androidx.glance.layout.fillMaxWidth
 import androidx.glance.layout.height
 import androidx.glance.layout.padding
-import androidx.glance.layout.size
 import androidx.glance.layout.width
 import androidx.glance.text.FontFamily
 import androidx.glance.text.FontWeight
 import androidx.glance.text.Text
-import androidx.glance.text.TextAlign
 import androidx.glance.text.TextStyle
 import ir.thepoo7an.chand.MainActivity
 import ir.thepoo7an.chand.R
@@ -62,11 +57,11 @@ import ir.thepoo7an.chand.network.FreshnessTimeFormatter
 import ir.thepoo7an.chand.network.MarketValidationConfig
 import ir.thepoo7an.chand.ui.strings.NumberFormatters
 import ir.thepoo7an.chand.ui.strings.stringsFor
-import ir.thepoo7an.chand.ui.theme.PriceTrendDirection
-import ir.thepoo7an.chand.ui.theme.resolvePriceTrend
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.withContext
 import java.io.File
 import kotlin.math.floor
 
@@ -173,44 +168,6 @@ internal object WidgetHeroMetrics {
 
         val steppedSp = floor(minOf(preferredSp, ceilingSp) * 2f) / 2f
         return steppedSp.coerceAtLeast(6f).sp
-    }
-}
-
-private object WidgetColors {
-    val solidDivider = ColorProvider(day = Color(0xFFECE8E0), night = Color(0xFF1D232E))
-    val glassDivider = ColorProvider(day = Color(0x240F172A), night = Color(0x26FFFFFF))
-    val title = ColorProvider(day = Color(0xFF111317), night = Color(0xFFFFFFFF))
-    val sub = ColorProvider(day = Color(0xFF525B69), night = Color(0xFFCBD5E1))
-    // Inverted Iranian market price change colors: Up = Red, Down = Green, Neutral = Neutral gray
-    val priceUp = ColorProvider(day = Color(0xFFDC2626), night = Color(0xFFF87171))
-    val priceDown = ColorProvider(day = Color(0xFF059669), night = Color(0xFF34D399))
-    val priceNeutral = sub
-    // System status colors remain standard semantic Green / Amber / Gray
-    val statusLive = ColorProvider(day = Color(0xFF059669), night = Color(0xFF34D399))
-    val warn = ColorProvider(day = Color(0xFFD97706), night = Color(0xFFFBBF24))
-    val solidBadgeBg = ColorProvider(day = Color(0xFFF3F1EC), night = Color(0xFF161D28))
-    val glassBadgeBg = ColorProvider(day = Color(0x260F172A), night = Color(0x29FFFFFF))
-
-    fun freshnessColor(freshness: DataFreshness): androidx.glance.unit.ColorProvider = when (freshness) {
-        DataFreshness.LIVE -> statusLive
-        DataFreshness.DELAYED, DataFreshness.CACHED -> warn
-        DataFreshness.UNAVAILABLE -> sub
-    }
-
-    fun freshnessStatusColor(
-        freshness: DataFreshness,
-        ageTier: FreshnessAgeTier
-    ): androidx.glance.unit.ColorProvider = when {
-        freshness == DataFreshness.UNAVAILABLE || ageTier == FreshnessAgeTier.UNAVAILABLE -> priceUp
-        ageTier == FreshnessAgeTier.CRITICAL_RED -> priceUp
-        ageTier == FreshnessAgeTier.STALE_AMBER -> warn
-        else -> freshnessColor(freshness)
-    }
-
-    fun trendColor(direction: PriceTrendDirection): androidx.glance.unit.ColorProvider = when (direction) {
-        PriceTrendDirection.UP -> priceUp
-        PriceTrendDirection.DOWN -> priceDown
-        PriceTrendDirection.NEUTRAL -> priceNeutral
     }
 }
 
@@ -340,19 +297,11 @@ internal object WidgetStatusHelper {
     }
 }
 
-@DrawableRes
-private fun widgetBackgroundDrawableRes(prefs: AppPreferences): Int {
-    if (!prefs.widgetTranslucent) return R.drawable.widget_bg_solid
-    return when {
-        prefs.widgetOpacityPercent <= 58 -> R.drawable.widget_bg_glass_50
-        prefs.widgetOpacityPercent >= 78 -> R.drawable.widget_bg_glass_85
-        else -> R.drawable.widget_bg_glass_70
-    }
-}
-
 data class ChandWidgetState(
     val prefs: AppPreferences = AppPreferences(),
-    val snapshot: CachedMarketSnapshot? = null
+    val snapshot: CachedMarketSnapshot? = null,
+    /** When a refresh the user started from a widget began; 0 when none is running (see [WidgetRefreshState]). */
+    val refreshStartedAtMillis: Long = 0L
 )
 
 /**
@@ -374,9 +323,10 @@ object ChandWidgetStateDefinition : GlanceStateDefinition<ChandWidgetState> {
         return object : DataStore<ChandWidgetState> {
             override val data: Flow<ChandWidgetState> = combine(
                 prefsRepo.preferencesFlow,
-                prefsRepo.cachedSnapshotFlow
-            ) { prefs, snapshot ->
-                ChandWidgetState(prefs = prefs, snapshot = snapshot)
+                prefsRepo.cachedSnapshotFlow,
+                WidgetRefreshState.startedAtMillis
+            ) { prefs, snapshot, refreshStartedAt ->
+                ChandWidgetState(prefs = prefs, snapshot = snapshot, refreshStartedAtMillis = refreshStartedAt)
             }
 
             override suspend fun updateData(
@@ -384,7 +334,8 @@ object ChandWidgetStateDefinition : GlanceStateDefinition<ChandWidgetState> {
             ): ChandWidgetState {
                 val current = ChandWidgetState(
                     prefs = prefsRepo.getPreferences(),
-                    snapshot = prefsRepo.loadCachedSnapshot()
+                    snapshot = prefsRepo.loadCachedSnapshot(),
+                    refreshStartedAtMillis = WidgetRefreshState.startedAtMillis.value
                 )
                 return transform(current)
             }
@@ -409,17 +360,18 @@ abstract class BaseChandGlanceWidget : GlanceAppWidget(
         val prefsRepo = PreferencesRepository(appContext)
         val fallbackState = ChandWidgetState(
             prefs = runCatching { prefsRepo.getPreferences() }.getOrDefault(AppPreferences()),
-            snapshot = runCatching { prefsRepo.loadCachedSnapshot() }.getOrNull()
+            snapshot = runCatching { prefsRepo.loadCachedSnapshot() }.getOrNull(),
+            refreshStartedAtMillis = WidgetRefreshState.startedAtMillis.value
         )
 
         provideContent {
             val state = currentState<ChandWidgetState?>() ?: fallbackState
-            Content(prefs = state.prefs, snapshot = state.snapshot)
+            Content(state)
         }
     }
 
     @Composable
-    protected abstract fun Content(prefs: AppPreferences, snapshot: CachedMarketSnapshot?)
+    protected abstract fun Content(state: ChandWidgetState)
 
     override fun onCompositionError(
         context: Context,
@@ -446,593 +398,57 @@ abstract class BaseChandGlanceWidget : GlanceAppWidget(
 }
 
 /**
- * Widget 1 (2x2 Hero Card): Single primary currency card (US Dollar or top pinned),
- * mirroring the top-left Chand?! iOS widget.
+ * Hero widget (1x1 / 2x2): one asset, chosen in Settings (US dollar by default).
+ * `SizeMode.Exact` because the 1x1 type scale is chosen from the real cell size.
  */
 class ChandSingleAssetWidget : BaseChandGlanceWidget() {
-    // The default SizeMode.Single leaves LocalSize unspecified, which is why the hero could not tell a
-    // 1x1 cell from the 2x2 placement and kept overshooting the smaller one.
     override val sizeMode: SizeMode = SizeMode.Exact
 
     @Composable
-    override fun Content(prefs: AppPreferences, snapshot: CachedMarketSnapshot?) {
-        val assets = snapshot?.assets.orEmpty()
-        val hero = assets.firstOrNull { it.id == prefs.widgetHeroAssetId }
-            ?: assets.firstOrNull { it.id == "USD" }
-            ?: assets.firstOrNull { it.id in prefs.pinnedIds }
-            ?: assets.firstOrNull()
-
-        SingleHeroWidgetContent(
-            asset = hero,
-            snapshotFreshness = snapshot?.freshness ?: DataFreshness.UNAVAILABLE,
-            updatedAtMillis = snapshot?.updatedAtMillis ?: 0L,
-            prefs = prefs
-        )
-    }
-}
-
-@Composable
-private fun SingleHeroWidgetContent(
-    asset: MarketAsset?,
-    snapshotFreshness: DataFreshness,
-    updatedAtMillis: Long,
-    prefs: AppPreferences
-) {
-    val context = LocalContext.current
-    val cellSize = LocalSize.current
-    val fontScale = context.resources.configuration.fontScale.coerceAtLeast(1.0f)
-    val isFa = prefs.language == AppLanguage.FA
-    val badgeBg = if (prefs.widgetTranslucent) WidgetColors.glassBadgeBg else WidgetColors.solidBadgeBg
-    // The launcher decides how big the cell is (~70dp for 1x1, 110dp for the default 2x2); the type
-    // scale follows it instead of overshooting the smaller one.
-    val scale = WidgetHeroMetrics.forSize(cellSize)
-
-    Box(
-        modifier = GlanceModifier
-            .fillMaxSize()
-            .background(ImageProvider(widgetBackgroundDrawableRes(prefs)))
-            .padding(scale.padding)
-            .clickable(actionStartActivity<MainActivity>())
-    ) {
-        if (asset == null) {
-            Box(
-                modifier = GlanceModifier
-                    .fillMaxSize()
-                    .clickable(actionRunCallback<RefreshAllWidgetsAction>()),
-                contentAlignment = Alignment.Center
-            ) {
-                Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    Text(
-                        text = if (isFa) "نرخ‌نما" else "Nerkhnama",
-                        style = TextStyle(
-                            color = WidgetColors.title,
-                            fontSize = 16.sp,
-                            fontWeight = FontWeight.Bold
-                        )
-                    )
-                    Spacer(modifier = GlanceModifier.height(4.dp))
-                    Text(
-                        text = if (isFa) "لمس برای نرخ" else "Tap to sync",
-                        style = TextStyle(
-                            color = WidgetColors.sub,
-                            fontSize = 11.sp
-                        ),
-                        maxLines = 1
-                    )
-                }
-            }
-        } else {
-            // One model decides both rows, so the widget cannot contradict itself: a stale quote gets
-            // a single "stale" marker and no delta row at all (never a "• 0.0%" next to a DELAYED
-            // badge), and the name is the symbol so a 1x1 cell does not clip it.
-            val hero = WidgetHeroPresentation.build(
-                asset = asset,
-                prefs = prefs,
-                snapshotFreshness = snapshotFreshness,
-                updatedAtMillis = updatedAtMillis
-            )
-            val resolvedPriceSize = WidgetHeroMetrics.resolvePriceSize(
-                scale = scale,
-                priceText = hero.priceText,
-                cellSize = cellSize,
-                fontScale = fontScale
-            )
-            val trendDirection = resolvePriceTrend(
-                changeAmount = if (asset.isUsdPerBarrel) asset.change24hUsd else asset.change24hToman,
-                changePct = asset.change24hPercent,
-                hasChangeData = hero.deltaText != null
-            )
-            Column(
-                modifier = GlanceModifier.fillMaxSize(),
-                verticalAlignment = Alignment.Top
-            ) {
-                // Row 1: badge + symbol + one short status token.
-                Row(
-                    modifier = GlanceModifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    if (scale.showBadge) {
-                        Box(
-                            modifier = GlanceModifier
-                                .size(scale.badgeSize)
-                                .background(badgeBg)
-                                .cornerRadius(scale.badgeSize / 2)
-                                .clickable(actionRunCallback<RefreshAllWidgetsAction>()),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Text(
-                                text = asset.badgeText,
-                                style = TextStyle(fontSize = scale.badgeGlyphSize)
-                            )
-                        }
-                        Spacer(modifier = GlanceModifier.width(scale.badgeTextGap))
-                    }
-                    Column(horizontalAlignment = Alignment.Start) {
-                        Text(
-                            text = hero.assetLabel,
-                            style = TextStyle(
-                                color = WidgetColors.title,
-                                fontSize = scale.nameSize,
-                                fontWeight = FontWeight.Medium
-                            ),
-                            maxLines = 1
-                        )
-                        Text(
-                            text = hero.statusLine,
-                            style = TextStyle(
-                                color = WidgetColors.freshnessStatusColor(
-                                    if (hero.isStale) DataFreshness.CACHED else DataFreshness.LIVE,
-                                    FreshnessAgeTier.NORMAL
-                                ),
-                                fontSize = scale.statusSize,
-                                fontWeight = FontWeight.Medium
-                            ),
-                            maxLines = 1
-                        )
-                    }
-                }
-
-                Spacer(modifier = GlanceModifier.defaultWeight())
-
-                // Row 2: the price alone, full width. The percent lives on row 1 (as the status token),
-                // because sharing this row is what pushed the number out of a 1x1 cell.
-                Text(
-                    text = hero.priceText,
-                    style = TextStyle(
-                        color = WidgetColors.title,
-                        fontSize = resolvedPriceSize,
-                        fontWeight = FontWeight.Bold
-                    ),
-                    maxLines = 1
-                )
-            }
-        }
+    override fun Content(state: ChandWidgetState) {
+        HeroWidgetContent(state)
     }
 }
 
 /**
- * Widget 2 (4x2 Wide Strip): 3-row pinned currency list (EUR, GBP, AED or pinned favorites),
- * mirroring the middle wide Chand?! iOS widget.
+ * Watchlist widget (4x2, resizable): a hero price on a 2x1 strip, a compact list at 3x2, and rich rows
+ * (badge, name + symbol, sparkline, price over its change chip) from 4x3. Shows the pinned assets, or
+ * dollar / Tether / 18K gold / Emami coin until the watchlist is customised.
  */
 class ChandWideListWidget : BaseChandGlanceWidget() {
-    @Composable
-    override fun Content(prefs: AppPreferences, snapshot: CachedMarketSnapshot?) {
-        val allAssets = snapshot?.assets.orEmpty()
-        val preferredIds = listOf("EUR", "GBP", "AED", "USD", "GOLD_18K")
-        val pinnedNonCrypto = allAssets.filter {
-            it.id in prefs.pinnedIds && it.category != AssetCategory.CRYPTO && it.id != "USD"
-        }
-        val fallbackNonCrypto = allAssets.filter { it.id in preferredIds }
-        val rows = (if (pinnedNonCrypto.size >= 3) pinnedNonCrypto else pinnedNonCrypto + fallbackNonCrypto)
-            .distinctBy { it.id }
-            .take(3)
+    override val sizeMode: SizeMode = SizeMode.Responsive(WidgetLayoutSpec.RESPONSIVE_SIZES)
 
-        MultiRowWidgetContent(
-            rows = rows,
-            snapshotFreshness = snapshot?.freshness ?: DataFreshness.UNAVAILABLE,
-            updatedAtMillis = snapshot?.updatedAtMillis ?: 0L,
-            prefs = prefs,
-            compactMode = false
-        )
+    @Composable
+    override fun Content(state: ChandWidgetState) {
+        WatchlistWidgetContent(state) { assets, prefs, max -> WidgetAssetSelection.watchlist(assets, prefs, max) }
     }
 }
 
-/**
- * Widget 3 (2x2 Compact Crypto Watch): 3-row compact BTC / ETH / USDT card,
- * mirroring the bottom-right Chand?! iOS widget.
- */
+/** Crypto widget (2x2, resizable): BTC / ETH / USDT / TON / SOL in the same responsive layouts. */
 class ChandCompactCryptoWidget : BaseChandGlanceWidget() {
-    @Composable
-    override fun Content(prefs: AppPreferences, snapshot: CachedMarketSnapshot?) {
-        val allAssets = snapshot?.assets.orEmpty()
-        val cryptoOrder = listOf("BTC", "ETH", "USDT", "TON", "SOL")
-        val cryptos = cryptoOrder.mapNotNull { id -> allAssets.firstOrNull { it.id == id } }.take(3)
-        val rows = cryptos.ifEmpty { allAssets.take(3) }
+    override val sizeMode: SizeMode = SizeMode.Responsive(WidgetLayoutSpec.RESPONSIVE_SIZES)
 
-        MultiRowWidgetContent(
-            rows = rows,
-            snapshotFreshness = snapshot?.freshness ?: DataFreshness.UNAVAILABLE,
-            updatedAtMillis = snapshot?.updatedAtMillis ?: 0L,
-            prefs = prefs,
-            compactMode = true
-        )
+    @Composable
+    override fun Content(state: ChandWidgetState) {
+        WatchlistWidgetContent(state) { assets, _, max -> WidgetAssetSelection.crypto(assets, max) }
     }
 }
 
-/**
- * Widget 4 (2x1 Compact Essential Strip): US Dollar, Euro, and 18K Gold with translucent glass support.
- */
+/** 2x1 ticker: one, two or three price tiles by width (hero asset, Tether, 18K gold); a list once tall. */
 class ChandCompact2x1Widget : BaseChandGlanceWidget() {
     override val sizeMode: SizeMode = SizeMode.Exact
 
     @Composable
-    override fun Content(prefs: AppPreferences, snapshot: CachedMarketSnapshot?) {
-        val allAssets = snapshot?.assets.orEmpty()
-        val essentialIds = listOf("USD", "EUR", "GOLD_18K")
-        val rows = essentialIds.mapNotNull { targetId ->
-            allAssets.firstOrNull { it.id == targetId }
-        }
-
-        Compact2x1WidgetContent(
-            rows = rows,
-            snapshotFreshness = snapshot?.freshness ?: DataFreshness.UNAVAILABLE,
-            updatedAtMillis = snapshot?.updatedAtMillis ?: 0L,
-            prefs = prefs
-        )
+    override fun Content(state: ChandWidgetState) {
+        TickerWidgetContent(state)
     }
 }
 
-@Composable
-private fun Compact2x1WidgetContent(
-    rows: List<MarketAsset>,
-    snapshotFreshness: DataFreshness,
-    updatedAtMillis: Long,
-    prefs: AppPreferences
-) {
-    val size = LocalSize.current
-    val isFa = prefs.language == AppLanguage.FA
-    val isTall = size.height >= 92.dp
-    val showFullDelta = size.width >= 165.dp || isTall
-    val effectiveFreshness = WidgetStatusHelper.resolveFreshness(
-        displayedAssets = rows,
-        snapshotFreshness = snapshotFreshness,
-        updatedAtMillis = updatedAtMillis
-    )
-    val ageTier = WidgetStatusHelper.resolveFreshnessAgeTier(
-        displayedAssets = rows,
-        updatedAtMillis = updatedAtMillis
-    )
-    val statusLabel = WidgetStatusHelper.formatWidgetStatusWithAge(
-        freshness = effectiveFreshness,
-        displayedAssets = rows,
-        updatedAtMillis = updatedAtMillis,
-        language = prefs.language,
-        usePersianDigits = prefs.usePersianDigits
-    )
-    val dividerColor = if (prefs.widgetTranslucent) WidgetColors.glassDivider else WidgetColors.solidDivider
-
-    Box(
-        modifier = GlanceModifier
-            .fillMaxSize()
-            .background(ImageProvider(widgetBackgroundDrawableRes(prefs)))
-            .padding(
-                horizontal = if (isTall) 12.dp else 10.dp,
-                vertical = if (isTall) 8.dp else 5.dp
-            )
-            .clickable(actionStartActivity<MainActivity>())
-    ) {
-        if (rows.isEmpty()) {
-            Box(
-                modifier = GlanceModifier
-                    .fillMaxSize()
-                    .clickable(actionRunCallback<RefreshAllWidgetsAction>()),
-                contentAlignment = Alignment.Center
-            ) {
-                Text(
-                    text = if (isFa) "دلار • یورو • طلا (لمس)" else "USD • EUR • GOLD",
-                    style = TextStyle(
-                        color = WidgetColors.sub,
-                        fontSize = 11.sp,
-                        fontWeight = FontWeight.Medium
-                    ),
-                    maxLines = 1
-                )
-            }
-        } else {
-            Column(
-                modifier = GlanceModifier.fillMaxSize(),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                rows.forEachIndexed { idx, asset ->
-                    val rowUnavailable = asset.freshness == DataFreshness.UNAVAILABLE || !asset.hasUsablePrimaryPrice
-                    val trendDirection = resolvePriceTrend(
-                        changeAmount = asset.change24hToman,
-                        changePct = asset.change24hPercent,
-                        hasChangeData = !rowUnavailable
-                    )
-                    val trendColor = WidgetColors.trendColor(trendDirection)
-                    val shortLabel = when (asset.id) {
-                        "USD" -> if (isFa) "دلار" else "USD"
-                        "EUR" -> if (isFa) "یورو" else "EUR"
-                        "GOLD_18K" -> if (isFa) "طلا" else "GOLD"
-                        else -> asset.symbol
-                    }
-                    val arrowSymbol = when {
-                        rowUnavailable -> "—"
-                        trendDirection == PriceTrendDirection.UP -> "↑"
-                        trendDirection == PriceTrendDirection.DOWN -> "↓"
-                        else -> "•"
-                    }
-
-                    Row(
-                        modifier = GlanceModifier
-                            .fillMaxWidth()
-                            .defaultWeight(),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            modifier = GlanceModifier.clickable(actionRunCallback<RefreshAllWidgetsAction>())
-                        ) {
-                            Text(
-                                text = asset.badgeText,
-                                style = TextStyle(fontSize = if (isTall) 13.sp else 11.sp)
-                            )
-                            Spacer(modifier = GlanceModifier.width(4.dp))
-                            Text(
-                                text = shortLabel,
-                                style = TextStyle(
-                                    color = WidgetColors.sub,
-                                    fontSize = if (isTall) 12.sp else 10.sp,
-                                    fontWeight = FontWeight.Bold
-                                ),
-                                maxLines = 1
-                            )
-                        }
-
-                        Spacer(modifier = GlanceModifier.defaultWeight())
-
-                        if (showFullDelta) {
-                            Text(
-                                text = if (rowUnavailable) {
-                                    "—"
-                                } else {
-                                    NumberFormatters.formatDeltaWithArrow(
-                                        asset.change24hToman,
-                                        asset.change24hPercent,
-                                        prefs.usePersianDigits
-                                    )
-                                },
-                                style = TextStyle(
-                                    color = trendColor,
-                                    fontSize = if (isTall) 10.sp else 9.sp,
-                                    fontWeight = FontWeight.Medium
-                                ),
-                                maxLines = 1
-                            )
-                            Spacer(modifier = GlanceModifier.width(5.dp))
-                        } else {
-                            Text(
-                                text = arrowSymbol,
-                                style = TextStyle(
-                                    color = trendColor,
-                                    fontSize = 10.sp,
-                                    fontWeight = FontWeight.Bold
-                                ),
-                                maxLines = 1
-                            )
-                            Spacer(modifier = GlanceModifier.width(3.dp))
-                        }
-
-                        Text(
-                            text = if (rowUnavailable) {
-                                "—"
-                            } else {
-                                NumberFormatters.formatCardPrice(
-                                    asset.priceToman,
-                                    prefs.usePersianDigits
-                                )
-                            },
-                            style = TextStyle(
-                                color = WidgetColors.title,
-                                fontSize = if (isTall) 13.sp else 11.sp,
-                                fontWeight = FontWeight.Bold
-                            ),
-                            maxLines = 1
-                        )
-                    }
-
-                    if (isTall && idx < rows.lastIndex) {
-                        Box(
-                            modifier = GlanceModifier
-                                .fillMaxWidth()
-                                .height(1.dp)
-                                .background(dividerColor)
-                        ) {}
-                    }
-                }
-                if (isTall && statusLabel.isNotBlank()) {
-                    Row(
-                        modifier = GlanceModifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Spacer(modifier = GlanceModifier.defaultWeight())
-                        Text(
-                            text = statusLabel,
-                            style = TextStyle(
-                                color = WidgetColors.freshnessStatusColor(effectiveFreshness, ageTier),
-                                fontSize = 8.sp,
-                                fontWeight = FontWeight.Medium
-                            ),
-                            maxLines = 1
-                        )
-                    }
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun MultiRowWidgetContent(
-    rows: List<MarketAsset>,
-    snapshotFreshness: DataFreshness,
-    updatedAtMillis: Long,
-    prefs: AppPreferences,
-    compactMode: Boolean
-) {
-    val isFa = prefs.language == AppLanguage.FA
-    val effectiveFreshness = WidgetStatusHelper.resolveFreshness(
-        displayedAssets = rows,
-        snapshotFreshness = snapshotFreshness,
-        updatedAtMillis = updatedAtMillis
-    )
-    val ageTier = WidgetStatusHelper.resolveFreshnessAgeTier(
-        displayedAssets = rows,
-        updatedAtMillis = updatedAtMillis
-    )
-    val statusLabel = WidgetStatusHelper.formatWidgetStatusWithAge(
-        freshness = effectiveFreshness,
-        displayedAssets = rows,
-        updatedAtMillis = updatedAtMillis,
-        language = prefs.language,
-        usePersianDigits = prefs.usePersianDigits
-    )
-    val dividerColor = if (prefs.widgetTranslucent) WidgetColors.glassDivider else WidgetColors.solidDivider
-    val badgeBg = if (prefs.widgetTranslucent) WidgetColors.glassBadgeBg else WidgetColors.solidBadgeBg
-
-    Box(
-        modifier = GlanceModifier
-            .fillMaxSize()
-            .background(ImageProvider(widgetBackgroundDrawableRes(prefs)))
-            .padding(horizontal = 14.dp, vertical = 9.dp)
-            .clickable(actionStartActivity<MainActivity>())
-    ) {
-        if (rows.isEmpty()) {
-            Box(
-                modifier = GlanceModifier
-                    .fillMaxSize()
-                    .clickable(actionRunCallback<RefreshAllWidgetsAction>()),
-                contentAlignment = Alignment.Center
-            ) {
-                Text(
-                    text = if (isFa) "برای دریافت نرخ لمس کنید" else "Tap to load rates",
-                    style = TextStyle(color = WidgetColors.sub, fontSize = 12.sp)
-                )
-            }
-        } else {
-            Column(
-                modifier = GlanceModifier.fillMaxSize(),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                rows.forEachIndexed { idx, asset ->
-                    val rowUnavailable = asset.freshness == DataFreshness.UNAVAILABLE || !asset.hasUsablePrimaryPrice
-                    val hasChange = !rowUnavailable && (!asset.isUsdPerBarrel || asset.isChange24hAvailable)
-                    val trendDirection = resolvePriceTrend(
-                        changeAmount = if (asset.isUsdPerBarrel) asset.change24hUsd else asset.change24hToman,
-                        changePct = asset.change24hPercent,
-                        hasChangeData = hasChange
-                    )
-                    Row(
-                        modifier = GlanceModifier
-                            .fillMaxWidth()
-                            .defaultWeight(),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Box(
-                            modifier = GlanceModifier
-                                .size(if (compactMode) 22.dp else 24.dp)
-                                .background(badgeBg)
-                                .cornerRadius(12.dp)
-                                .clickable(actionRunCallback<RefreshAllWidgetsAction>()),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Text(
-                                text = asset.badgeText,
-                                style = TextStyle(fontSize = if (compactMode) 12.sp else 14.sp)
-                            )
-                        }
-                        Spacer(modifier = GlanceModifier.width(8.dp))
-                        Text(
-                            text = asset.symbol,
-                            style = TextStyle(
-                                color = WidgetColors.title,
-                                fontSize = if (compactMode) 13.sp else 14.sp,
-                                fontWeight = FontWeight.Medium
-                            ),
-                            maxLines = 1
-                        )
-                        Spacer(modifier = GlanceModifier.defaultWeight())
-                        Column(horizontalAlignment = Alignment.End) {
-                            Text(
-                                text = when {
-                                    rowUnavailable -> "—"
-                                    asset.isUsdPerBarrel && !asset.isChange24hAvailable -> "—"
-                                    asset.isUsdPerBarrel -> NumberFormatters.formatPercent(asset.change24hPercent, prefs.usePersianDigits)
-                                    else -> NumberFormatters.formatDeltaWithArrow(
-                                        asset.change24hToman,
-                                        asset.change24hPercent,
-                                        prefs.usePersianDigits
-                                    )
-                                },
-                                style = TextStyle(
-                                    color = WidgetColors.trendColor(trendDirection),
-                                    fontSize = 10.sp,
-                                    fontWeight = FontWeight.Medium
-                                ),
-                                maxLines = 1
-                            )
-                            Text(
-                                text = when {
-                                    rowUnavailable -> "—"
-                                    asset.isUsdPerBarrel -> NumberFormatters.formatUsd(asset.priceUsd ?: 0.0, prefs.usePersianDigits)
-                                    else -> NumberFormatters.formatCardPrice(
-                                        asset.priceToman,
-                                        prefs.usePersianDigits
-                                    )
-                                },
-                                style = TextStyle(
-                                    color = WidgetColors.title,
-                                    fontSize = if (compactMode) 14.sp else 15.sp,
-                                    fontWeight = FontWeight.Bold
-                                ),
-                                maxLines = 1
-                            )
-                        }
-                    }
-                    if (idx < rows.lastIndex) {
-                        Box(
-                            modifier = GlanceModifier
-                                .fillMaxWidth()
-                                .height(1.dp)
-                                .background(dividerColor)
-                        ) {}
-                    }
-                }
-                if (statusLabel.isNotBlank()) {
-                    Row(
-                        modifier = GlanceModifier
-                            .fillMaxWidth()
-                            .padding(top = 2.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Spacer(modifier = GlanceModifier.defaultWeight())
-                        Text(
-                            text = statusLabel,
-                            style = TextStyle(
-                                color = WidgetColors.freshnessStatusColor(effectiveFreshness, ageTier),
-                                fontSize = 9.sp,
-                                fontWeight = FontWeight.Medium
-                            ),
-                            maxLines = 1
-                        )
-                    }
-                }
-            }
-        }
-    }
-}
-
+/**
+ * The widgets' refresh button. Marks the refresh as running (the widgets draw a spinner), runs the same
+ * sync the periodic worker runs, then always clears the marker and repaints - even when the sync fails
+ * or is cancelled - so the spinner cannot outlive the refresh.
+ */
 class RefreshAllWidgetsAction : ActionCallback {
     override suspend fun onAction(
         context: Context,
@@ -1040,16 +456,20 @@ class RefreshAllWidgetsAction : ActionCallback {
         parameters: ActionParameters
     ) {
         val appContext = context.applicationContext
+        WidgetRefreshState.markStarted()
         try {
             WidgetSyncCoordinator.registerConnectivityMonitor(appContext)
-            val ok = WidgetSyncCoordinator.syncWidgetsNow(appContext, force = true)
-            if (!ok) {
-                WidgetSyncCoordinator.updateAllWidgets(appContext)
-            }
+            runCatching { WidgetSyncCoordinator.updateAllWidgets(appContext) }
+            WidgetSyncCoordinator.syncWidgetsNow(appContext, force = true)
         } catch (ce: CancellationException) {
             throw ce
         } catch (_: Throwable) {
-            WidgetSyncCoordinator.updateAllWidgets(appContext)
+            // The finally block repaints with whatever the cache holds.
+        } finally {
+            WidgetRefreshState.markFinished()
+            withContext(NonCancellable) {
+                runCatching { WidgetSyncCoordinator.updateAllWidgets(appContext) }
+            }
         }
     }
 }
@@ -1069,7 +489,9 @@ class ChandLockScreenWidget : BaseChandGlanceWidget() {
     override val sizeMode: SizeMode = SizeMode.Exact
 
     @Composable
-    override fun Content(prefs: AppPreferences, snapshot: CachedMarketSnapshot?) {
+    override fun Content(state: ChandWidgetState) {
+        val prefs = state.prefs
+        val snapshot = state.snapshot
         val allAssets = snapshot?.assets.orEmpty()
         val hero = allAssets.firstOrNull { it.id == "USD" }
             ?: allAssets.firstOrNull { it.id in prefs.pinnedIds }
