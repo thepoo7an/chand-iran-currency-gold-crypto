@@ -120,7 +120,7 @@ class MarketRepository(
     /** One refresh cycle. Only [refreshMarket] calls it, inside its single-flight block. */
     private suspend fun runRefreshCycle(manualBypass: Boolean, awaitWidgetUpdate: Boolean): MarketSyncResult {
         // The cooldown of a blocked provider must survive the process (the widget worker starts a
-        // fresh one every 30 minutes), so the recorded health is reloaded at the start of every cycle
+        // fresh one every 15 minutes), so the recorded health is reloaded at the start of every cycle
         // and written back after it - whatever the outcome. This stays inside the single-flight block
         // so a burst of concurrent refresh requests still performs exactly one cycle.
         runCatching { providerHealth?.restore(prefsRepo.loadProviderHealth()) }

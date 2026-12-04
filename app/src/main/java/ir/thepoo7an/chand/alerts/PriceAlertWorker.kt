@@ -9,7 +9,7 @@ import ir.thepoo7an.chand.model.DataFreshness
 import kotlinx.coroutines.CancellationException
 
 /**
- * Periodic WorkManager task (30-minute interval, NetworkType.CONNECTED) that evaluates
+ * Periodic WorkManager task (15-minute interval, NetworkType.CONNECTED) that evaluates
  * enabled price alerts against freshly fetched market rates.
  * Silently skips if offline or if providers return empty/unavailable data.
  */

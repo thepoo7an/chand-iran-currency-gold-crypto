@@ -91,7 +91,7 @@ object ProviderFailureKindSerializer : KSerializer<ProviderFailureKind> {
 
 /**
  * The last thing we know about one provider. Persisted, because a cooldown must survive the process:
- * the widget sync worker runs in a fresh process every 30 minutes and would otherwise forget that the
+ * the widget sync worker runs in a fresh process every 15 minutes and would otherwise forget that the
  * provider blocked us a minute ago.
  */
 @Serializable
@@ -121,7 +121,7 @@ class ProviderSuppressedException(
 object ProviderCooldownPolicy {
 
     /**
-     * Hard ceiling for any suppression. Long enough to cover the widget sync cycle (30 minutes) and to
+     * Hard ceiling for any suppression. Long enough to cover the widget sync cycle (15 minutes) and to
      * survive a user tapping refresh, short enough that a provider is retried on the next natural cycle.
      */
     const val MAX_COOLDOWN_MILLIS: Long = 30L * 60L * 1000L

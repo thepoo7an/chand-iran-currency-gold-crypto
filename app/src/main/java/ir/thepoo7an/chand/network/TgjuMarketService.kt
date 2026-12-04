@@ -117,6 +117,7 @@ class TgjuMarketService(
             "JPY" to "price_jpy",
             "SAR" to "price_sar",
             "IQD" to "price_iqd",
+            "AFN" to "price_afn",
             "GOLD_18K" to "geram18",
             "GOLD_24K" to "geram24",
             "GOLD_MESGHAL" to "mesghal",

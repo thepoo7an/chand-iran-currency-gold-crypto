@@ -113,7 +113,7 @@ The screenshots below were taken in the black **AMOLED** theme:
       <br/>
       <b>Price threshold alerts</b>
       <br/>
-      <sub>Toman upper and lower bounds, checked automatically every 30 minutes in the background</sub>
+      <sub>Toman upper and lower bounds, checked automatically every 15 minutes in the background</sub>
     </td>
     <td align="center" width="33%">
       <img src="docs/store-listing/screenshots/05-currency-converter.png" width="240" alt="Currency, gold, coin and crypto converter" />
@@ -141,10 +141,10 @@ The screenshots below were taken in the black **AMOLED** theme:
 <a id="features"></a>
 ## ✨ Features
 
-### 📊 1. 32 assets in 4 categories
+### 📊 1. 33 assets in 4 categories
 | Category | Count | Assets (symbol) | Unit and source |
 | :--- | :---: | :--- | :--- |
-| **Currencies** | **13** | US dollar (`USD`), euro (`EUR`), UAE dirham (`AED`), British pound (`GBP`), Kuwaiti dinar (`KWD`), Turkish lira (`TRY`), Canadian dollar (`CAD`), Swiss franc (`CHF`), Chinese yuan (`CNY`), Australian dollar (`AUD`), Japanese yen (`JPY`), Saudi riyal (`SAR`), Iraqi dinar (`IQD`) | Toman • Free-market dollar from `TGJU` (and, if unavailable, the median Tether price on `Wallex`/`Bitpin`/`Nobitex`); other currencies from `TGJU` or a `Frankfurter (ECB)`/`Currency-API`/`Open-ER` cross rate × dollar |
+| **Currencies** | **14** | US dollar (`USD`), euro (`EUR`), UAE dirham (`AED`), British pound (`GBP`), Kuwaiti dinar (`KWD`), Turkish lira (`TRY`), Canadian dollar (`CAD`), Swiss franc (`CHF`), Chinese yuan (`CNY`), Australian dollar (`AUD`), Japanese yen (`JPY`), Saudi riyal (`SAR`), Iraqi dinar (`IQD`), Afghan afghani (`AFN`) | Toman • Free-market dollar from `TGJU` (and, if unavailable, the median Tether price on `Wallex`/`Bitpin`/`Nobitex`); other currencies from `TGJU` or a `Frankfurter (ECB)`/`Currency-API`/`Open-ER` cross rate × dollar |
 | **Gold and coins** | **9** | 18K gold (`GRAM`), 24K gold (`GRAM24`), mesghal (`MESGHAL`), Emami coin (`SEKE`), Bahar Azadi coin (`BAHAR`), half coin (`HALF`), quarter coin (`QUARTER`), gram coin (`GERAMI`), global ounce (`XAU`) | Toman • Ounce from `Gold-API`, `Binance` (PAXG), `Currency-API` and `TGJU`; gold and coins from `TGJU` (18K and 24K gold and mesghal, when it is unavailable, from ounce × dollar). Gold and coin prices are compared against an `XAU × USD` benchmark and get a "check unit" label above a 20% deviation |
 | **Crude oil** | **2** | Brent (`BRENT`) and West Texas Intermediate (`WTI`) | US dollars per barrel (`USD/bbl`) from `Yahoo Finance`, `CNBC` and, if a key is configured, `EIA`; an estimated Toman equivalent only when a valid dollar rate is available |
 | **Cryptocurrencies** | **8** | Tether (`USDT`, labelled `$1 peg`), Bitcoin (`BTC`), Ethereum (`ETH`), Toncoin (`TON`), Solana (`SOL`), `BNB`, XRP (`XRP`), Dogecoin (`DOGE`) | Toman • Tether from `Wallex`, `Bitpin` and `Nobitex`; the rest from `Wallex`, `Bitpin` and the `Binance` dollar price × Tether |
@@ -165,7 +165,7 @@ The screenshots below were taken in the black **AMOLED** theme:
 
 ### 🔔 4. Price alerts (WorkManager)
 - Set an upper and/or lower Toman bound for each asset; stored only on the phone (`DataStore`).
-- Checked every **30 minutes** in the background (with internet) and also after every successful rate fetch.
+- Checked every **15 minutes** in the background (with internet) and also after every successful rate fetch.
 - Each crossing triggers only one notification (**hysteresis**), and the alert re-arms when the price returns inside the range; manual re-activation and a **test notification** are also available on the alerts screen.
 
 ### 🧩 5. Five Jetpack Glance widgets
@@ -177,7 +177,7 @@ The screenshots below were taken in the black **AMOLED** theme:
 
 > **Glass background:** can be turned off for the four home screen widgets, and its opacity is `50%`, `70%` (default) or `85%`.
 
-> **Widget updates:** widgets refresh when the internet connection comes back (`NetworkCallback`), and a periodic `WorkManager` job updates them every 30 minutes.
+> **Widget updates:** widgets refresh when the internet connection comes back (`NetworkCallback`), and a periodic `WorkManager` job updates them every 15 minutes.
 
 ### 🎨 6. Appearance, converter and settings
 - **3 themes:** black **AMOLED** (default), dark and light.
