@@ -25,7 +25,10 @@ internal object FiatPriceMapper {
         MarketPriceMapper.FiatSpec("AUD", "AUD", "دلار استرالیا", "Australian Dollar", "🇦🇺", 0xFF06B6D4, "price_aud", "AUD"),
         MarketPriceMapper.FiatSpec("JPY", "JPY", "ین ژاپن", "Japanese Yen", "🇯🇵", 0xFFFB7185, "price_jpy", "JPY"),
         MarketPriceMapper.FiatSpec("SAR", "SAR", "ریال عربستان", "Saudi Riyal", "🇸🇦", 0xFF22C55E, "price_sar", "SAR"),
-        MarketPriceMapper.FiatSpec("IQD", "IQD", "دینار عراق", "Iraqi Dinar", "🇮🇶", 0xFF84CC16, "price_iqd", "IQD")
+        MarketPriceMapper.FiatSpec("IQD", "IQD", "دینار عراق", "Iraqi Dinar", "🇮🇶", 0xFF84CC16, "price_iqd", "IQD"),
+        // TGJU `price_afn` is Rial per **one** afghani (live 2026-12-04: 45,120 Rial = 4,512 Toman, while
+        // USD 294,050 Toman / 66.54 AFN per USD = 4,419 Toman), so it takes the standard Rial -> Toman scale.
+        MarketPriceMapper.FiatSpec("AFN", "AFN", "افغانی افغانستان", "Afghan Afghani", "🇦🇫", 0xFFA855F7, "price_afn", "AFN")
     )
 
     fun computeUsdtMedianToman(

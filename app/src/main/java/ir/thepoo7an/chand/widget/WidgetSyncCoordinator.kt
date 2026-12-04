@@ -45,14 +45,15 @@ import java.util.concurrent.atomic.AtomicLong
  * Coordinates instant widget & market updates whenever the device connects to the internet.
  * Uses a persistent default NetworkCallback while the process is alive, schedules a one-shot
  * `JobScheduler` task with NETWORK_TYPE_ANY while offline so Android wakes the widget sync the
- * moment connectivity returns, and keeps the 30-minute periodic refresh in a **persisted
+ * moment connectivity returns, and keeps the 15-minute periodic refresh in a **persisted
  * WorkManager** job so it survives reboots.
  */
 object WidgetSyncCoordinator {
 
     const val CONNECTIVITY_JOB_ID = 7401
     const val PERIODIC_WORK_NAME = "chand_widget_periodic_sync"
-    private const val PERIODIC_SYNC_INTERVAL_MINUTES = 30L
+    /** Background widget refresh period; 15 minutes is WorkManager's minimum periodic interval. */
+    internal const val PERIODIC_SYNC_INTERVAL_MINUTES = 15L
     private const val MIN_SYNC_GAP_MS = 8_000L
 
     private data class WidgetBinding(
@@ -204,7 +205,7 @@ object WidgetSyncCoordinator {
         return syncDeduplicator.execute("widget_sync") {
             // Hoisted out of the try: the failure path must be able to report the outcome too.
             val prefsRepo = PreferencesRepository(appContext)
-            // This runs in a fresh process every 30 minutes, so the cooldown of a provider that refused
+            // This runs in a fresh process every 15 minutes, so the cooldown of a provider that refused
             // us must be reloaded before the cycle and written back after it - the same contract the
             // in-app refresh honours.
             runCatching { ProviderHealth.registry.restore(prefsRepo.loadProviderHealth()) }
@@ -318,10 +319,11 @@ object WidgetSyncCoordinator {
     }
 
     /**
-     * Schedules the 30-minute background widget refresh through WorkManager so it is persisted
+     * Schedules the 15-minute background widget refresh through WorkManager so it is persisted
      * across reboots and app upgrades (`JobScheduler` with `setPersisted(false)` is not).
-     * `ExistingPeriodicWorkPolicy.KEEP` preserves the running window, matching the previous
-     * "already scheduled -> do nothing" behaviour.
+     * `ExistingPeriodicWorkPolicy.UPDATE` keeps the enqueued work (and its timing) but applies the
+     * current period, so an install upgraded from the 30-minute schedule moves to 15 minutes instead
+     * of keeping the old request forever (`KEEP` would).
      */
     fun schedulePeriodicWidgetSync(context: Context) {
         val appContext = context.applicationContext
@@ -339,7 +341,7 @@ object WidgetSyncCoordinator {
 
             WorkManager.getInstance(appContext).enqueueUniquePeriodicWork(
                 PERIODIC_WORK_NAME,
-                ExistingPeriodicWorkPolicy.KEEP,
+                ExistingPeriodicWorkPolicy.UPDATE,
                 request
             )
         }

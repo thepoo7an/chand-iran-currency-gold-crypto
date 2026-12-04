@@ -10,13 +10,14 @@ import ir.thepoo7an.chand.model.PriceAlert
 import java.util.concurrent.TimeUnit
 
 /**
- * Schedules or cancels the 30-minute [PriceAlertWorker] periodic job.
+ * Schedules or cancels the 15-minute [PriceAlertWorker] periodic job.
  * Never schedules background work unless at least one alert is enabled.
  */
 object PriceAlertScheduler {
 
     const val WORK_NAME = "chand_price_alerts_periodic"
-    const val CHECK_INTERVAL_MINUTES = 30L
+    /** 15 minutes is WorkManager's minimum periodic interval. */
+    const val CHECK_INTERVAL_MINUTES = 15L
 
     fun syncSchedule(context: Context, alerts: List<PriceAlert>) {
         if (alerts.any { it.isEnabled }) {

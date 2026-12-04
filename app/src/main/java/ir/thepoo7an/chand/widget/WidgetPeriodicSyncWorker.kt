@@ -7,7 +7,7 @@ import ir.thepoo7an.chand.util.AppLog
 import kotlinx.coroutines.CancellationException
 
 /**
- * 30-minute periodic widget refresh backed by **WorkManager** instead of `JobScheduler`.
+ * 15-minute periodic widget refresh backed by **WorkManager** instead of `JobScheduler`.
  *
  * `JobScheduler` jobs created with `setPersisted(false)` are dropped on reboot, which silently
  * stopped the documented background widget sync until the app was opened again. WorkManager
@@ -29,7 +29,7 @@ class WidgetPeriodicSyncWorker(
                 Result.success()
             } else {
                 // Offline or providers unreachable: let WorkManager back off and try again
-                // instead of burning the next 30-minute window.
+                // instead of burning the next 15-minute window.
                 Result.retry()
             }
         } catch (ce: CancellationException) {
