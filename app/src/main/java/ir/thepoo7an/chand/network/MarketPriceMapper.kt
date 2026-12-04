@@ -24,7 +24,7 @@ import ir.thepoo7an.chand.model.SourceCandidateRecord
  *    (`Wallex` -> `Bitpin` -> `Nobitex`) -> 4) Cached USD anchor (`CACHED`) ->
  *    5) Baseline offline reference (`UNAVAILABLE`).
  * 2. **Global Fiat Currencies (`EUR`, `AED`, `GBP`, ...)**:
- *    1) TGJU direct Toman quote (`price_*`, normalized for 100-unit JPY / 1000-unit IQD) ->
+ *    1) TGJU direct Toman quote (`price_*`, normalized for 100-unit JPY) ->
  *    2) Cross-source FX consensus (`Frankfurter ECB` -> `Fawazahmed0 Currency-API` -> `Open ExchangeRate-API`)
  *       combined with free-market `USD/TMN` (`usdToman / fxPerUsd`).
  * 3. **Cryptocurrencies (`USDT`, `BTC`, `ETH`, ...)**:

@@ -7,6 +7,7 @@ import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import ir.thepoo7an.chand.DistributionChannel
 import ir.thepoo7an.chand.data.MarketRepository
+import ir.thepoo7an.chand.data.AutoRefreshPolicy
 import ir.thepoo7an.chand.data.SnapshotPolicy
 import ir.thepoo7an.chand.data.SpreadSamplePolicy
 import ir.thepoo7an.chand.data.SpreadSummary
@@ -374,9 +375,18 @@ class MarketViewModel(
                 .distinctUntilChanged()
                 .collectLatest { effectiveIntervalSec ->
                     if (effectiveIntervalSec <= 0) return@collectLatest
+                    val intervalMillis = effectiveIntervalSec * 1000L
+                    // First poll is due one interval after the prices on screen were fetched (at once after a
+                    // long background stay), not one full interval after the resume.
+                    var nextDelayMillis = AutoRefreshPolicy.firstDelayMillis(
+                        intervalMillis = intervalMillis,
+                        lastUpdatedMillis = (_uiState.value as? MarketUiState.Ready)?.lastUpdatedMillis,
+                        nowMillis = clockMillis()
+                    )
                     while (isActive) {
-                        delay(effectiveIntervalSec * 1000L)
+                        delay(nextDelayMillis)
                         refreshNow(silent = true)
+                        nextDelayMillis = intervalMillis
                     }
                 }
         }

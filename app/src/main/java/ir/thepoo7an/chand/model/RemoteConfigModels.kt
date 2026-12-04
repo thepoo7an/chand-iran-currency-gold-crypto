@@ -29,7 +29,15 @@ data class RemoteEndpointsConfig(
     val currencyCdnUrlTemplates: List<String> = emptyList(),
     val oilYahooChartUrlTemplates: List<String> = emptyList(),
     val oilCnbcQuotesUrl: String = "",
-    val oilEiaSpotUrl: String = ""
+    val oilEiaSpotUrl: String = "",
+    /**
+     * Extra places the **next** live config may be fetched from (for example a copy on an Iranian host),
+     * tried after the user's own URL and before jsDelivr / raw.githubusercontent.com. A mirror is only ever
+     * learned from a config that already passed the signature check, every document fetched from it is
+     * verified the same way, and a mirror document older than the running config is skipped. Empty (the
+     * default) adds nothing.
+     */
+    val liveConfigMirrorUrls: List<String> = emptyList()
 )
 
 /**

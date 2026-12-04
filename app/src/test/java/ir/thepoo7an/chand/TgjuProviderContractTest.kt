@@ -152,7 +152,8 @@ class TgjuProviderContractTest {
     fun `the unit scale follows the slug`() {
         assertEquals(0.1, TgjuMarketService.tableScaleForSlug("price_dollar_rl"), 0.0)
         assertEquals(0.001, TgjuMarketService.tableScaleForSlug("price_jpy"), 0.0)
-        assertEquals(0.0001, TgjuMarketService.tableScaleForSlug("price_iqd"), 0.0)
+        // TGJU quotes IQD per one dinar (live 2026-12-04), so it takes the standard Rial -> Toman scale.
+        assertEquals(0.1, TgjuMarketService.tableScaleForSlug("price_iqd"), 0.0)
         assertEquals(1.0, TgjuMarketService.tableScaleForSlug(" ONS "), 0.0)
 
         val jpy = TgjuMarketService.parseTablePayload(fixture("summary_table.json"), slug = "price_jpy")

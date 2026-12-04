@@ -4,6 +4,7 @@ import ir.thepoo7an.chand.model.AssetCategory
 import ir.thepoo7an.chand.network.MarketPriceMapper
 import ir.thepoo7an.chand.network.TomanRateBasis
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -95,7 +96,7 @@ class PriceMappingTest {
     }
 
     @Test
-    fun `mapFiatAsset converts FX cross rates and normalizes 100-unit JPY and 1000-unit IQD`() {
+    fun `mapFiatAsset converts FX cross rates, normalizes 100-unit JPY and keeps per-dinar IQD`() {
         val usdToman = 70_000.0
         val eurSpec = MarketPriceMapper.SUPPORTED_FIATS.first { it.id == "EUR" }
 
@@ -142,11 +143,12 @@ class PriceMappingTest {
             spec = iqdSpec,
             usdToman = usdToman,
             usdChangePct = 0.0,
+            // TGJU quotes the dinar per one unit: 53.4 Toman per IQD = 70,000 / 1,310.
             tgjuQuote = MarketPriceMapper.TgjuQuote(
-                priceToman = 53_400.0,
-                openToman = 53_400.0,
-                highToman = 53_500.0,
-                lowToman = 53_300.0,
+                priceToman = 53.4,
+                openToman = 53.4,
+                highToman = 53.5,
+                lowToman = 53.3,
                 changeToman = 0.0,
                 changePct = 0.0
             ),
@@ -156,6 +158,7 @@ class PriceMappingTest {
         )
         assertNotNull(normalizedIqd)
         assertEquals(53.4, normalizedIqd!!.priceToman, 0.1)
+        assertFalse(normalizedIqd.disputed)
     }
 
     @Test

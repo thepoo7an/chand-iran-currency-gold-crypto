@@ -14,7 +14,7 @@ was measured from an Iranian IP by this project yet (the observations below come
 | `api.tgju.org` | TGJU daily tables: multi-day history, USD fallback when `ajax.json` fails | Iranian service. |
 | `api.wallex.ir` | Wallex quotes (USDT/Toman, crypto Toman + USDT), 24h sparklines, charts | Iranian exchange. |
 | `api.bitpin.ir` | Bitpin tickers, PAXG candles (gold-token fallback) | Iranian exchange. |
-| `apiv2.nobitex.ir` | Nobitex `/market/stats`, `/v3/orderbook`, UDF history | Iranian exchange. `api.nobitex.ir` (old v2 host) answered **403** to a non-Iranian IP on 2026-12-03 while `apiv2` answered 200. |
+| `apiv2.nobitex.ir` | Nobitex `/market/stats` (crypto and USDT/Toman), UDF history; `/v3/orderbook` is no longer called by the live refresh | Iranian exchange. `api.nobitex.ir` (old v2 host) answered **403** to a non-Iranian IP on 2026-12-03 while `apiv2` answered 200. |
 | `api.binance.com` | Optional crypto quotes, klines, PAXG 24h shape, **TON** | Binance bars users located in Iran (prohibited-countries list; https://www.binance.com/en/blog/compliance/6264258296613630636) and enforces IP checks for IR on its Web3 API (https://web3.binance.com/en/dev-docs/web3-api-prohibited-regions); restricted locations get HTTP 451 (https://dev.binance.vision/t/error-restricted-location-according-b-eligibility/15746). Iranian-side filtering: unverified. |
 | `api.coingecko.com` | Crypto history fallback (charts) | Iran is on CoinGecko's Excluded Countries list (https://support.coingecko.com/articles/1193865412-excluded-countries-list); its ToS forbid access from there. Technical block: unverified. |
 | `api.frankfurter.app`, `api.frankfurter.dev` | FX rates (fiat cross-check when TGJU fails), 24h FX history | Unverified. |
@@ -51,8 +51,18 @@ was measured from an Iranian IP by this project yet (the observations below come
 - **WTI**: Yahoo/CNBC/EIA only; TGJU's `oil` row is stale (monthly).
 - **Oil charts** (Brent and WTI history): Yahoo only.
 - **Live config**: jsDelivr and raw.githubusercontent.com (plus an optional user URL). The config is
-  signed, so a mirror on an Iranian host (for example ArvanCloud or Liara object storage) could be added as
-  another candidate URL without weakening anything: the signature check is the trust anchor.
+  signed, so a running config can now name mirrors in `endpoints.liveConfigMirrorUrls` (for example a copy
+  on ArvanCloud or Liara object storage); they are tried before jsDelivr, every document is still
+  signature-checked, and a mirror document older than the running config is skipped. None is configured yet:
+  a mirror needs a host the maintainer has set up.
 - **Updates**: api.github.com plus GitHub's release-asset CDN. An Iranian mirror would need its host added
   to the updater's trusted hosts in a release build; the SHA-256 and signing-certificate checks would still
   protect the APK. Store builds (Bazaar/Myket) avoid the problem entirely.
+
+## Measured 2026-12-04 (non-Iranian IP)
+
+- `apiv2.nobitex.ir/v3/orderbook/USDTIRT` and `/market/udf/history?symbol=USDTIRT` answered **403** (ArvanCloud)
+  while `BTCIRT`/`ETHIRT` and `/market/stats` answered 200, so the live refresh takes Nobitex USDT from
+  `/market/stats`. From inside Iran: unverified.
+- Response times from the sandbox: Nobitex stats 0.9 s, Wallex UDF 0.9 s, TGJU `ajax.json` 1.0 s (185 KB, 26 KB
+  gzipped), Bitpin tickers 1.6 s (174 KB / 35 KB), Wallex markets 2.0 s (444 KB / 56 KB); foreign FX hosts 0.5-0.7 s.

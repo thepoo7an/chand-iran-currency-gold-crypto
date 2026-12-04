@@ -38,7 +38,9 @@ class MarketRemoteDataSource(
     private val coinGeckoApi: CoinGeckoMarketService = CoinGeckoMarketService(client, health = health),
     private val tgjuApi: TgjuMarketService = TgjuMarketService(client, health = health),
     /** How long one live refresh may wait before it publishes what it already has. */
-    private val liveBudget: LiveFetchBudget = LiveFetchBudget()
+    private val liveBudget: LiveFetchBudget = LiveFetchBudget(),
+    /** Remembers sparklines, daily tables and FX rates between refreshes (see [LiveExtrasMemo]). */
+    private val extrasMemo: LiveExtrasMemo = LiveExtrasMemo()
 ) : MarketDataSource {
 
     private val liveMarketDeduplicator = InFlightRequestDeduplicator<String, RemoteFetchResult>()
@@ -187,47 +189,124 @@ class MarketRemoteDataSource(
                 val tgjuDeferred = asyncWithinBudget { fetchTgjuQuotes(nowMillis) }
                 val wallexDeferred = asyncWithinBudget { fetchWallexQuotes(nowMillis) }
                 val bitpinDeferred = asyncWithinBudget { fetchBitpinQuotes(nowMillis) }
-                val nobitexUsdtDeferred = asyncWithinBudget { fetchNobitexOrderbook("USDTIRT", nowMillis) }
+                // Nobitex USDT/Toman comes from the `usdt-rls` row of the one /market/stats call (its `latest` is
+                // the same last trade the order book reports). The separate /v3/orderbook/USDTIRT call is gone:
+                // it doubled the Nobitex requests per refresh, and Nobitex answers the USDTIRT order book and
+                // UDF history with a 403 to non-Iranian IPs (verified 2026-12-04 while BTCIRT/ETHIRT and
+                // /market/stats answered 200), which put the whole Nobitex provider - stats included - into the
+                // 30-minute block.
                 val nobitexStatsDeferred = asyncWithinBudget { nobitexApi.fetchMarketStats() }
                 val binanceDeferred = asyncWithinBudget { fetchBinanceQuotes(nowMillis, extraBinanceSymbols) }
-                val fxSnapshotDeferred = asyncWithinBudget { financialApi.fetchLiveUsdRateSnapshot(nowMillis) }
-                val goldSpotDeferred = asyncWithinBudget { financialApi.fetchLiveGoldSpotCandidate(nowMillis) }
+                // Slow-moving inputs are remembered between refreshes (LiveExtrasMemo): a 15-30 s foreground
+                // refresh then waits only for the quotes, and a filtered foreign FX host is not asked every cycle.
+                val memoPrefix = "cfg${liveConfig.configVersion}|"
+                val fxSnapshotDeferred = asyncWithinBudget {
+                    extrasMemo.getOrFetch<FinancialApiService.SourcedFxSnapshot>(
+                        key = "${memoPrefix}fx-latest",
+                        ttlMillis = LiveExtrasMemo.FX_SNAPSHOT_TTL_MILLIS,
+                        ttlEmptyMillis = LiveExtrasMemo.EMPTY_TTL_MILLIS,
+                        isEmpty = { it.consensusRates.isEmpty() && it.goldSpotXauCandidates.isEmpty() }
+                    ) { financialApi.fetchLiveUsdRateSnapshot(nowMillis) }
+                }
+                // The live XAU spot is never remembered; only a failed lookup is, so a filtered host is skipped.
+                val goldSpotDeferred = asyncWithinBudget {
+                    extrasMemo.getOrFetch<MarketPriceMapper.PriceCandidate?>(
+                        key = "${memoPrefix}gold-spot",
+                        ttlMillis = 0L,
+                        ttlEmptyMillis = LiveExtrasMemo.EMPTY_TTL_MILLIS,
+                        isEmpty = { it == null }
+                    ) { financialApi.fetchLiveGoldSpotCandidate(nowMillis) }
+                }
                 val oilBatchDeferred = asyncWithinBudget { oilApi.fetchLiveOilQuotes(nowMillis) }
 
                 val usdtSparkDeferred = asyncWithinBudget {
-                    fetchWallexUdfHistory("USDTTMN", TimeRange.H24, from24hSec, nowSec, AssetCategory.CRYPTO)
-                        .ifEmpty { fetchNobitexUdf("USDTIRT", TimeRange.H24, from24hSec, nowSec, AssetCategory.CRYPTO) }
+                    extrasMemo.getOrFetch<List<AssetHistoryPoint>>(
+                        key = "${memoPrefix}spark-USDT",
+                        ttlMillis = LiveExtrasMemo.SPARKLINE_TTL_MILLIS,
+                        ttlEmptyMillis = LiveExtrasMemo.EMPTY_TTL_MILLIS,
+                        isEmpty = { it.isEmpty() }
+                    ) {
+                        fetchWallexUdfHistory("USDTTMN", TimeRange.H24, from24hSec, nowSec, AssetCategory.CRYPTO)
+                            .ifEmpty { fetchNobitexUdf("USDTIRT", TimeRange.H24, from24hSec, nowSec, AssetCategory.CRYPTO) }
+                    }
                 }
                 val btcSparkDeferred = asyncWithinBudget {
-                    fetchWallexUdfHistory("BTCTMN", TimeRange.H24, from24hSec, nowSec, AssetCategory.CRYPTO)
-                        .ifEmpty { fetchNobitexUdf("BTCIRT", TimeRange.H24, from24hSec, nowSec, AssetCategory.CRYPTO) }
-                        .ifEmpty { fetchBinanceKlines("BTCUSDT", TimeRange.H24, AssetCategory.CRYPTO) }
+                    extrasMemo.getOrFetch<List<AssetHistoryPoint>>(
+                        key = "${memoPrefix}spark-BTC",
+                        ttlMillis = LiveExtrasMemo.SPARKLINE_TTL_MILLIS,
+                        ttlEmptyMillis = LiveExtrasMemo.EMPTY_TTL_MILLIS,
+                        isEmpty = { it.isEmpty() }
+                    ) {
+                        fetchWallexUdfHistory("BTCTMN", TimeRange.H24, from24hSec, nowSec, AssetCategory.CRYPTO)
+                            .ifEmpty { fetchNobitexUdf("BTCIRT", TimeRange.H24, from24hSec, nowSec, AssetCategory.CRYPTO) }
+                            .ifEmpty { fetchBinanceKlines("BTCUSDT", TimeRange.H24, AssetCategory.CRYPTO) }
+                    }
                 }
                 val ethSparkDeferred = asyncWithinBudget {
-                    fetchWallexUdfHistory("ETHTMN", TimeRange.H24, from24hSec, nowSec, AssetCategory.CRYPTO)
-                        .ifEmpty { fetchNobitexUdf("ETHIRT", TimeRange.H24, from24hSec, nowSec, AssetCategory.CRYPTO) }
-                        .ifEmpty { fetchBinanceKlines("ETHUSDT", TimeRange.H24, AssetCategory.CRYPTO) }
+                    extrasMemo.getOrFetch<List<AssetHistoryPoint>>(
+                        key = "${memoPrefix}spark-ETH",
+                        ttlMillis = LiveExtrasMemo.SPARKLINE_TTL_MILLIS,
+                        ttlEmptyMillis = LiveExtrasMemo.EMPTY_TTL_MILLIS,
+                        isEmpty = { it.isEmpty() }
+                    ) {
+                        fetchWallexUdfHistory("ETHTMN", TimeRange.H24, from24hSec, nowSec, AssetCategory.CRYPTO)
+                            .ifEmpty { fetchNobitexUdf("ETHIRT", TimeRange.H24, from24hSec, nowSec, AssetCategory.CRYPTO) }
+                            .ifEmpty { fetchBinanceKlines("ETHUSDT", TimeRange.H24, AssetCategory.CRYPTO) }
+                    }
                 }
                 val from7dSec = nowSec - 7L * 24L * 3600L
+                val fxHistorySymbols = effectiveFiats.map { it.fxCode }
                 val multiFxHistoryDeferred = asyncWithinBudget {
-                    financialApi.fetchMultiCurrencyRange(
-                        symbols = effectiveFiats.map { it.fxCode },
-                        fromSec = from7dSec,
-                        toSec = nowSec,
-                        range = TimeRange.D7
-                    )
+                    extrasMemo.getOrFetch<Map<String, List<Pair<Long, Double>>>>(
+                        key = "${memoPrefix}fx-history|${fxHistorySymbols.sorted().joinToString(",")}",
+                        ttlMillis = LiveExtrasMemo.FX_HISTORY_TTL_MILLIS,
+                        ttlEmptyMillis = LiveExtrasMemo.EMPTY_TTL_MILLIS,
+                        isEmpty = { it.isEmpty() }
+                    ) {
+                        financialApi.fetchMultiCurrencyRange(
+                            symbols = fxHistorySymbols,
+                            fromSec = from7dSec,
+                            toSec = nowSec,
+                            range = TimeRange.D7
+                        )
+                    }
                 }
                 // Gold-token (PAXG/USDT) 24h shape: Binance when it answers, otherwise Nobitex, then Bitpin.
                 val goldSparkDeferred = asyncWithinBudget {
-                    fetchGoldTokenUsdHistory(
-                        TimeRange.H24,
-                        from24hSec,
-                        nowSec,
-                        MarketValidationConfig.spikeThresholdPct(AssetCategory.GOLD, TimeRange.H24)
-                    ).first
+                    extrasMemo.getOrFetch<List<AssetHistoryPoint>>(
+                        key = "${memoPrefix}spark-GOLD",
+                        ttlMillis = LiveExtrasMemo.SPARKLINE_TTL_MILLIS,
+                        ttlEmptyMillis = LiveExtrasMemo.EMPTY_TTL_MILLIS,
+                        isEmpty = { it.isEmpty() }
+                    ) {
+                        fetchGoldTokenUsdHistory(
+                            TimeRange.H24,
+                            from24hSec,
+                            nowSec,
+                            MarketValidationConfig.spikeThresholdPct(AssetCategory.GOLD, TimeRange.H24)
+                        ).first
+                    }
                 }
-                val tgjuUsdRecentDeferred = asyncWithinBudget { fetchTgjuTablePoints("price_dollar_rl", 7, AssetCategory.FIAT, TimeRange.D7) }
-                val tgjuGoldRecentDeferred = asyncWithinBudget { fetchTgjuTablePoints("geram18", 3, AssetCategory.GOLD, TimeRange.D7) }
+                val tgjuUsdRecentDeferred = asyncWithinBudget {
+                    extrasMemo.getOrFetch<List<AssetHistoryPoint>>(
+                        key = "${memoPrefix}table-price_dollar_rl",
+                        ttlMillis = LiveExtrasMemo.SPARKLINE_TTL_MILLIS,
+                        ttlEmptyMillis = LiveExtrasMemo.EMPTY_TTL_MILLIS,
+                        isEmpty = { it.isEmpty() }
+                    ) {
+                        fetchTgjuTablePoints("price_dollar_rl", 7, AssetCategory.FIAT, TimeRange.D7)
+                    }
+                }
+                val tgjuGoldRecentDeferred = asyncWithinBudget {
+                    extrasMemo.getOrFetch<List<AssetHistoryPoint>>(
+                        key = "${memoPrefix}table-geram18",
+                        ttlMillis = LiveExtrasMemo.SPARKLINE_TTL_MILLIS,
+                        ttlEmptyMillis = LiveExtrasMemo.EMPTY_TTL_MILLIS,
+                        isEmpty = { it.isEmpty() }
+                    ) {
+                        fetchTgjuTablePoints("geram18", 3, AssetCategory.GOLD, TimeRange.D7)
+                    }
+                }
 
                 // Prices first: every quote source gets until the quotes deadline, and the sparkline/history
                 // requests until the (later) extras deadline. A source still running then is cancelled and this
@@ -236,8 +315,8 @@ class MarketRemoteDataSource(
                 val tgjuAjax = tgjuDeferred.awaitBy(quotesDeadlineNanos, emptyMap(), "TGJU quotes")
                 val wallex = wallexDeferred.awaitBy(quotesDeadlineNanos, emptyMap(), "Wallex quotes")
                 val bitpin = bitpinDeferred.awaitBy(quotesDeadlineNanos, emptyMap(), "Bitpin quotes")
-                val nobitexUsdt = nobitexUsdtDeferred.awaitBy(quotesDeadlineNanos, null, "Nobitex USDT")
                 val nobitexStats = nobitexStatsDeferred.awaitBy(quotesDeadlineNanos, emptyMap(), "Nobitex stats")
+                val nobitexUsdt: Pair<Double, Long>? = nobitexUsdtFromStats(nobitexStats)
                 // The Iranian quotes are in (or out of time). When they already carry the essentials - the
                 // Tehran dollar and a USDT market - a foreign source still running gets only the grace;
                 // otherwise (Iranian hosts unreachable, e.g. abroad) it keeps the whole quotes budget.
@@ -1199,8 +1278,6 @@ class MarketRemoteDataSource(
         return binancePaxg to GoldPriceMapper.BINANCE_PAXG_SOURCE
     }
 
-    private suspend fun fetchNobitexOrderbook(symbol: String, nowMillis: Long): Pair<Double, Long>? =
-        nobitexApi.fetchOrderbookQuote(symbol = symbol, nowMillis = nowMillis)
 
     private suspend fun fetchNobitexUdf(
         symbol: String,
@@ -1395,6 +1472,16 @@ class MarketRemoteDataSource(
         ): List<AssetHistoryPoint> = CoinGeckoMarketService.parseHistoryPayload(raw, spikeThresholdPct)
 
         internal fun parseNumeric(raw: String?): Double? = ProviderParsing.parseNumeric(raw)
+
+        /**
+         * Nobitex's USDT/Toman `(priceToman, observedAtMillis)` from its `/market/stats` quotes: the `usdt-rls`
+         * row (Rial / 10), stamped with the stats response time. `null` when the row is missing or not a price.
+         */
+        internal fun nobitexUsdtFromStats(stats: Map<String, ExchangeQuote>): Pair<Double, Long>? {
+            val usdt = stats["USDT"] ?: return null
+            val toman = usdt.priceToman?.takeIf { it.isFinite() && it > 0.0 } ?: return null
+            return toman to usdt.timestampMillis.coerceAtLeast(0L)
+        }
     }
 }
 

@@ -514,16 +514,16 @@ internal object FiatPriceMapper {
         var tgjuLowToman = tgjuQuote?.lowToman
         var tgjuChangeToman = tgjuQuote?.changeToman
 
-        // TGJU publishes JPY per 100 units and IQD per 1000 units, so exactly those two symbols
-        // need a deterministic scale correction (the same rule used by `tgjuTableScaleForSlug`).
+        // TGJU publishes JPY per 100 units, so exactly that symbol needs a deterministic scale
+        // correction (the same rule used by `tgjuTableScaleForSlug`). IQD is quoted per **one** dinar
+        // (live 2026-12-04: `price_iqd` 1,941 Rial = 194.1 Toman, while USD 294,050 Toman / 1,516.1
+        // IQD per USD = 193.9 Toman), so the former /1000 showed the dinar 1000x too cheap.
         // Every other symbol keeps the raw quote: a real 100x divergence must surface as a
         // `disputed` cross-source mismatch instead of being silently rescaled into a plausible
         // (but wrong) price.
         val tgjuUnitDivisor = when {
             spec.tgjuKey.equals("price_jpy", ignoreCase = true) ||
                 spec.symbol.equals("JPY", ignoreCase = true) -> 100.0
-            spec.tgjuKey.equals("price_iqd", ignoreCase = true) ||
-                spec.symbol.equals("IQD", ignoreCase = true) -> 1000.0
             else -> 1.0
         }
         if (tgjuUnitDivisor > 1.0 && tgjuPriceToman != null) {

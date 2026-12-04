@@ -167,7 +167,8 @@ object LiveConfigRegistry {
             currencyCdnUrlTemplates = cleanUrlList(ep.currencyCdnUrlTemplates),
             oilYahooChartUrlTemplates = cleanUrlList(ep.oilYahooChartUrlTemplates),
             oilCnbcQuotesUrl = cleanUrl(ep.oilCnbcQuotesUrl),
-            oilEiaSpotUrl = cleanUrl(ep.oilEiaSpotUrl)
+            oilEiaSpotUrl = cleanUrl(ep.oilEiaSpotUrl),
+            liveConfigMirrorUrls = cleanUrlList(ep.liveConfigMirrorUrls).take(RemoteConfigService.MAX_LIVE_CONFIG_MIRRORS)
         )
 
         val v = raw.validation
@@ -353,8 +354,10 @@ class RemoteConfigService(
         currentActiveVersion: Int = LiveConfigRegistry.currentConfig().configVersion,
         appVersionCode: Int = BuildConfig.VERSION_CODE
     ): RemoteConfigSyncResult = withContext(Dispatchers.IO) {
-        val urls = buildCandidateUrls(repoSlug, customConfigUrl)
+        val mirrorUrls = LiveConfigRegistry.currentConfig().endpoints.liveConfigMirrorUrls
+        val urls = buildCandidateUrls(repoSlug, customConfigUrl, mirrorUrls)
         if (urls.isEmpty()) return@withContext RemoteConfigSyncResult.NotConfiguredOrMissing
+        val mirrorOnly = mirrorUrls.map { it.trim() }.toSet() - buildCandidateUrls(repoSlug, customConfigUrl).toSet()
 
         val dedupeKey = "${urls.joinToString("|")}|$appVersionCode"
         syncDeduplicator.execute(dedupeKey) {
@@ -395,6 +398,12 @@ class RemoteConfigService(
                         }
                         val parsed = parseConfigJson(outcome.data)
                         if (parsed != null) {
+                            if (url in mirrorOnly && parsed.configVersion < currentActiveVersion) {
+                                // A mirror may lag (or replay an old signed document); it never rolls back.
+                                AppLog.w("Skipped older live config v${parsed.configVersion} from mirror $url")
+                                lastError = "config_mirror_older"
+                                continue
+                            }
                             if (LiveConfigRegistry.isExpired(parsed)) {
                                 // Publishing an expiry is how an operator retires an old config;
                                 // an expired document must never replace what is running.
@@ -454,12 +463,28 @@ class RemoteConfigService(
     companion object {
         const val CONFIG_FILENAME = "chand-live-config.json"
 
-        fun buildCandidateUrls(repoSlug: String, customConfigUrl: String = ""): List<String> {
+        /** At most this many signed-config mirrors are kept from a live config. */
+        const val MAX_LIVE_CONFIG_MIRRORS = 5
+
+        /**
+         * Where the live config is fetched from, in order: the user's own URL, the mirrors the running
+         * (signature-verified) config lists, then jsDelivr and raw.githubusercontent.com for [repoSlug].
+         */
+        fun buildCandidateUrls(
+            repoSlug: String,
+            customConfigUrl: String = "",
+            mirrorUrls: List<String> = emptyList()
+        ): List<String> {
             val result = mutableListOf<String>()
             val customTrimmed = customConfigUrl.trim()
             if (LiveConfigRegistry.isSafeHttpsUrl(customTrimmed)) {
                 result.add(customTrimmed)
             }
+            mirrorUrls.asSequence()
+                .map { it.trim() }
+                .filter { LiveConfigRegistry.isSafeHttpsUrl(it) }
+                .take(MAX_LIVE_CONFIG_MIRRORS)
+                .forEach { result.add(it) }
             AppUpdateService.parseRepoSlug(repoSlug)?.let { (owner, repo) ->
                 result.add("https://cdn.jsdelivr.net/gh/$owner/$repo@main/$CONFIG_FILENAME")
                 result.add("https://raw.githubusercontent.com/$owner/$repo/main/$CONFIG_FILENAME")

@@ -139,7 +139,6 @@ class TgjuMarketService(
         /** Factor from a table row's raw close to the app's unit for [slug]. */
         fun tableScaleForSlug(slug: String): Double = when (slug.trim().lowercase(Locale.US)) {
             "price_jpy" -> 0.001   // TGJU quotes Rials per 100 JPY -> /1000 = Toman per 1 JPY
-            "price_iqd" -> 0.0001  // TGJU quotes Rials per 1000 IQD -> /10000 = Toman per 1 IQD
             "ons" -> 1.0           // Global ounce spot in USD
             else -> 0.1            // Standard TGJU Tehran quotes in Rials per 1 unit -> /10 = Toman
         }
@@ -185,7 +184,10 @@ class TgjuMarketService(
                     diffRial = priceRial - prev
                 }
 
-                val rawTs = obj.optString("ts")
+                // A row TGJU did not update today shows a calendar date in `t` (e.g. "۱۲ آذر") and a synthetic
+                // clock time in `ts` ("2026-12-03 00:00:00"; very old rows 14:00 or 17:00). That time was never
+                // observed, so the quote is reported as date-only instead of "observed at 00:00".
+                val rawTs = tgjuObservationTimestamp(obj)
                 val quoteTs = ProviderParsing.parseTgjuTimestampMillis(rawTs) ?: 0L
 
                 map[k] = MarketPriceMapper.TgjuQuote(
@@ -201,6 +203,22 @@ class TgjuMarketService(
             }
             map
         }.getOrDefault(emptyMap())
+
+        /**
+         * The observation timestamp of an `ajax.json` row: its `ts`, or only the date part of `ts` when the row's
+         * display time (`t_en`, else `t`) carries no clock time. TGJU shows a date there for every row that was
+         * not updated today (weekends, holidays, before the market opens) and fills `ts` with a made-up time of
+         * day (verified on the live feed 2026-12-04: 232 rows `"2026-12-03 00:00:00"` with `t` = `"۱۲ آذر"`, while
+         * every row updated today has `t` = `"HH:MM:SS"` equal to the time in `ts`). A row without `t`/`t_en`
+         * keeps its `ts` as published.
+         */
+        fun tgjuObservationTimestamp(obj: JSONObject): String {
+            val ts = obj.optString("ts").trim()
+            if (ts.isEmpty()) return ts
+            val shown = obj.optString("t_en").trim().ifEmpty { obj.optString("t").trim() }
+            if (shown.isEmpty() || shown.contains(':')) return ts
+            return ts.substringBefore(' ').trim()
+        }
 
         /**
          * Parses a `summary-table-data` object: rows `[open, low, high, close, change, percent,

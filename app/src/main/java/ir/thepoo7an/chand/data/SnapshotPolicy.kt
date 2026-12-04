@@ -53,3 +53,29 @@ object SnapshotPolicy {
         return !isFresh(updatedAt, nowMillis, softTtlMillis)
     }
 }
+
+/**
+ * When the foreground auto-refresh fires first after the screen comes back.
+ *
+ * The loop used to sleep a whole interval before its first refresh, so returning to the app after a few
+ * minutes in the background showed those minutes-old prices for up to another 15-60 s. Now the first
+ * refresh is due one interval after the prices on screen were fetched: at once when they are already older
+ * than that, and never sooner than [MIN_FIRST_DELAY_MS] (the resume itself, a fresh cold start that is
+ * still loading, or a refresh that just finished). Later refreshes keep the plain interval.
+ */
+object AutoRefreshPolicy {
+
+    /** Lets the resume settle (and an in-flight startup refresh land) before the first poll. */
+    const val MIN_FIRST_DELAY_MS = 500L
+
+    /**
+     * Delay before the first refresh of a loop with [intervalMillis], for prices fetched at
+     * [lastUpdatedMillis] (`null` or `0` = nothing on screen yet), evaluated at [nowMillis].
+     */
+    fun firstDelayMillis(intervalMillis: Long, lastUpdatedMillis: Long?, nowMillis: Long): Long {
+        if (intervalMillis <= 0L) return 0L
+        val age = SnapshotPolicy.ageMillis(lastUpdatedMillis ?: 0L, nowMillis)
+        if (age == Long.MAX_VALUE) return MIN_FIRST_DELAY_MS.coerceAtMost(intervalMillis)
+        return (intervalMillis - age).coerceIn(MIN_FIRST_DELAY_MS.coerceAtMost(intervalMillis), intervalMillis)
+    }
+}
