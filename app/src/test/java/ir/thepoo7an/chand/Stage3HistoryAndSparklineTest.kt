@@ -105,7 +105,7 @@ class Stage3HistoryAndSparklineTest {
     // -------------------------------------------------------------------------
 
     @Test
-    fun `parseTgjuTablePayload uses deterministic slug units for standard Rial, 100-JPY, and 1000-IQD`() {
+    fun `parseTgjuTablePayload uses deterministic slug units for standard Rial, 100-JPY, and per-dinar IQD`() {
         // Simulates >3x appreciation in standard Rial slug where ratio heuristics would break
         val usdAppreciatedPayload = """
             {
@@ -132,17 +132,17 @@ class Stage3HistoryAndSparklineTest {
         assertEquals(1, jpyPts.size)
         assertEquals(466.0, jpyPts[0].priceToman, 0.01)
 
-        // IQD is quoted in Rials per 1000 units -> scale 0.0001
+        // IQD is quoted in Rials per one dinar (the real price_iqd table row of 2026-12-02) -> scale 0.1
         val iqdPayload = """
             {
               "data": [
-                ["534,000", "530,000", "535,000", "534,000", "", "", "2025/03/01", ""]
+                ["1,888", "1,888", "1,921", "1,916", "", "", "2026/12/02", "1405/09/11"]
               ]
             }
         """.trimIndent()
         val iqdPts = MarketRemoteDataSource.parseTgjuTablePayload(iqdPayload, slug = "price_iqd")
         assertEquals(1, iqdPts.size)
-        assertEquals(53.4, iqdPts[0].priceToman, 0.01)
+        assertEquals(191.6, iqdPts[0].priceToman, 0.01)
     }
 
     // -------------------------------------------------------------------------
