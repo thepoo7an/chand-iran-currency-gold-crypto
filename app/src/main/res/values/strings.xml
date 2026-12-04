@@ -1,9 +1,25 @@
 <resources>
     <string name="app_name">Nerkhnama</string>
-    <string name="widget_description">Nerkhnama — Live Watchlist (EUR, GBP, AED)</string>
-    <string name="widget_single_description">Nerkhnama — Hero Rate (US Dollar)</string>
-    <string name="widget_crypto_description">Nerkhnama — Crypto Rates (BTC, ETH, USDT)</string>
-    <string name="widget_2x1_description">Nerkhnama — Compact 2×1 (USD, EUR, Gold)</string>
+    <string name="widget_description">Nerkhnama — Watchlist (dollar, Tether, gold, coin)</string>
+    <string name="widget_single_description">Nerkhnama — Hero rate (US dollar)</string>
+    <string name="widget_crypto_description">Nerkhnama — Crypto (BTC, ETH, USDT)</string>
+    <string name="widget_2x1_description">Nerkhnama — 2×1 ticker (dollar, Tether, gold)</string>
     <string name="widget_lockscreen_description">Nerkhnama — Lock Screen (Transparent)</string>
     <string name="widget_tap_to_open">Tap to open Nerkhnama</string>
+    <string name="widget_preview_usd">Dollar</string>
+    <string name="widget_preview_usdt">Tether</string>
+    <string name="widget_preview_gold">Gold 18K</string>
+    <string name="widget_preview_coin">Emami coin</string>
+    <string name="widget_preview_btc">Bitcoin</string>
+    <string name="widget_preview_eth">Ethereum</string>
+    <string name="widget_preview_usd_price">104,850</string>
+    <string name="widget_preview_usdt_price">105,120</string>
+    <string name="widget_preview_gold_price">9.62M</string>
+    <string name="widget_preview_coin_price">98.4M</string>
+    <string name="widget_preview_btc_price">9.85B</string>
+    <string name="widget_preview_eth_price">378.6M</string>
+    <string name="widget_preview_up" formatted="false">▲ +0.8%</string>
+    <string name="widget_preview_down" formatted="false">▼ -0.3%</string>
+    <string name="widget_preview_fresh">● 2 min ago</string>
+    <string name="widget_preview_toman">Toman</string>
 </resources>

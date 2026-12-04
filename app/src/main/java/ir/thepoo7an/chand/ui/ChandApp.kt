@@ -76,6 +76,7 @@ import ir.thepoo7an.chand.network.AppUpdateInstaller
 import ir.thepoo7an.chand.network.AppUpdateState
 import ir.thepoo7an.chand.network.InstallLaunchResult
 import ir.thepoo7an.chand.ui.components.AssetDetailSheet
+import ir.thepoo7an.chand.widget.WidgetDeepLink
 import ir.thepoo7an.chand.ui.components.MarketSourceBreakdownSheet
 import ir.thepoo7an.chand.ui.components.SettingsSheet
 import ir.thepoo7an.chand.ui.components.UpdateCatalogDialog
@@ -141,6 +142,14 @@ fun ChandApp(
                 ?: return@collect
             triggerApkInstall(File(apkPath), info)
         }
+    }
+
+    // A tap on a widget row lands here: open that asset's sheet as soon as the market state has it.
+    val pendingWidgetAssetId by WidgetDeepLink.pendingAssetId.collectAsStateWithLifecycle()
+    val widgetAssetReady = (uiState as? MarketUiState.Ready)?.assets?.any { it.id == pendingWidgetAssetId } == true
+    LaunchedEffect(pendingWidgetAssetId, widgetAssetReady) {
+        val assetId = pendingWidgetAssetId ?: return@LaunchedEffect
+        if (viewModel.openAssetDetailById(assetId)) WidgetDeepLink.consume(assetId)
     }
 
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {

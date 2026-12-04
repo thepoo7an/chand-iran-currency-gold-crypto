@@ -890,6 +890,17 @@ class MarketViewModel(
         }
     }
 
+    /**
+     * Opens the detail sheet of the asset a widget row pointed at. Returns false while that asset is
+     * not loaded yet, so the caller can try again once the market state is ready.
+     */
+    fun openAssetDetailById(assetId: String): Boolean {
+        val asset = (_uiState.value as? MarketUiState.Ready)?.assets?.firstOrNull { it.id == assetId }
+            ?: return false
+        openAssetDetail(asset)
+        return true
+    }
+
     private fun isSpreadAsset(id: String): Boolean =
         id == SpreadSamplePolicy.USD_ID || id == SpreadSamplePolicy.USDT_ID
 

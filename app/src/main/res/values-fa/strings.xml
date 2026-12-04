@@ -1,9 +1,25 @@
 <resources>
     <string name="app_name">نرخ‌نما</string>
-    <string name="widget_description">نرخ‌نما — واچ‌لیست زنده (یورو، پوند، درهم)</string>
+    <string name="widget_description">نرخ‌نما — واچ‌لیست (دلار، تتر، طلا، سکه)</string>
     <string name="widget_single_description">نرخ‌نما — نرخ شاخص (دلار آمریکا)</string>
     <string name="widget_crypto_description">نرخ‌نما — رمزارزها (بیت‌کوین، اتریوم، تتر)</string>
-    <string name="widget_2x1_description">نرخ‌نما — ویجت ۲×۱ (دلار، یورو، طلا)</string>
+    <string name="widget_2x1_description">نرخ‌نما — نوار ۲×۱ (دلار، تتر، طلا)</string>
     <string name="widget_lockscreen_description">نرخ‌نما — ویجت لاک‌اسکرین (شفاف)</string>
     <string name="widget_tap_to_open">برای باز کردن نرخ‌نما لمس کنید</string>
+    <string name="widget_preview_usd">دلار</string>
+    <string name="widget_preview_usdt">تتر</string>
+    <string name="widget_preview_gold">طلای ۱۸</string>
+    <string name="widget_preview_coin">سکه امامی</string>
+    <string name="widget_preview_btc">بیت‌کوین</string>
+    <string name="widget_preview_eth">اتریوم</string>
+    <string name="widget_preview_usd_price">۱۰۴,۸۵۰</string>
+    <string name="widget_preview_usdt_price">۱۰۵,۱۲۰</string>
+    <string name="widget_preview_gold_price">۹.۶۲M</string>
+    <string name="widget_preview_coin_price">۹۸.۴M</string>
+    <string name="widget_preview_btc_price">۹.۸۵B</string>
+    <string name="widget_preview_eth_price">۳۷۸.۶M</string>
+    <string name="widget_preview_up" formatted="false">▲ +۰.۸%</string>
+    <string name="widget_preview_down" formatted="false">▼ -۰.۳%</string>
+    <string name="widget_preview_fresh">● ۲ دقیقه پیش</string>
+    <string name="widget_preview_toman">تومان</string>
 </resources>
