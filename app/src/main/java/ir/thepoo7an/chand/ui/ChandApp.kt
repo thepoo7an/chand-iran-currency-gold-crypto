@@ -119,8 +119,7 @@ fun ChandApp(
     val liveConfig by viewModel.liveConfig.collectAsStateWithLifecycle()
     val liveConfigSyncState by viewModel.liveConfigSyncState.collectAsStateWithLifecycle()
 
-    val fromAssetId by viewModel.fromAssetId.collectAsStateWithLifecycle()
-    val toAssetId by viewModel.toAssetId.collectAsStateWithLifecycle()
+    val converterAssetIds by viewModel.converterAssetIds.collectAsStateWithLifecycle()
     val converterInput by viewModel.converterInput.collectAsStateWithLifecycle()
     val priceAlerts by viewModel.priceAlerts.collectAsStateWithLifecycle()
 
@@ -343,8 +342,8 @@ fun ChandApp(
                                     ) {
                                         ConverterScreen(
                                             uiState = uiState,
-                                            fromAssetId = fromAssetId,
-                                            toAssetId = toAssetId,
+                                            fromAssetId = converterAssetIds.fromId,
+                                            toAssetId = converterAssetIds.toId,
                                             inputAmountText = converterInput,
                                             prefs = prefs,
                                             strings = strings,
