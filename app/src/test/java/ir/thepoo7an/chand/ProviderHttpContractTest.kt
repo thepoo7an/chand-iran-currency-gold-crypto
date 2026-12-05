@@ -12,7 +12,6 @@ import ir.thepoo7an.chand.network.ProviderFailureKind
 import ir.thepoo7an.chand.network.ProviderHealth
 import ir.thepoo7an.chand.network.ProviderHealthRecord
 import ir.thepoo7an.chand.network.ProviderHealthRegistry
-import ir.thepoo7an.chand.network.TgjuMarketService
 import ir.thepoo7an.chand.network.WallexMarketService
 import ir.thepoo7an.chand.network.asyncWithinBudget
 import kotlinx.coroutines.delay
@@ -216,42 +215,6 @@ class ProviderHttpContractTest(private val case: ProviderCase) {
                     )
                 },
                 parse = { BitpinMarketService.parseCandlesPayload(it, "1h", SPIKE) }
-            ),
-            ProviderCase(
-                label = "TGJU ajax quotes",
-                providerId = ProviderHealth.TGJU,
-                fixturePath = "fixtures/tgju/ajax.json",
-                expectedPathPrefix = "/ajax.json?t=$NOW",
-                profile = NetworkConfig.RequestProfile.FAST_QUOTE,
-                fetch = { c, h -> TgjuMarketService(c, h).fetchQuotes(NOW) },
-                parse = { TgjuMarketService.parseQuotesPayload(it, NOW) }
-            ),
-            ProviderCase(
-                label = "TGJU summary table",
-                providerId = ProviderHealth.TGJU,
-                fixturePath = "fixtures/tgju/summary_table.json",
-                expectedPathPrefix = "/v1/market/indicator/summary-table-data/price_dollar_rl?length=35",
-                profile = NetworkConfig.RequestProfile.HISTORY,
-                fetch = { c, h ->
-                    TgjuMarketService(c, h).fetchTablePoints(
-                        slug = "price_dollar_rl",
-                        length = 35,
-                        category = AssetCategory.FIAT,
-                        range = TimeRange.M1,
-                        spikeThresholdPct = SPIKE,
-                        nowMillis = NOW
-                    )
-                },
-                parse = { TgjuMarketService.parseTablePayload(it, slug = "price_dollar_rl", spikeThresholdPct = SPIKE) }
-            ),
-            ProviderCase(
-                label = "TGJU intraday (today-table-data)",
-                providerId = ProviderHealth.TGJU,
-                fixturePath = "fixtures/tgju/today_table_geram18.json",
-                expectedPathPrefix = "/v1/market/indicator/today-table-data/geram18?lang=fa",
-                profile = NetworkConfig.RequestProfile.HISTORY,
-                fetch = { c, h -> TgjuMarketService(c, h).fetchTodayTicks("geram18", NOW) },
-                parse = { TgjuMarketService.parseTodayPayload(it, slug = "geram18", nowMillis = NOW) }
             )
         ).map { arrayOf<Any>(it) }
 

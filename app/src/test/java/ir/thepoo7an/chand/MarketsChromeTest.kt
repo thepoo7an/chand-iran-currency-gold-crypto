@@ -70,7 +70,7 @@ class MarketsChromeTest {
         state: MarketUiState = MarketUiState.Ready(
             assets = assets,
             lastUpdatedMillis = NOW,
-            sourceSummary = "Free Market (Tehran) • TGJU • Wallex • Nobitex • Binance",
+            sourceSummary = "Free Market (USDT 24/7) • Wallex • Bitpin • Nobitex",
             freshness = DataFreshness.LIVE
         )
     ) {
@@ -318,12 +318,12 @@ class MarketsChromeTest {
         composeRule.waitForIdle()
 
         composeRule.onNodeWithTag("sources_sheet").assertExists()
-        composeRule.onNodeWithTag("provider_row_tgju").assertExists()
+        composeRule.onNodeWithTag("provider_row_bitpin").assertExists()
         composeRule.onNodeWithTag("provider_row_wallex").assertExists()
-        assertEquals("TGJU", textOf("provider_label_tgju"))
+        assertEquals("Bitpin", textOf("provider_label_bitpin"))
         assertTrue(
             "each provider row must show when it was fetched",
-            Regex("[0-9]{1,2}:[0-9]{2}").containsMatchIn(textOf("provider_fetched_tgju"))
+            Regex("[0-9]{1,2}:[0-9]{2}").containsMatchIn(textOf("provider_fetched_bitpin"))
         )
     }
 
@@ -334,7 +334,7 @@ class MarketsChromeTest {
         composeRule.onNodeWithTag("sources_info_button").performClick()
         composeRule.waitForIdle()
 
-        val bounds = composeRule.onNodeWithTag("provider_label_tgju").getUnclippedBoundsInRoot()
+        val bounds = composeRule.onNodeWithTag("provider_label_bitpin").getUnclippedBoundsInRoot()
         assertTrue("in LTR the label starts on the left, was $bounds", bounds.left < 160.dp)
     }
 
@@ -345,7 +345,7 @@ class MarketsChromeTest {
         composeRule.onNodeWithTag("sources_info_button").performClick()
         composeRule.waitForIdle()
 
-        val bounds = composeRule.onNodeWithTag("provider_label_tgju").getUnclippedBoundsInRoot()
+        val bounds = composeRule.onNodeWithTag("provider_label_bitpin").getUnclippedBoundsInRoot()
         assertTrue("in RTL the label starts on the right, was $bounds", bounds.right > 160.dp)
         assertTrue("the label must stay inside 320dp, was $bounds", bounds.right <= 320.dp)
     }
@@ -520,7 +520,7 @@ class MarketsChromeTest {
             change24hPercent = changePct,
             change24hToman = changeToman,
             sparkline = sparkline,
-            sourceLabel = "TGJU",
+            sourceLabel = "Bitpin",
             updatedAtMillis = updatedAtMillis,
             freshness = freshness,
             fetchedAtMillis = updatedAtMillis,

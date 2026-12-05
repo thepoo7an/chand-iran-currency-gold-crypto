@@ -25,7 +25,7 @@ class ProviderLabelsTest {
         listOf(
             "Calculated Median",
             "Calculated Median (Wallex + Nobitex)",
-            "Calculated Median (TGJU+Wallex)"
+            "Calculated Median (Bitpin+Wallex)"
         ).forEach { raw ->
             assertFalse(ProviderLabels.short(raw, isFa = true).contains("میانگین"))
             assertFalse(ProviderLabels.usdSourceShort(raw, isFa = true).contains("میانگین"))
@@ -38,7 +38,7 @@ class ProviderLabelsTest {
         val long = listOf(
             "Calculated Median (Wallex+Bitpin+Nobitex)",
             "Free Market (USDT 24/7)",
-            "TGJU ons × USD",
+            "PAXG (Wallex) + USD",
             "Device"
         )
         long.forEach { raw ->
@@ -76,14 +76,14 @@ class ProviderLabelsTest {
 
     @Test
     fun `a long summary is shortened segment by segment and keeps its order`() {
-        val summary = "Calculated Median (Wallex+Bitpin) • TGJU • Wallex"
+        val summary = "Calculated Median (Wallex+Bitpin) • Nobitex • Wallex"
 
         assertEquals(
-            "Median • TGJU • Wallex",
+            "Median • Nobitex • Wallex",
             ProviderLabels.shortSummary(summary, isFa = false)
         )
         assertEquals(
-            "میانه • TGJU • Wallex",
+            "میانه • Nobitex • Wallex",
             ProviderLabels.shortSummary(summary, isFa = true)
         )
     }

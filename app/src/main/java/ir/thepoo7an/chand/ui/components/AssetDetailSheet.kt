@@ -53,6 +53,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import ir.thepoo7an.chand.data.SpreadSummary
 import ir.thepoo7an.chand.model.AppLanguage
 import ir.thepoo7an.chand.model.AppPreferences
@@ -104,10 +105,12 @@ fun AssetDetailSheet(
     var chartMode by remember(asset.id) { mutableStateOf(ChartDisplayMode.LINE) }
 
     val preparedSeries = remember(historyPoints, selectedRange) {
+        val latestTs = historyPoints.maxOfOrNull { it.timestampSec }
         HistoryNormalizer.prepareChartSeries(
             points = historyPoints,
             range = selectedRange,
-            applyRangeCutoff = false,
+            nowSec = latestTs,
+            applyRangeCutoff = latestTs != null,
             removeSpikes = false
         )
     }
@@ -117,8 +120,13 @@ fun AssetDetailSheet(
     val activePoint = scrubbedIndex?.let { idx -> preparedSeries.points.getOrNull(idx) }
     val displayPrimaryPrice = activePoint?.priceToman ?: asset.primaryPriceValue
 
+    val seriesSpanSec = (preparedSeries.maxTimestampSec - preparedSeries.minTimestampSec).coerceAtLeast(0L)
+    val useSeriesDelta = preparedSeries.hasSufficientHistory &&
+        (scrubbedIndex != null || selectedRange != TimeRange.H24 || seriesSpanSec >= 6L * 3600L)
+
     val (rangeChangePrimary, rangeChangePct, hasDisplayChange, isPeriodChange) = remember(
         preparedSeries,
+        useSeriesDelta,
         asset.change24hToman,
         asset.change24hUsd,
         asset.change24hPercent,
@@ -126,7 +134,7 @@ fun AssetDetailSheet(
         scrubbedIndex,
         isOilUsd
     ) {
-        if (preparedSeries.hasSufficientHistory) {
+        if (useSeriesDelta) {
             val first = preparedSeries.openPrice
             val target = activePoint?.priceToman ?: preparedSeries.closePrice
             val diff = target - first
@@ -145,8 +153,7 @@ fun AssetDetailSheet(
 
     // Highest / lowest *recorded* price of the shown period (never an average): the real maximum and minimum
     // of the drawn points, widened by the source's own recorded extremes of the same period - the day's
-    // high/low for 24H (TGJU `h`/`l`, an exchange's 24h high/low) and the bars'/days' highs and lows for longer
-    // ranges (UDF `h`/`l`, TGJU daily table high/low columns).
+    // high/low for 24H (an exchange's 24h high/low) and the bars' highs and lows for longer ranges (UDF `h`/`l`).
     val (rangeHigh, rangeLow) = remember(
         preparedSeries,
         selectedRange,
@@ -384,39 +391,60 @@ fun AssetDetailSheet(
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(6.dp),
-                            modifier = Modifier.weight(1f)
+                        Column(
+                            modifier = Modifier.weight(1f),
+                            verticalArrangement = Arrangement.spacedBy(2.dp)
                         ) {
-                            val obsCountStr = NumberFormatters.applyDigits(
-                                preparedSeries.observationCount.toString(),
-                                prefs.usePersianDigits
-                            )
-                            val rangeName = if (isFa) selectedRange.labelFa else selectedRange.labelEn
-                            val metaLabel = if (preparedSeries.hasSufficientHistory) {
-                                "$rangeName · $obsCountStr ${strings.chartPointsSuffix}"
-                            } else {
-                                rangeName
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                val obsCountStr = NumberFormatters.applyDigits(
+                                    preparedSeries.observationCount.toString(),
+                                    prefs.usePersianDigits
+                                )
+                                val rangeName = if (isFa) selectedRange.labelFa else selectedRange.labelEn
+                                val metaLabel = if (preparedSeries.hasSufficientHistory) {
+                                    "$rangeName · $obsCountStr ${strings.chartPointsSuffix}"
+                                } else {
+                                    rangeName
+                                }
+                                Text(
+                                    text = metaLabel,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.testTag("chart_metadata_label")
+                                )
+                                if (preparedSeries.hasGaps) {
+                                    Surface(
+                                        shape = RoundedCornerShape(6.dp),
+                                        color = marketColors.gold.copy(alpha = 0.16f)
+                                    ) {
+                                        Text(
+                                            text = strings.chartGapDetectedNotice,
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = marketColors.gold,
+                                            modifier = Modifier
+                                                .padding(horizontal = 6.dp, vertical = 2.dp)
+                                                .testTag("chart_gap_badge")
+                                        )
+                                    }
+                                }
                             }
-                            Text(
-                                text = metaLabel,
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.testTag("chart_metadata_label")
-                            )
-                            if (preparedSeries.hasGaps) {
-                                Surface(
-                                    shape = RoundedCornerShape(6.dp),
-                                    color = marketColors.gold.copy(alpha = 0.16f)
-                                ) {
+                            if (preparedSeries.hasSufficientHistory) {
+                                val dateSpan = ChartDateFormat.formatDateRangeSpan(
+                                    startSec = preparedSeries.minTimestampSec,
+                                    endSec = preparedSeries.maxTimestampSec,
+                                    isFa = isFa,
+                                    usePersianDigits = prefs.usePersianDigits
+                                )
+                                if (dateSpan.isNotEmpty()) {
                                     Text(
-                                        text = strings.chartGapDetectedNotice,
+                                        text = dateSpan,
                                         style = MaterialTheme.typography.labelSmall,
-                                        color = marketColors.gold,
-                                        modifier = Modifier
-                                            .padding(horizontal = 6.dp, vertical = 2.dp)
-                                            .testTag("chart_gap_badge")
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.85f),
+                                        maxLines = 1,
+                                        modifier = Modifier.testTag("chart_date_range_label")
                                     )
                                 }
                             }
@@ -524,39 +552,51 @@ fun AssetDetailSheet(
                                 horizontalArrangement = Arrangement.SpaceBetween,
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
-                                Text(
-                                    text = ChartDateFormat.formatAxis(
-                                        firstPt.timestampSec,
-                                        isFa = isFa,
-                                        usePersianDigits = prefs.usePersianDigits,
-                                        timeOnly = showTime,
-                                        includeYear = showYear
-                                    ),
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                val ticks = listOf(
+                                    Triple(firstPt.timestampSec, Alignment.Start, 1f),
+                                    Triple(midTs, Alignment.CenterHorizontally, 0.78f),
+                                    Triple(lastPt.timestampSec, Alignment.End, 1f)
                                 )
-                                Text(
-                                    text = ChartDateFormat.formatAxis(
-                                        midTs,
-                                        isFa = isFa,
-                                        usePersianDigits = prefs.usePersianDigits,
-                                        timeOnly = showTime,
-                                        includeYear = showYear
-                                    ),
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.75f)
-                                )
-                                Text(
-                                    text = ChartDateFormat.formatAxis(
-                                        lastPt.timestampSec,
-                                        isFa = isFa,
-                                        usePersianDigits = prefs.usePersianDigits,
-                                        timeOnly = showTime,
-                                        includeYear = showYear
-                                    ),
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
+                                ticks.forEach { (ts, align, alpha) ->
+                                    if (showTime) {
+                                        Column(horizontalAlignment = align) {
+                                            Text(
+                                                text = ChartDateFormat.formatAxis(
+                                                    ts,
+                                                    isFa = isFa,
+                                                    usePersianDigits = prefs.usePersianDigits,
+                                                    timeOnly = true,
+                                                    includeYear = false
+                                                ),
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = alpha)
+                                            )
+                                            Text(
+                                                text = ChartDateFormat.formatAxis(
+                                                    ts,
+                                                    isFa = isFa,
+                                                    usePersianDigits = prefs.usePersianDigits,
+                                                    timeOnly = false,
+                                                    includeYear = false
+                                                ),
+                                                style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = alpha * 0.8f)
+                                            )
+                                        }
+                                    } else {
+                                        Text(
+                                            text = ChartDateFormat.formatAxis(
+                                                ts,
+                                                isFa = isFa,
+                                                usePersianDigits = prefs.usePersianDigits,
+                                                timeOnly = false,
+                                                includeYear = showYear
+                                            ),
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = alpha)
+                                        )
+                                    }
+                                }
                             }
                         }
                     }

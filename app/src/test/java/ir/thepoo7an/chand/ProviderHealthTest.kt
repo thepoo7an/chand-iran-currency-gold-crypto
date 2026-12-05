@@ -419,10 +419,10 @@ class ProviderHealthTest {
             registry.cooldownUntilMillis(ProviderHealth.BITPIN)
         )
 
-        registry.recordUnusablePayload(ProviderHealth.TGJU, "   ")
+        registry.recordUnusablePayload(ProviderHealth.NOBITEX, "   ")
         assertEquals(
             ProviderFailureKind.EMPTY,
-            registry.record(ProviderHealth.TGJU).lastFailureKind
+            registry.record(ProviderHealth.NOBITEX).lastFailureKind
         )
     }
 

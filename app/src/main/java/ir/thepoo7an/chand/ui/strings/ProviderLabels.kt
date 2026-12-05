@@ -20,9 +20,13 @@ object ProviderLabels {
     private val ALIASES: List<Alias> = listOf(
         Alias("Calculated Median", "Median", "میانه"),
         Alias("Free Market (USDT 24/7)", "USDT 24/7", "تتر ۲۴/۷"),
+        Alias("Wallex (USDT)", "USDT (Wallex)", "تتر (والکس)"),
+        Alias("Bitpin (USDT)", "USDT (Bitpin)", "تتر (بیت‌پین)"),
+        Alias("Nobitex (USDT)", "USDT (Nobitex)", "تتر (نوبیتکس)"),
         Alias("Wallex USDT", "USDT (Wallex)", "تتر (والکس)"),
+        Alias("Bitpin USDT", "USDT (Bitpin)", "تتر (بیت‌پین)"),
         Alias("Nobitex USDT", "USDT (Nobitex)", "تتر (نوبیتکس)"),
-        Alias("TGJU ons × USD", "TGJU ounce × USD", "انس TGJU × دلار"),
+        Alias("Bitpin", "Bitpin", "بیت‌پین"),
         Alias("Device", "This device", "ثبت‌شده در دستگاه")
     )
 
@@ -85,7 +89,7 @@ object ProviderLabels {
     }
 
     /**
-     * Shortens every provider segment of a `•`-separated summary (`Free Market (Tehran) • TGJO • …`)
+     * Shortens every provider segment of a `•`-separated summary (`Free Market (USDT) • Wallex • …`)
      * while keeping the order and the separator intact.
      */
     fun shortSummary(summary: String, isFa: Boolean): String =

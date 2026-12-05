@@ -46,7 +46,7 @@ internal object ProviderParsing {
     }
 
     /**
-     * Parses the Tehran-local timestamps TGJU publishes (`yyyy-MM-dd HH:mm[:ss]`).
+     * Parses Tehran-local timestamps (`yyyy-MM-dd HH:mm[:ss]` / `yyyy/MM/dd HH:mm:ss`).
      *
      * A calendar date is rejected instead of being read as midnight: [SourceTimestampParsing.isDateOnly]
      * is the single place that decides what "date only" means, and an invented 00:00 would claim an
@@ -54,10 +54,9 @@ internal object ProviderParsing {
      *
      * The zone is the fixed offset [TEHRAN_FIXED_OFFSET] (UTC+03:30), not the `Asia/Tehran` tz rule: Iran
      * stopped daylight saving in 2022, and a device whose tz database predates that (minSdk 24 devices without
-     * tzdata updates) would read every summer timestamp an hour off, which made live TGJU quotes look an hour
-     * old and so "delayed". Every timestamp TGJU serves today is after the change.
+     * tzdata updates) would read every summer timestamp an hour off, making live quotes look delayed.
      */
-    fun parseTgjuTimestampMillis(raw: String?): Long? {
+    fun parseTehranTimestampMillis(raw: String?): Long? {
         if (raw.isNullOrBlank()) return null
         if (SourceTimestampParsing.isDateOnly(raw)) return null
         val trimmed = raw.trim()
@@ -72,8 +71,8 @@ internal object ProviderParsing {
     }
 
     /**
-     * Source timestamp of a quote: epoch seconds or millis, an ISO-8601 string, or a TGJU-style
-     * local timestamp, looked up through the keys providers actually use. Returns `0L` — "unknown"
+     * Source timestamp of a quote: epoch seconds or millis, an ISO-8601 string, or a Tehran-local
+     * timestamp, looked up through the keys providers actually use. Returns `0L` — "unknown"
      * — rather than pretending the quote is freshly fetched.
      */
     fun parseQuoteTimestampMillis(vararg objects: JSONObject?): Long {
@@ -101,7 +100,7 @@ internal object ProviderParsing {
                             return if (numeric < 10_000_000_000L) numeric * 1000L else numeric
                         }
                         parseIsoTimestampMillis(trimmed)?.let { return it }
-                        parseTgjuTimestampMillis(trimmed)?.let { return it }
+                        parseTehranTimestampMillis(trimmed)?.let { return it }
                     }
                 }
             }

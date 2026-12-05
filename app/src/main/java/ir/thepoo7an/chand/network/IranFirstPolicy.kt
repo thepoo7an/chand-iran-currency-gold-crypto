@@ -13,7 +13,7 @@ import java.util.concurrent.TimeUnit
  * given up on. It does not decide *what* a price is - it only keeps a filtered foreign host from holding
  * the domestic prices back:
  *
- * - [isDomesticHost]: Iranian market sources (`*.ir`, TGJU). Their requests keep the normal profile
+ * - [isDomesticHost]: Iranian market sources (`*.ir`). Their requests keep the normal profile
  *   timeouts; they are the only market sources.
  * - [foreignTimeoutInterceptor]: every other host, except the GitHub hosts the updater downloads APKs and
  *   release metadata from, gets a short connect ([FOREIGN_CONNECT_TIMEOUT_MILLIS]) and read
@@ -32,8 +32,8 @@ object IranFirstPolicy {
     /** Socket read (and TLS handshake) inactivity limit for a foreign host. */
     const val FOREIGN_READ_TIMEOUT_MILLIS: Int = 4_000
 
-    /** Host suffixes of the Iranian sources: Nobitex, Wallex, Bitpin (all `.ir`) and TGJU. */
-    private val DOMESTIC_HOST_SUFFIXES = listOf(".ir", "tgju.org")
+    /** Host suffixes of the Iranian sources: Nobitex, Wallex, Bitpin (all `.ir`). */
+    private val DOMESTIC_HOST_SUFFIXES = listOf(".ir")
 
     /**
      * Hosts the in-app updater talks to. Their timeouts are the updater's own (large APK downloads on slow
@@ -49,7 +49,7 @@ object IranFirstPolicy {
 
     /**
      * Tracked market providers that live outside Iran. Empty: every price, change, chart and cross-check now
-     * comes from Iranian sources (TGJU, Nobitex, Wallex, Bitpin). The fast-fail timeouts below still apply to
+     * comes from Iranian sources (Nobitex, Wallex, Bitpin). The fast-fail timeouts below still apply to
      * the non-price foreign hosts the app keeps (the signed live config's jsDelivr / raw.githubusercontent.com).
      */
     val FOREIGN_PROVIDER_IDS: Set<String> = emptySet()

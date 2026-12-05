@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Removed
+- **TGJU data source**: removed `TgjuMarketService`, `TEHRAN_FREE_MARKET`, TGJU URL/key overrides from `RemoteEndpointsConfig` / `RemoteAssetOverride` / `RemoteExtraAsset`, TGJU intraday/daily chart fetchers, and all TGJU test fixtures.
+
+### Changed
+- **Exchange-only market feed (`Wallex`, `Bitpin`, `Nobitex`)**: free-market `USD` now resolves strictly from the consensus Tether rate across `Wallex`, `Bitpin`, and `Nobitex` (falling back to cached USD anchor / offline reference); `XAU` resolves from domestic gold tokens (`PAXG` / `XAUT` on `Bitpin` / `Nobitex`) and `GOLD_18K` / `GOLD_24K` / `GOLD_MESGHAL` derive from `XAU × USD`; other fiats, CBI physical coins, and Brent preserve cached snapshots with `CACHED` freshness (and live intrinsic/bubble calculations for coins) or report `UNAVAILABLE` when uncached.
+
 ## [1.2.1] - 2026-12-05
 
 ### Changed

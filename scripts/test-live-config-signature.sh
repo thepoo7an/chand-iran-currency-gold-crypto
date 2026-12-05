@@ -19,7 +19,7 @@ cat > "$TMP/config.json" <<'JSON'
   "minAppVersionCode": 1,
   "summaryEn": "Self-test config",
   "summaryFa": "پیکربندی آزمون",
-  "endpoints": { "tgjuAjaxUrl": "https://mirror.example.com/tgju", "frankfurterLatestUrls": [] },
+  "endpoints": { "wallexMarketsUrl": "https://mirror.example.com/wallex", "nobitexStatsUrl": "https://mirror.example.com/nobitex" },
   "validation": { "cryptoDisagreementThresholdPct": 4.0, "fiatDisagreementThresholdPct": 3.5 },
   "features": { "enableInAppApkUpdates": true, "minAutoRefreshSeconds": 10 },
   "disabledAssetIds": ["SHIB"]
@@ -48,7 +48,7 @@ echo "== tampering must be rejected =="
 python3 - "$TMP/signed.json" "$TMP/tampered.json" <<'PY'
 import json, sys
 config = json.load(open(sys.argv[1]))
-config["endpoints"]["tgjuAjaxUrl"] = "https://attacker.example.net/tgju"
+config["endpoints"]["wallexMarketsUrl"] = "https://attacker.example.net/wallex"
 with open(sys.argv[2], "w") as handle:
     json.dump(config, handle, indent=2)
 PY

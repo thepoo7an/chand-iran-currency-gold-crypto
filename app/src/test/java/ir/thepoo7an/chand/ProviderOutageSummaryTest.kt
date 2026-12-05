@@ -59,7 +59,7 @@ class ProviderOutageSummaryTest {
     @Test
     fun `a provider whose latest event is a success is not listed`() {
         val outages = ProviderOutageSummary.build(
-            listOf(record("TGJU", success = now - minute, failure = now - 10 * minute, kind = ProviderFailureKind.TIMEOUT)),
+            listOf(record("Wallex", success = now - minute, failure = now - 10 * minute, kind = ProviderFailureKind.TIMEOUT)),
             nowMillis = now,
             isFa = false
         )

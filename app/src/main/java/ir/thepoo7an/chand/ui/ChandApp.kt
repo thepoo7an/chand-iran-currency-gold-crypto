@@ -48,9 +48,12 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -156,7 +159,18 @@ fun ChandApp(
         if (viewModel.openAssetDetailById(assetId)) WidgetDeepLink.consume(assetId)
     }
 
+    var referenceNowMillis by remember { mutableLongStateOf(System.currentTimeMillis()) }
+    LaunchedEffect(Unit) {
+        while (isActive) {
+            val now = System.currentTimeMillis()
+            referenceNowMillis = now
+            val nextTickMs = (60_000L - (now % 60_000L)).coerceAtLeast(1_000L)
+            delay(nextTickMs)
+        }
+    }
+
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
+        referenceNowMillis = System.currentTimeMillis()
         viewModel.startAutoRefresh()
         viewModel.onAppResumed()
         viewModel.handleResumeForPendingInstall()
@@ -331,7 +345,8 @@ fun ChandApp(
                                             pendingAlertAssetId = null
                                             navigateTo(ChandRoute.Alerts)
                                         },
-                                        onOpenSettings = { showSettingsSheet = true }
+                                        onOpenSettings = { showSettingsSheet = true },
+                                        referenceNowMillis = referenceNowMillis
                                     )
                                 }
 
@@ -446,7 +461,8 @@ fun ChandApp(
                 asset = breakdownAsset,
                 prefs = prefs,
                 strings = strings,
-                onDismiss = viewModel::closeSourceBreakdown
+                onDismiss = viewModel::closeSourceBreakdown,
+                referenceNowMillis = referenceNowMillis
             )
         }
 

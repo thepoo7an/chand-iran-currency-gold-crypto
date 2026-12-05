@@ -182,7 +182,7 @@ data class AssetHistoryResult(
     val isRealData: Boolean = true,
     val cachedAtMillis: Long = System.currentTimeMillis(),
     /**
-     * True when every point is a daily close (TGJU daily table, 1D candles): the point's clock time is a
+     * True when every point is a daily close (1D candles): the point's clock time is a
      * stamping convention, so the chart shows only its date.
      */
     val dailyPoints: Boolean = false,

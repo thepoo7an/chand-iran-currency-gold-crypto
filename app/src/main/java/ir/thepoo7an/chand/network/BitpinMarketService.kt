@@ -60,8 +60,8 @@ class BitpinMarketService(
     }
 
     /**
-     * Candle closes for [symbol] (e.g. `PAXG_USDT`) in the pair's own quote unit, oldest first. An empty
-     * list means "Bitpin has nothing usable for this series"; the caller decides whether to fall back.
+     * Candle closes for [symbol] (e.g. `PAXG_USDT`, `USDT_IRT`) in the pair's own quote unit, oldest first.
+     * An empty list means "Bitpin has nothing usable for this series"; the caller decides whether to fall back.
      */
     suspend fun fetchCandles(
         symbol: String,
@@ -72,6 +72,43 @@ class BitpinMarketService(
         spikeThresholdPct: Double = MarketValidationConfig.spikeThresholdPct(category, range)
     ): List<AssetHistoryPoint> {
         val resolution = candleResolution(range)
+        val raw = fetchCandlesRaw(symbol, resolution, fromSec, toSec) ?: return emptyList()
+        return parseCandlesPayload(raw, resolution, spikeThresholdPct).also { points ->
+            health?.recordParsedPayload(ProviderHealth.BITPIN, raw, usable = points.isNotEmpty())
+        }
+    }
+
+    /**
+     * A chart series for [symbol] in the pair's own quote unit: closes stamped at their bar's close time
+     * (with the still-open bar stamped at fetch time) plus the bars' real high/low extremes.
+     */
+    suspend fun fetchCandlesSeries(
+        symbol: String,
+        range: TimeRange,
+        fromSec: Long,
+        toSec: Long,
+        category: AssetCategory = AssetCategory.CRYPTO,
+        spikeThresholdPct: Double = MarketValidationConfig.spikeThresholdPct(category, range)
+    ): UdfSeries {
+        val resolution = candleResolution(range)
+        val raw = fetchCandlesRaw(symbol, resolution, fromSec, toSec) ?: return UdfSeries.EMPTY
+        return parseCandlesSeries(
+            raw = raw,
+            expectedResolution = resolution,
+            barSeconds = candleBarSeconds(resolution),
+            fetchedAtSec = System.currentTimeMillis() / 1000L,
+            spikeThresholdPct = spikeThresholdPct
+        ).also { series ->
+            health?.recordParsedPayload(ProviderHealth.BITPIN, raw, usable = series.points.isNotEmpty())
+        }
+    }
+
+    private suspend fun fetchCandlesRaw(
+        symbol: String,
+        resolution: String,
+        fromSec: Long,
+        toSec: Long
+    ): String? {
         val template = LiveConfigRegistry.currentConfig().endpoints.bitpinCandlesUrlTemplate
         val url = if (template.isNotBlank()) {
             template.replace("{symbol}", symbol)
@@ -81,7 +118,7 @@ class BitpinMarketService(
         } else {
             "$DEFAULT_CANDLES_URL?symbol=$symbol&from=$fromSec&to=$toSec&res=$resolution"
         }
-        val raw = when (
+        return when (
             val outcome = NetworkConfig.executeGetWithRetry(
                 client = client,
                 url = url,
@@ -91,10 +128,7 @@ class BitpinMarketService(
             )
         ) {
             is NetworkOutcome.Success -> outcome.data
-            is NetworkOutcome.HttpError, is NetworkOutcome.Failure -> return emptyList()
-        }
-        return parseCandlesPayload(raw, resolution, spikeThresholdPct).also { points ->
-            health?.recordParsedPayload(ProviderHealth.BITPIN, raw, usable = points.isNotEmpty())
+            is NetworkOutcome.HttpError, is NetworkOutcome.Failure -> null
         }
     }
 
@@ -113,6 +147,18 @@ class BitpinMarketService(
             TimeRange.H24 -> "1h"
             TimeRange.D7 -> "4h"
             TimeRange.M1, TimeRange.Y1 -> "1d"
+        }
+
+        /** Length of one Bitpin bar for [resolution] in seconds, or 0 when unknown. */
+        fun candleBarSeconds(resolution: String): Long = when (resolution.trim().lowercase()) {
+            "1m" -> 60L
+            "5m" -> 300L
+            "15m" -> 900L
+            "30m" -> 1_800L
+            "1h" -> 3_600L
+            "4h" -> 14_400L
+            "1d" -> 86_400L
+            else -> 0L
         }
 
         private data class BitpinSide(
@@ -250,5 +296,55 @@ class BitpinMarketService(
             }
             HistoryNormalizer.normalize(list.sortedBy { it.timestampSec }, spikeThresholdPct = spikeThresholdPct)
         }.getOrDefault(emptyList())
+
+        /**
+         * Parses a `/api/v1/mkt/candles/` array into a [UdfSeries], stamping closed bars at their close
+         * time (`min(open + barSeconds, fetchedAtSec)`) and recording the bars' real high/low extremes.
+         */
+        fun parseCandlesSeries(
+            raw: String,
+            expectedResolution: String,
+            barSeconds: Long,
+            fetchedAtSec: Long,
+            spikeThresholdPct: Double = MarketValidationConfig.HISTORY_SPIKE_THRESHOLD_PCT
+        ): UdfSeries = runCatching {
+            val arr = JSONArray(raw.trim())
+            val points = ArrayList<AssetHistoryPoint>(arr.length())
+            var highest: Double? = null
+            var lowest: Double? = null
+            for (i in 0 until arr.length()) {
+                val item = arr.optJSONObject(i) ?: continue
+                val res = item.optString("resolution")
+                if (res.isNotEmpty() && !res.equals(expectedResolution, ignoreCase = true)) continue
+                val openSec = item.optDouble("ts", Double.NaN).takeIf { it.isFinite() && it > 0.0 }?.toLong()
+                    ?: (item.optLong("time", 0L) / 1000L).takeIf { it > 0L }
+                    ?: continue
+                val close = ProviderParsing.parseNumeric(item.optString("close"))
+                    ?: item.optDouble("close", -1.0).takeIf { it.isFinite() && it > 0.0 }
+                    ?: continue
+                if (close <= 0.0) continue
+                val closeSec = if (barSeconds > 0L && fetchedAtSec > 0L) {
+                    minOf(openSec + barSeconds, fetchedAtSec).coerceAtLeast(openSec)
+                } else {
+                    openSec
+                }
+                points.add(AssetHistoryPoint(closeSec, close))
+                val h = ProviderParsing.parseNumeric(item.optString("high"))
+                    ?: item.optDouble("high", -1.0).takeIf { it.isFinite() && it > 0.0 }
+                if (h != null && h.isFinite() && h > 0.0) highest = maxOf(highest ?: h, h)
+                val l = ProviderParsing.parseNumeric(item.optString("low"))
+                    ?: item.optDouble("low", -1.0).takeIf { it.isFinite() && it > 0.0 }
+                if (l != null && l.isFinite() && l > 0.0) lowest = minOf(lowest ?: l, l)
+            }
+            val normalized = HistoryNormalizer.normalize(points, spikeThresholdPct = spikeThresholdPct)
+            if (normalized.isEmpty()) return UdfSeries.EMPTY
+            val closeMax = normalized.maxOf { it.priceToman }
+            val closeMin = normalized.minOf { it.priceToman }
+            UdfSeries(
+                points = normalized,
+                highestHigh = maxOf(closeMax, highest ?: closeMax),
+                lowestLow = minOf(closeMin, lowest ?: closeMin)
+            )
+        }.getOrDefault(UdfSeries.EMPTY)
     }
 }

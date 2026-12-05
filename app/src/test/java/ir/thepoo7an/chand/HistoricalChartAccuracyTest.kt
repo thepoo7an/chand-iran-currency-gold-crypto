@@ -1,6 +1,7 @@
 package ir.thepoo7an.chand
 
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -20,6 +21,8 @@ import ir.thepoo7an.chand.ui.components.AssetDetailSheet
 import ir.thepoo7an.chand.ui.components.findNearestTimestampIndex
 import ir.thepoo7an.chand.ui.components.formatChartAxisPrice
 import ir.thepoo7an.chand.ui.strings.EnStrings
+import ir.thepoo7an.chand.ui.strings.FaStrings
+import ir.thepoo7an.chand.ui.strings.ProviderLabels
 import ir.thepoo7an.chand.ui.theme.ChandTheme
 import kotlinx.coroutines.test.runTest
 import okhttp3.Interceptor
@@ -177,11 +180,81 @@ class HistoricalChartAccuracyTest {
         }
 
         composeRule.onNodeWithTag("chart_metadata_label").assertExists()
+        composeRule.onNodeWithTag("chart_date_range_label").assertExists()
         composeRule.onNodeWithTag("chart_gap_badge").assertExists()
         composeRule.onNodeWithTag("history_chart_${ChartDisplayMode.LINE.name}").assertExists()
         composeRule.onNodeWithTag("chart_mode_bar").performClick()
         composeRule.onNodeWithTag("history_chart_${ChartDisplayMode.BAR.name}").assertExists()
         composeRule.onNodeWithText("Period Change (24H)").assertExists()
+    }
+
+    @Test
+    fun `AssetDetailSheet shows Jalali dates on 24H axis and keeps asset 24h delta when samples span under 6h`() {
+        // 2026-12-04 20:00 Tehran (13 Azar 1405) to 2026-12-05 11:00 Tehran (14 Azar 1405)
+        val dec4At2000Tehran = 1_796_401_800L
+        val fullDay = listOf(
+            AssetHistoryPoint(dec4At2000Tehran, 290_000.0),
+            AssetHistoryPoint(dec4At2000Tehran + 7L * 3600L, 294_000.0),
+            AssetHistoryPoint(dec4At2000Tehran + 15L * 3600L, 298_000.0)
+        )
+        val faPrefs = AppPreferences(language = AppLanguage.FA, usePersianDigits = true)
+
+        composeRule.setContent {
+            ChandTheme(themeMode = ThemeMode.AMOLED, language = AppLanguage.FA) {
+                AssetDetailSheet(
+                    asset = sampleAsset(),
+                    isPinned = false,
+                    historyPoints = fullDay,
+                    historySourceLabel = "Wallex (USDT)",
+                    isHistoryLoading = false,
+                    selectedRange = TimeRange.H24,
+                    prefs = faPrefs,
+                    strings = FaStrings,
+                    onSelectRange = {},
+                    onRetryHistory = {},
+                    onTogglePin = {},
+                    onConvertClick = {},
+                    onDismiss = {}
+                )
+            }
+        }
+
+        composeRule.onNodeWithText("۱۳–۱۴ آذر ۱۴۰۵").assertExists()
+        composeRule.onNodeWithText("۱۳ آذر").assertExists()
+        assertTrue(composeRule.onAllNodesWithText("۱۴ آذر").fetchSemanticsNodes().isNotEmpty())
+        composeRule.onNodeWithText("تغییر بازه (۲۴ ساعت)").assertExists()
+    }
+
+    @Test
+    fun `AssetDetailSheet keeps 24h label instead of tiny sample diff when H24 span is below 6 hours`() {
+        val baseTs = 1_796_450_000L
+        val shortSamples = listOf(
+            AssetHistoryPoint(baseTs, 298_000.0),
+            AssetHistoryPoint(baseTs + 1_200L, 298_050.0)
+        )
+        val prefs = AppPreferences(language = AppLanguage.EN, usePersianDigits = false)
+
+        composeRule.setContent {
+            ChandTheme(themeMode = ThemeMode.AMOLED, language = AppLanguage.EN) {
+                AssetDetailSheet(
+                    asset = sampleAsset(priceToman = 298_050.0),
+                    isPinned = false,
+                    historyPoints = shortSamples,
+                    historySourceLabel = "Device",
+                    isHistoryLoading = false,
+                    selectedRange = TimeRange.H24,
+                    prefs = prefs,
+                    strings = EnStrings,
+                    onSelectRange = {},
+                    onRetryHistory = {},
+                    onTogglePin = {},
+                    onConvertClick = {},
+                    onDismiss = {}
+                )
+            }
+        }
+
+        composeRule.onNodeWithText(EnStrings.change24hLabel).assertExists()
     }
 
     @Test
@@ -211,25 +284,6 @@ class HistoricalChartAccuracyTest {
         composeRule.onNodeWithText(EnStrings.historyUnavailable).assertExists()
     }
 
-    /**
-     * TGJU `today-table-data` rows for the last few seconds (newest first), all on today's Tehran date, as
-     * `[priceRial, "HH:MM:SS", change, percent]`.
-     */
-    private fun todayTicksPayload(pricesRialOldestFirst: List<Long>): Pair<String, List<Long>> {
-        val tehran = java.util.TimeZone.getTimeZone("GMT+03:30")
-        val nowSec = System.currentTimeMillis() / 1000L
-        val cal = java.util.Calendar.getInstance(tehran).apply { timeInMillis = nowSec * 1000L }
-        val midnightSec = nowSec - (cal.get(java.util.Calendar.HOUR_OF_DAY) * 3600L +
-            cal.get(java.util.Calendar.MINUTE) * 60L + cal.get(java.util.Calendar.SECOND))
-        val base = maxOf(nowSec - 10L * pricesRialOldestFirst.size, midnightSec)
-        val stamps = pricesRialOldestFirst.indices.map { minOf(base + it * 2L, nowSec) }.distinct()
-        val fmt = java.text.SimpleDateFormat("HH:mm:ss", java.util.Locale.US).apply { timeZone = tehran }
-        val rows = stamps.indices.reversed().joinToString(",") { idx ->
-            "[\"${pricesRialOldestFirst[idx]}\", \"${fmt.format(java.util.Date(stamps[idx] * 1000L))}\", \"-\", \"-\"]"
-        }
-        return """{"data": [$rows]}""" to stamps
-    }
-
     private fun clientServing(route: (okhttp3.HttpUrl) -> String): OkHttpClient = OkHttpClient.Builder()
         .addInterceptor(Interceptor { chain ->
             val req = chain.request()
@@ -244,67 +298,63 @@ class HistoricalChartAccuracyTest {
         .build()
 
     @Test
-    fun `gold 24H is TGJU's own intraday ticks, never rescaled toward the live price`() = runTest {
-        val (payload, stamps) = todayTicksPayload(listOf(265_000_000L, 265_100_000L, 265_050_000L, 265_200_000L))
-        val client = clientServing { url ->
-            if ("today-table-data/geram18" in url.toString()) payload else """{"s":"no_data"}"""
-        }
-        // An inflated live price: a real series must not be rescaled toward it.
-        val gold18Asset = sampleAsset(id = "GOLD_18K", symbol = "18K", category = AssetCategory.GOLD, priceToman = 9_999_999.0)
-        val result = MarketRemoteDataSource(client = client).fetchAssetHistory(gold18Asset, TimeRange.H24)
-
-        assertTrue(result.isRealData)
-        assertEquals("TGJU", result.sourceLabel)
-        assertEquals(stamps, result.points.map { it.timestampSec })
-        assertEquals(
-            listOf(26_500_000.0, 26_510_000.0, 26_505_000.0, 26_520_000.0).take(stamps.size),
-            result.points.map { it.priceToman }
-        )
-        assertFalse(result.points.any { it.priceToman == 9_999_999.0 })
-    }
-
-    @Test
-    fun `USD 24H comes from TGJU's dollar ticks and never from USDT candles`() = runTest {
+    fun `USD 24H fetches Iranian USDT free-market candles with Bitpin fallback while other fiats stay empty`() = runTest {
         val nowSec = System.currentTimeMillis() / 1000L
         val ts = listOf(nowSec - 14_400L, nowSec - 12_600L, nowSec - 10_800L, nowSec - 7_200L)
         val wallexUsdtPayload = """
-            {"s":"ok","t":[${ts.joinToString(",")}],"c":["98000","98200","98100","98300"]}
+            {"s":"ok","t":[${ts.joinToString(",")}],"c":["298000","298200","298100","298300"]}
         """.trimIndent()
-        val (payload, stamps) = todayTicksPayload(listOf(1_040_000L, 1_040_500L))
-        var tgjuHasTicks = true
-        val client = clientServing { url ->
+        val bitpinUsdtPayload = ts.mapIndexed { idx, t ->
+            """{"open":298000,"close":${298000 + idx * 100},"low":"297900","high":"298500","ts":$t,"resolution":"1h"}"""
+        }.joinToString(prefix = "[", postfix = "]")
+
+        val wallexClient = clientServing { url ->
             when {
-                "today-table-data/price_dollar_rl" in url.toString() -> if (tgjuHasTicks) payload else """{"data": []}"""
-                url.host.contains("wallex.ir") || url.host.contains("nobitex.ir") -> wallexUsdtPayload
+                url.host.contains("wallex.ir") -> wallexUsdtPayload
                 else -> """{"s":"no_data"}"""
             }
         }
-        val usd = sampleAsset(id = "USD", symbol = "USD", priceToman = 104_050.0)
+        val usd = sampleAsset(id = "USD", symbol = "USD", priceToman = 298_300.0)
+        val fromWallex = MarketRemoteDataSource(client = wallexClient).fetchAssetHistory(usd, TimeRange.H24)
+        assertTrue(fromWallex.isRealData)
+        assertEquals("Wallex (USDT)", fromWallex.sourceLabel)
+        assertEquals(4, fromWallex.points.size)
 
-        val result = MarketRemoteDataSource(client = client).fetchAssetHistory(usd, TimeRange.H24)
-        assertTrue(result.isRealData)
-        assertEquals("TGJU", result.sourceLabel)
-        assertEquals(stamps, result.points.map { it.timestampSec })
-        assertTrue("no USDT candle is drawn as the dollar", result.points.none { it.priceToman in 97_000.0..99_000.0 })
+        // When Wallex returns no_data, USD falls back to Bitpin USDT_IRT candles instead of failing or hitting Nobitex 403
+        val bitpinFallbackClient = clientServing { url ->
+            when {
+                url.host.contains("bitpin.ir") && "candles" in url.encodedPath -> bitpinUsdtPayload
+                else -> """{"s":"no_data"}"""
+            }
+        }
+        val fromBitpin = MarketRemoteDataSource(client = bitpinFallbackClient).fetchAssetHistory(usd, TimeRange.H24)
+        assertTrue(fromBitpin.isRealData)
+        assertEquals("Bitpin (USDT)", fromBitpin.sourceLabel)
+        assertEquals(4, fromBitpin.points.size)
 
-        tgjuHasTicks = false
-        val empty = MarketRemoteDataSource(client = client).fetchAssetHistory(usd, TimeRange.H24)
-        assertFalse("without TGJU there is no dollar series, not a USDT proxy", empty.isRealData)
-        assertTrue(empty.points.isEmpty())
+        // Non-USD fiats never borrow USDT candles
+        val eur = sampleAsset(id = "EUR", symbol = "EUR", priceToman = 315_000.0)
+        val eurEmpty = MarketRemoteDataSource(client = wallexClient).fetchAssetHistory(eur, TimeRange.H24)
+        assertFalse(eurEmpty.isRealData)
+        assertTrue(eurEmpty.points.isEmpty())
     }
 
     @Test
     fun `USDT labels have short forms in both languages`() {
-        assertEquals("USDT (Wallex)", ir.thepoo7an.chand.ui.strings.ProviderLabels.short("Wallex USDT", isFa = false))
-        assertEquals("تتر (والکس)", ir.thepoo7an.chand.ui.strings.ProviderLabels.short("Wallex USDT", isFa = true))
-        assertEquals("USDT (Nobitex)", ir.thepoo7an.chand.ui.strings.ProviderLabels.short("Nobitex USDT", isFa = false))
-        assertEquals("تتر (نوبیتکس)", ir.thepoo7an.chand.ui.strings.ProviderLabels.short("Nobitex USDT", isFa = true))
+        assertEquals("USDT (Wallex)", ProviderLabels.short("Wallex USDT", isFa = false))
+        assertEquals("تتر (والکس)", ProviderLabels.short("Wallex USDT", isFa = true))
+        assertEquals("USDT (Wallex)", ProviderLabels.short("Wallex (USDT)", isFa = false))
+        assertEquals("تتر (والکس)", ProviderLabels.short("Wallex (USDT)", isFa = true))
+        assertEquals("USDT (Bitpin)", ProviderLabels.short("Bitpin (USDT)", isFa = false))
+        assertEquals("تتر (بیت‌پین)", ProviderLabels.short("Bitpin (USDT)", isFa = true))
+        assertEquals("USDT (Nobitex)", ProviderLabels.short("Nobitex USDT", isFa = false))
+        assertEquals("تتر (نوبیتکس)", ProviderLabels.short("Nobitex USDT", isFa = true))
         // Combined labels keep every part, so the USDT base never drops out of the label.
-        assertEquals("PAXG + تتر (والکس)", ir.thepoo7an.chand.ui.strings.ProviderLabels.short("PAXG + Wallex USDT", isFa = true))
+        assertEquals("PAXG + تتر (والکس)", ProviderLabels.short("PAXG + Wallex USDT", isFa = true))
     }
 
     @Test
-    fun `gold 24H without TGJU ticks is empty, never a PAXG or USDT proxy`() = runTest {
+    fun `gold 24H without direct history is empty, never a PAXG or USDT proxy`() = runTest {
         val nowSec = System.currentTimeMillis() / 1000L
         val ts = listOf(nowSec - 14_400L, nowSec - 12_600L, nowSec - 10_800L, nowSec - 7_200L)
         val candles = """
@@ -312,7 +362,6 @@ class HistoricalChartAccuracyTest {
         """.trimIndent()
         val client = clientServing { url ->
             when {
-                "today-table-data" in url.toString() -> """{"data": []}"""
                 url.host.contains("wallex.ir") || url.host.contains("nobitex.ir") || url.host.contains("bitpin.ir") -> candles
                 else -> """{"s":"no_data"}"""
             }

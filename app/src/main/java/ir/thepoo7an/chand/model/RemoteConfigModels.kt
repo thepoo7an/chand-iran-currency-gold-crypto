@@ -8,8 +8,6 @@ import kotlinx.serialization.Serializable
  */
 @Serializable
 data class RemoteEndpointsConfig(
-    val tgjuAjaxUrl: String = "",
-    val tgjuTableUrlTemplate: String = "",
     val wallexMarketsUrl: String = "",
     val wallexUdfUrlTemplate: String = "",
     val bitpinMarketsUrl: String = "",
@@ -19,8 +17,6 @@ data class RemoteEndpointsConfig(
     val nobitexStatsUrl: String = "",
     /** Bitpin `/api/v1/mkt/candles/`; `{symbol}`, `{resolution}`, `{from}`, `{to}`. Optional. */
     val bitpinCandlesUrlTemplate: String = "",
-    /** TGJU intraday ticks (`today-table-data`); may carry `{slug}` / `{ts}`. Optional, blank = built-in. */
-    val tgjuTodayUrlTemplate: String = "",
     /**
      * Extra places the **next** live config may be fetched from (for example a copy on an Iranian host),
      * tried after the user's own URL and before jsDelivr / raw.githubusercontent.com. A mirror is only ever
@@ -70,7 +66,6 @@ data class RemoteAssetOverride(
     val symbol: String? = null,
     val badgeText: String? = null,
     val accentHex: Long? = null,
-    val tgjuKey: String? = null,
     val fxCode: String? = null
 )
 
@@ -86,7 +81,6 @@ data class RemoteExtraAsset(
     val category: AssetCategory = AssetCategory.CRYPTO,
     val badgeText: String = "🪙",
     val accentHex: Long = 0xFF6366F1,
-    val tgjuKey: String? = null,
     val fxCode: String? = null
 )
 

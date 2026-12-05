@@ -20,41 +20,27 @@ import ir.thepoo7an.chand.model.SourceCandidateRecord
  *
  * Documented Provider Fallback Order per Asset Class:
  * 1. **Free-market USD benchmark (`USD`)**:
- *    1) TGJU (`price_dollar_rl`) -> 2) TGJU summary-table latest -> 3) Real-time 24/7 USDT median
- *    (`Wallex` -> `Bitpin` -> `Nobitex`) -> 4) Cached USD anchor (`CACHED`) ->
- *    5) Baseline offline reference (`UNAVAILABLE`).
+ *    1) Real-time 24/7 USDT median (`Wallex` -> `Bitpin` -> `Nobitex`) ->
+ *    2) Cached USD anchor (`CACHED`) -> 3) Baseline offline reference (`UNAVAILABLE`).
  * 2. **Global Fiat Currencies (`EUR`, `AED`, `GBP`, ...)**:
- *    TGJU direct Toman quote (`price_*`, normalized for 100-unit JPY), else the last cached row. No foreign
- *    FX source is used.
+ *    Last persisted valid cached row (`CACHED`) when present; no foreign FX source is used.
  * 3. **Cryptocurrencies (`USDT`, `BTC`, `ETH`, ...)**:
  *    - `USDT`: Cross-source consensus across `Wallex` (primary), `Bitpin`, `Nobitex` (`>3%` rule applied).
  *    - Non-USDT: Cross-source consensus across `Wallex TMN` (primary), `Bitpin IRT`, `Nobitex IRT`. The
  *      dollar price is the median of the Iranian exchanges' USDT pairs (see `CryptoPriceMapper.resolveCryptoUsd`).
  * 4. **Gold & Physical Coins**:
- *    - Global spot (`XAU_OZ`): TGJU `ons` (primary), corroborated by a `PAXG`/`XAUT` USDT token quote from an
- *      Iranian exchange, multiplied by `usdToman`. Its 24h change is TGJU's (else the token's), never the
- *      USD/Toman change.
- *    - Benchmark gold (`GOLD_18K`, `GOLD_24K`, `GOLD_MESGHAL`): TGJU direct quote, or derived from `XAU_OZ * usdToman`.
+ *    - Global spot (`XAU_OZ`): Domestic exchange gold token (`PAXG`/`XAUT` on `Bitpin`/`Nobitex`)
+ *      multiplied by `usdToman`. Its 24h change is the token's own USDT change, never the USD/Toman change.
+ *    - Benchmark gold (`GOLD_18K`, `GOLD_24K`, `GOLD_MESGHAL`): Derived from `XAU_OZ * usdToman`, else
+ *      last valid cached row (`CACHED`), else `UNAVAILABLE`.
  *    - Physical CBI coins (`COIN_EMAMI`, `COIN_BAHAR`, `COIN_HALF`, `COIN_QUARTER`, `COIN_GERAMI`):
- *      TGJU market quote (with separately computed intrinsic melt value & bubble estimate), else last valid
- *      cached coin quote (`CACHED`), else `UNAVAILABLE` (never fabricated from fixed multipliers).
+ *      Last valid cached coin quote (`CACHED`) with separately computed intrinsic melt value & bubble
+ *      estimate, else `UNAVAILABLE` (never fabricated from fixed multipliers).
  */
 object MarketPriceMapper {
 
     const val DEFAULT_OFFLINE_USD_TOMAN = 68_500.0
     const val DEFAULT_OFFLINE_ONS_USD = 2_650.0
-
-    data class TgjuQuote(
-        val priceToman: Double,
-        val openToman: Double?,
-        val highToman: Double? = null,
-        val lowToman: Double? = null,
-        val changeToman: Double,
-        val changePct: Double,
-        val timestampMillis: Long = 0L,
-        /** The provider's raw observation-time field, kept for the source breakdown. */
-        val rawTimestamp: String = ""
-    )
 
     data class ExchangeQuote(
         val priceToman: Double?,
@@ -129,7 +115,6 @@ object MarketPriceMapper {
         val nameEn: String,
         val badge: String,
         val accentHex: Long,
-        val tgjuKey: String,
         val fxCode: String
     )
 
@@ -146,8 +131,7 @@ object MarketPriceMapper {
         val symbol: String,
         val nameFa: String,
         val nameEn: String,
-        val badge: String,
-        val tgjuKey: String
+        val badge: String
     )
 
     val SUPPORTED_FIATS: List<FiatSpec> = FiatPriceMapper.SUPPORTED_FIATS
@@ -211,47 +195,29 @@ object MarketPriceMapper {
     )
 
     fun resolveFreeMarketUsd(
-        tgjuUsdQuote: TgjuQuote?,
         wallexUsdt: ExchangeQuote?,
         bitpinUsdt: ExchangeQuote?,
         nobitexUsdtToman: Double?,
         usdtSpark: List<Double>,
-        tgjuTableFallbackDelta: Pair<Double, Double>?,
         lastKnownUsdToman: Double?,
         nowMillis: Long = System.currentTimeMillis(),
         nobitexTimestampMillis: Long = 0L,
         cachedUsdTimestampMillis: Long = 0L,
-        tgjuFailed: Boolean = false,
         wallexFailed: Boolean = false,
         bitpinFailed: Boolean = false,
         nobitexFailed: Boolean = false
     ): ResolvedUsdRate = FiatPriceMapper.resolveFreeMarketUsd(
-        tgjuUsdQuote = tgjuUsdQuote,
         wallexUsdt = wallexUsdt,
         bitpinUsdt = bitpinUsdt,
         nobitexUsdtToman = nobitexUsdtToman,
         usdtSpark = usdtSpark,
-        tgjuTableFallbackDelta = tgjuTableFallbackDelta,
         lastKnownUsdToman = lastKnownUsdToman,
         nowMillis = nowMillis,
         nobitexTimestampMillis = nobitexTimestampMillis,
         cachedUsdTimestampMillis = cachedUsdTimestampMillis,
-        tgjuFailed = tgjuFailed,
         wallexFailed = wallexFailed,
         bitpinFailed = bitpinFailed,
         nobitexFailed = nobitexFailed
-    )
-
-    fun mapFiatAsset(
-        spec: FiatSpec,
-        usdToman: Double,
-        tgjuQuote: TgjuQuote?,
-        nowMillis: Long
-    ): MarketAsset? = FiatPriceMapper.mapFiatAsset(
-        spec = spec,
-        usdToman = usdToman,
-        tgjuQuote = tgjuQuote,
-        nowMillis = nowMillis
     )
 
     fun mapCryptoAsset(
@@ -300,37 +266,28 @@ object MarketPriceMapper {
 
     /**
      * Maps all Gold & Physical Coin assets cleanly:
-     * - Prices `XAU_OZ` from TGJU ons, corroborated by an Iranian-exchange gold token (PAXG/XAUT).
+     * - Prices `XAU_OZ` from an Iranian-exchange gold token (PAXG/XAUT), multiplied by `usdToman`.
      * - Computes coin intrinsic melt value separately using verified CBI specs (`weightGrams * finenessPerMille / 1000.0`).
-     * - Keeps TGJU coin market quote strictly separate from intrinsic/bubble estimates.
-     * - When TGJU has no coin quote, serves last valid cached coin (`CACHED`) or marks `UNAVAILABLE`
-     *   (priceToman = 0.0), never fabricating prices with fixed multipliers.
+     * - Serves last valid cached coin (`CACHED`) or marks `UNAVAILABLE` (priceToman = 0.0),
+     *   never fabricating coin prices with fixed multipliers.
      */
     fun mapGoldAssets(
-        tgju: Map<String, TgjuQuote>,
         usdToman: Double,
         usdChangePct: Double,
         usdBasisFreshness: DataFreshness,
         usdSourceTimestampMillis: Long,
         paxgQuote: ExchangeQuote?,
-        tgjuGoldRecent: List<AssetHistoryPoint>,
         cachedAssetsById: Map<String, MarketAsset>,
         nowMillis: Long,
-        computeTableDelta: (List<AssetHistoryPoint>, Double) -> Pair<Double, Double>? = { _, _ -> null },
-        tgjuFailed: Boolean = false,
         paxgSourceName: String = ""
     ): List<MarketAsset> = GoldPriceMapper.mapGoldAssets(
-        tgju = tgju,
         usdToman = usdToman,
         usdChangePct = usdChangePct,
         usdBasisFreshness = usdBasisFreshness,
         usdSourceTimestampMillis = usdSourceTimestampMillis,
         paxgQuote = paxgQuote,
-        tgjuGoldRecent = tgjuGoldRecent,
         cachedAssetsById = cachedAssetsById,
         nowMillis = nowMillis,
-        computeTableDelta = computeTableDelta,
-        tgjuFailed = tgjuFailed,
         paxgSourceName = paxgSourceName
     )
 

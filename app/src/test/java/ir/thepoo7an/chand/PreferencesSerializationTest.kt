@@ -162,12 +162,12 @@ class PreferencesSerializationTest {
                     high24hToman = 72_600.0,
                     low24hToman = 71_600.0,
                     sparkline = listOf(71_600.0, 72_000.0, 72_450.0),
-                    sourceLabel = "TGJU (Free)",
+                    sourceLabel = "Wallex",
                     updatedAtMillis = 1_750_000_000_000L
                 )
             ),
             updatedAtMillis = 1_750_000_000_000L,
-            sourceSummary = "Free Market (Tehran) • TGJU"
+            sourceSummary = "Free Market (USDT 24/7) • Wallex"
         )
 
         repo.saveCachedSnapshot(snapshot)
@@ -177,7 +177,7 @@ class PreferencesSerializationTest {
         assertEquals(snapshot.sourceSummary, restored.sourceSummary)
         assertEquals(1, restored.assets.size)
         assertEquals(72_450.0, restored.assets.first().priceToman, 0.01)
-        assertEquals("TGJU (Free)", restored.assets.first().sourceLabel)
+        assertEquals("Wallex", restored.assets.first().sourceLabel)
     }
 
     @Test
@@ -218,7 +218,7 @@ class PreferencesSerializationTest {
                   "high24hToman": 71500.0,
                   "low24hToman": 70900.0,
                   "sparkline": [70900.0, 71100.0, 71250.0],
-                  "sourceLabel": "TGJU (Free)",
+                  "sourceLabel": "Wallex",
                   "updatedAtMillis": 1740000000000
                 },
                 {
@@ -233,7 +233,7 @@ class PreferencesSerializationTest {
                 }
               ],
               "updatedAtMillis": 1740000000000,
-              "sourceSummary": "Free Market (Tehran) • TGJU"
+              "sourceSummary": "Free Market (USDT 24/7) • Wallex"
             }
         """.trimIndent()
 

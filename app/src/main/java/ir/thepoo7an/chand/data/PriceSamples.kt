@@ -17,7 +17,7 @@ import java.util.concurrent.ConcurrentHashMap
 
 /**
  * One price this device saw for one asset: the price a live refresh published, stamped with the **source's**
- * observation time (TGJU's `ts`, an exchange's trade time), never the fetch time. Prices are in the asset's
+ * observation time (e.g., an exchange's trade time), never the fetch time. Prices are in the asset's
  * primary unit (Toman; USD per barrel for oil). Nothing here is interpolated or back-filled.
  */
 @Serializable

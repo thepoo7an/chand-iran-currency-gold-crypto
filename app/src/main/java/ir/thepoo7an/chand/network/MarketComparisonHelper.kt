@@ -20,7 +20,7 @@ data class PriceComparisonSummary(
 
 /**
  * Computes subtle multi-source spread comparisons from an asset's retained [SourceCandidateRecord]s
- * (e.g., Wallex vs TGJU on USD, Bitpin vs Nobitex on USDT, EUR/GOLD_18K cross checks).
+ * (e.g., Wallex vs Bitpin vs Nobitex on USD/USDT and crypto pairs).
  */
 object MarketComparisonHelper {
 
@@ -48,17 +48,6 @@ object MarketComparisonHelper {
         val secondary: SourceCandidateRecord
 
         when (asset.id) {
-            "USD" -> {
-                val tgju = priced.firstOrNull { it.sourceName.equals("TGJU", ignoreCase = true) }
-                val wallex = priced.firstOrNull { it.sourceName.equals("Wallex", ignoreCase = true) }
-                if (tgju != null && wallex != null) {
-                    primary = tgju
-                    secondary = wallex
-                } else {
-                    primary = priced.firstOrNull { it.isPrimary } ?: priced.first()
-                    secondary = priced.firstOrNull { it.sourceName != primary.sourceName } ?: return null
-                }
-            }
             "USDT" -> {
                 val bitpin = priced.firstOrNull { it.sourceName.equals("Bitpin", ignoreCase = true) }
                 val nobitex = priced.firstOrNull { it.sourceName.equals("Nobitex", ignoreCase = true) }

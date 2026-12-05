@@ -61,10 +61,8 @@ class LiveConfigAndBugfixTest {
             configVersion = 4,
             minAppVersionCode = 1,
             endpoints = RemoteEndpointsConfig(
-                tgjuAjaxUrl = "http://insecure.example.com/ajax.json",
-                wallexMarketsUrl = " https://mirror.example.com/v1/markets ",
-                tgjuTodayUrlTemplate = "http://bad.test/today/{slug}",
-                tgjuTableUrlTemplate = "https://tgju.example.com/table/{slug}"
+                wallexMarketsUrl = "http://insecure.example.com/v1/markets",
+                nobitexStatsUrl = " https://mirror.example.com/market/stats "
             ),
             validation = RemoteValidationConfig(
                 cryptoDisagreementThresholdPct = 0.05, // below min 0.5 -> clamped to 0.5
@@ -86,10 +84,8 @@ class LiveConfigAndBugfixTest {
         val active = LiveConfigRegistry.currentConfig()
 
         // HTTP URLs rejected, HTTPS URLs trimmed & kept
-        assertEquals("", active.endpoints.tgjuAjaxUrl)
-        assertEquals("https://mirror.example.com/v1/markets", active.endpoints.wallexMarketsUrl)
-        assertEquals("", active.endpoints.tgjuTodayUrlTemplate)
-        assertEquals("https://tgju.example.com/table/{slug}", active.endpoints.tgjuTableUrlTemplate)
+        assertEquals("", active.endpoints.wallexMarketsUrl)
+        assertEquals("https://mirror.example.com/market/stats", active.endpoints.nobitexStatsUrl)
 
         // Safe bounds clamping & validation wiring
         assertEquals(0.5, MarketValidationConfig.effectiveCryptoDisagreementThresholdPct(), 0.001)

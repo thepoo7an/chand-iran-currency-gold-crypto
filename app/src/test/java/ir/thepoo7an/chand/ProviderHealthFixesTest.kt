@@ -149,7 +149,7 @@ class ProviderHealthFixesTest {
 
     @Test
     fun `health persisted by an older build still decodes`() {
-        val old = """[{"providerId":"TGJU","lastSuccessAtMillis":5,"lastFailureAtMillis":9,""" +
+        val old = """[{"providerId":"Nobitex","lastSuccessAtMillis":5,"lastFailureAtMillis":9,""" +
             """"lastFailureKind":"BLOCKED","cooldownUntilMillis":100,"cooldownReason":"BLOCKED"},""" +
             """{"providerId":"Wallex","lastFailureKind":"UNKNOWN"},{"providerId":"Bitpin"}]"""
 
@@ -184,7 +184,7 @@ class ProviderHealthFixesTest {
 
     @Test
     fun `an unknown kind name decodes as UNKNOWN instead of dropping every record`() {
-        val future = """[{"providerId":"TGJU","lastFailureAtMillis":9,"lastFailureKind":"SOMETHING_NEWER",""" +
+        val future = """[{"providerId":"Nobitex","lastFailureAtMillis":9,"lastFailureKind":"SOMETHING_NEWER",""" +
             """"cooldownUntilMillis":100,"cooldownReason":"SOMETHING_NEWER"},{"providerId":"Wallex","lastFailureKind":"TIMEOUT"}]"""
 
         val decoded = json.decodeFromString<List<ProviderHealthRecord>>(future)

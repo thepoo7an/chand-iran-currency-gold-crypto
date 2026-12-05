@@ -3,11 +3,11 @@ package ir.thepoo7an.chand.network
 import java.util.concurrent.ConcurrentHashMap
 
 /**
- * Short-lived memory of the slow-moving inputs of a live refresh (24h sparkline candles, TGJU daily tables),
+ * Short-lived memory of the slow-moving inputs of a live refresh (24h sparkline candles),
  * so a foreground refresh every 15-30 s re-fetches only the **quotes**.
  *
  * Why it is safe: none of these inputs is a price shown as live. The 24h sparklines are hourly candles of the
- * same instrument, and the TGJU tables are daily closes.
+ * same instrument.
  *
  * Reliability (the background -> resume chart bug): an empty answer used to be remembered for two minutes and
  * then *replaced* the series the screen was showing, so one failed refresh right after a resume (radio still
@@ -82,7 +82,7 @@ class LiveExtrasMemo(private val clock: () -> Long = { System.currentTimeMillis(
     internal fun keys(): Set<String> = entries.keys.toSet()
 
     companion object {
-        /** Hourly 24h sparklines and TGJU daily tables. */
+        /** Hourly 24h sparklines. */
         const val SPARKLINE_TTL_MILLIS: Long = 5L * 60L * 1000L
 
         /** How long the last non-empty sparkline/table stays usable while fresh fetches come back empty. */

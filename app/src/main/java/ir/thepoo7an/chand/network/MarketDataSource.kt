@@ -10,7 +10,7 @@ data class RemoteFetchResult(
     val fetchedAtMillis: Long,
     val sourceSummary: String,
     val freshness: DataFreshness = DataFreshness.UNAVAILABLE,
-    val rateBasis: TomanRateBasis = TomanRateBasis.TEHRAN_FREE_MARKET
+    val rateBasis: TomanRateBasis = TomanRateBasis.USDT_FREE_MARKET_MEDIAN
 ) {
     /**
      * Compatibility accessor: true only when fetched in this refresh as LIVE or DELAYED.

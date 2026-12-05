@@ -131,8 +131,8 @@ class AssetSourceLabelTest {
 
     @Test
     fun `a plain provider name is never rewritten`() {
-        render(AppLanguage.EN, euro("TGJU"))
+        render(AppLanguage.EN, euro("Nobitex"))
 
-        assertEquals("TGJU", textOf("stat_pill_value_${EnStrings.sourceLabel}"))
+        assertEquals("Nobitex", textOf("stat_pill_value_${EnStrings.sourceLabel}"))
     }
 }

@@ -155,7 +155,7 @@ class SnapshotCacheFirstTest {
         change24hPercent = 1.25,
         change24hToman = 1_050.0,
         freshness = DataFreshness.LIVE,
-        sourceLabel = "TGJU (Free)",
+        sourceLabel = "Wallex",
         updatedAtMillis = NOW
     )
 
@@ -163,16 +163,16 @@ class SnapshotCacheFirstTest {
         CachedMarketSnapshot(
             assets = listOf(asset(price)),
             updatedAtMillis = updatedAtMillis,
-            sourceSummary = "Cached • TGJU",
+            sourceSummary = "Cached • Wallex",
             freshness = DataFreshness.LIVE
         )
 
     private fun liveResult(price: Double): RemoteFetchResult = RemoteFetchResult(
         assets = listOf(asset(price)),
         fetchedAtMillis = NOW,
-        sourceSummary = "Free Market • TGJU",
+        sourceSummary = "Free Market • Wallex",
         freshness = DataFreshness.LIVE,
-        rateBasis = TomanRateBasis.TEHRAN_FREE_MARKET
+        rateBasis = TomanRateBasis.USDT_FREE_MARKET_MEDIAN
     )
 
     private fun awaitCondition(timeoutMs: Long = 3_000L, predicate: () -> Boolean) {

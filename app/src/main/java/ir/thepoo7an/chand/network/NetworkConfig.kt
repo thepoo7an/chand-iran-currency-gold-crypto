@@ -22,11 +22,6 @@ enum class TomanRateBasis(
     val labelEn: String,
     val labelFa: String
 ) {
-    TEHRAN_FREE_MARKET(
-        id = "free_market_tgju",
-        labelEn = "Free Market (Tehran)",
-        labelFa = "نرخ آزاد تهران"
-    ),
     USDT_FREE_MARKET_MEDIAN(
         id = "free_market_usdt",
         labelEn = "Free Market (USDT 24/7)",
@@ -190,9 +185,7 @@ object NetworkConfig {
         val lower = url.lowercase()
         return when {
             "api.github.com/repos/" in lower -> RequestProfile.UPDATE_CHECK
-            "summary-table-data" in lower ||
-                "today-table-data" in lower ||
-                "/udf/history" in lower -> RequestProfile.HISTORY
+            "/udf/history" in lower || "/mkt/candles" in lower -> RequestProfile.HISTORY
             else -> RequestProfile.FAST_QUOTE
         }
     }

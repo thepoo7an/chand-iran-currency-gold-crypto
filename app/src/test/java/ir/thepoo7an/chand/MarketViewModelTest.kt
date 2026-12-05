@@ -121,7 +121,7 @@ class MarketViewModelTest {
         change24hPercent = 1.25,
         change24hToman = 1050.0,
         freshness = freshness,
-        sourceLabel = "TGJU (Free)",
+        sourceLabel = "Wallex",
         updatedAtMillis = 1_750_000_000_000L
     )
 
@@ -143,9 +143,9 @@ class MarketViewModelTest {
             nextResult = RemoteFetchResult(
                 assets = listOf(sampleAsset(price = 86_200.0, freshness = DataFreshness.LIVE)),
                 fetchedAtMillis = 1_750_000_100_000L,
-                sourceSummary = "Free Market • TGJU",
+                sourceSummary = "Free Market • Wallex",
                 freshness = DataFreshness.LIVE,
-                rateBasis = TomanRateBasis.TEHRAN_FREE_MARKET
+                rateBasis = TomanRateBasis.USDT_FREE_MARKET_MEDIAN
             )
         }
         val (prefsRepo, repo) = buildDeps(remote)
@@ -153,7 +153,7 @@ class MarketViewModelTest {
             CachedMarketSnapshot(
                 assets = listOf(sampleAsset(price = 84_000.0, freshness = DataFreshness.LIVE)),
                 updatedAtMillis = 1_750_000_000_000L,
-                sourceSummary = "Cached • TGJU",
+                sourceSummary = "Cached • Wallex",
                 freshness = DataFreshness.LIVE
             )
         )
@@ -194,9 +194,9 @@ class MarketViewModelTest {
             nextResult = RemoteFetchResult(
                 assets = listOf(sampleAsset(price = 88_000.0, freshness = DataFreshness.LIVE)),
                 fetchedAtMillis = 1_750_000_200_000L,
-                sourceSummary = "TGJU",
+                sourceSummary = "Wallex",
                 freshness = DataFreshness.LIVE,
-                rateBasis = TomanRateBasis.TEHRAN_FREE_MARKET
+                rateBasis = TomanRateBasis.USDT_FREE_MARKET_MEDIAN
             )
         }
         val (prefsRepo, repo) = buildDeps(remote)
@@ -227,9 +227,9 @@ class MarketViewModelTest {
             nextResult = RemoteFetchResult(
                 assets = listOf(sampleAsset(price = 91_500.0, freshness = DataFreshness.LIVE)),
                 fetchedAtMillis = 1_750_000_000_000L,
-                sourceSummary = "TGJU",
+                sourceSummary = "Wallex",
                 freshness = DataFreshness.LIVE,
-                rateBasis = TomanRateBasis.TEHRAN_FREE_MARKET
+                rateBasis = TomanRateBasis.USDT_FREE_MARKET_MEDIAN
             )
         }
         val (prefsRepo, repo) = buildDeps(remote)
@@ -284,7 +284,7 @@ class MarketViewModelTest {
         val validSnapshot = CachedMarketSnapshot(
             assets = listOf(sampleAsset(price = 79_000.0, freshness = DataFreshness.LIVE)),
             updatedAtMillis = 1_750_000_000_000L,
-            sourceSummary = "TGJU",
+            sourceSummary = "Wallex",
             freshness = DataFreshness.LIVE
         )
         prefsRepo.saveCachedSnapshot(validSnapshot)
@@ -347,9 +347,9 @@ class MarketViewModelTest {
             nextResult = RemoteFetchResult(
                 assets = listOf(sampleAsset(price = 88_000.0, freshness = DataFreshness.LIVE)),
                 fetchedAtMillis = 1_750_000_200_000L,
-                sourceSummary = "TGJU",
+                sourceSummary = "Wallex",
                 freshness = DataFreshness.LIVE,
-                rateBasis = TomanRateBasis.TEHRAN_FREE_MARKET
+                rateBasis = TomanRateBasis.USDT_FREE_MARKET_MEDIAN
             )
         }
         val (prefsRepo, repo) = buildDeps(remote)

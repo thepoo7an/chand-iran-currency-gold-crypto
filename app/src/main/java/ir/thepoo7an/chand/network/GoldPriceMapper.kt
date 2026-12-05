@@ -1,13 +1,11 @@
 package ir.thepoo7an.chand.network
 
 import ir.thepoo7an.chand.model.AssetCategory
-import ir.thepoo7an.chand.model.AssetHistoryPoint
 import ir.thepoo7an.chand.model.CandidateExclusionReason
 import ir.thepoo7an.chand.model.CandidateStatus
 import ir.thepoo7an.chand.model.DataFreshness
 import ir.thepoo7an.chand.model.MarketAsset
 import ir.thepoo7an.chand.model.SourceCandidateRecord
-import kotlin.math.abs
 
 /**
  * Gold spot (XAU), domestic benchmark gold (18K / 24K / Mesghal), and CBI physical coin mapping.
@@ -18,50 +16,45 @@ internal object GoldPriceMapper {
     fun domesticTokenSourceName(token: String, exchange: String): String = "$token ($exchange)"
 
     val SUPPORTED_GOLDS: List<MarketPriceMapper.GoldSpec> = listOf(
-        MarketPriceMapper.GoldSpec("GOLD_18K", "GRAM", "طلای ۱۸ عیار", "18K Gold", "✨", "geram18"),
-        MarketPriceMapper.GoldSpec("GOLD_24K", "GRAM24", "طلای ۲۴ عیار", "24K Gold", "✨", "geram24"),
-        MarketPriceMapper.GoldSpec("GOLD_MESGHAL", "MESGHAL", "مثقال طلا", "Gold Mesghal", "⚖️", "mesghal"),
-        MarketPriceMapper.GoldSpec("COIN_EMAMI", "SEKE", "سکه امامی", "Emami Coin", "🪙", "sekee"),
-        MarketPriceMapper.GoldSpec("COIN_BAHAR", "BAHAR", "سکه بهار آزادی", "Bahar Azadi", "🪙", "sekeb"),
-        MarketPriceMapper.GoldSpec("COIN_HALF", "HALF", "نیم سکه", "1/2 Azadi", "🥇", "nim"),
-        MarketPriceMapper.GoldSpec("COIN_QUARTER", "QUARTER", "ربع سکه", "1/4 Azadi", "🏅", "rob"),
-        MarketPriceMapper.GoldSpec("COIN_GERAMI", "GERAMI", "سکه گرمی", "Gerami Coin", "🟡", "gerami"),
-        MarketPriceMapper.GoldSpec("XAU_OZ", "XAU", "انس جهانی طلا", "Gold Ounce", "🏆", "ons")
+        MarketPriceMapper.GoldSpec("GOLD_18K", "GRAM", "طلای ۱۸ عیار", "18K Gold", "✨"),
+        MarketPriceMapper.GoldSpec("GOLD_24K", "GRAM24", "طلای ۲۴ عیار", "24K Gold", "✨"),
+        MarketPriceMapper.GoldSpec("GOLD_MESGHAL", "MESGHAL", "مثقال طلا", "Gold Mesghal", "⚖️"),
+        MarketPriceMapper.GoldSpec("COIN_EMAMI", "SEKE", "سکه امامی", "Emami Coin", "🪙"),
+        MarketPriceMapper.GoldSpec("COIN_BAHAR", "BAHAR", "سکه بهار آزادی", "Bahar Azadi", "🪙"),
+        MarketPriceMapper.GoldSpec("COIN_HALF", "HALF", "نیم سکه", "1/2 Azadi", "🥇"),
+        MarketPriceMapper.GoldSpec("COIN_QUARTER", "QUARTER", "ربع سکه", "1/4 Azadi", "🏅"),
+        MarketPriceMapper.GoldSpec("COIN_GERAMI", "GERAMI", "سکه گرمی", "Gerami Coin", "🟡"),
+        MarketPriceMapper.GoldSpec("XAU_OZ", "XAU", "انس جهانی طلا", "Gold Ounce", "🏆")
     )
 
     fun mapGoldAssets(
-        tgju: Map<String, MarketPriceMapper.TgjuQuote>,
         usdToman: Double,
         usdChangePct: Double,
         usdBasisFreshness: DataFreshness,
         usdSourceTimestampMillis: Long,
         paxgQuote: MarketPriceMapper.ExchangeQuote?,
-        tgjuGoldRecent: List<AssetHistoryPoint>,
         cachedAssetsById: Map<String, MarketAsset>,
         nowMillis: Long,
-        computeTableDelta: (List<AssetHistoryPoint>, Double) -> Pair<Double, Double>? = { _, _ -> null },
-        tgjuFailed: Boolean = false,
         /**
          * Attribution of [paxgQuote], a gold token traded on an Iranian exchange such as `PAXG (Nobitex)`.
-         * A token tracks gold but is not spot, so it only corroborates TGJU's ounce and the label says so.
          */
         paxgSourceName: String = ""
     ): List<MarketAsset> {
-        val onsRaw = tgju["ons"]
+        val effectivePaxgSource = paxgSourceName.ifBlank { "PAXG (Bitpin/Nobitex)" }
         val allSpotCandidates = mutableListOf<MarketPriceMapper.PriceCandidate>()
 
         val paxgValid = paxgQuote?.priceUsd?.takeIf { it.isFinite() && it in 1000.0..10_000.0 }
         // 24h change of the gold token itself (USDT pair). Never replaced by the USD/Toman change: that is a
-        // different market, so with no token and no TGJU ons change the change is reported as unavailable.
+        // different market, so with no token change the change is reported as unavailable.
         val paxgChangePct = paxgQuote
             ?.let { q -> q.usdChangePct ?: q.changePct.takeIf { q.priceToman == null } }
             ?.takeIf { it.isFinite() && paxgValid != null }
         when {
             paxgValid != null -> allSpotCandidates.add(
                 MarketPriceMapper.PriceCandidate(
-                    sourceName = paxgSourceName,
+                    sourceName = effectivePaxgSource,
                     price = paxgValid,
-                    isPrimary = false,
+                    isPrimary = true,
                     timestampMillis = paxgQuote.timestampMillis.coerceAtLeast(0L),
                     changePct = paxgChangePct ?: 0.0,
                     highToman = paxgQuote.highUsd?.let { it * usdToman },
@@ -70,7 +63,7 @@ internal object GoldPriceMapper {
             )
             paxgQuote?.priceUsd != null -> allSpotCandidates.add(
                 MarketPriceMapper.PriceCandidate(
-                    sourceName = paxgSourceName,
+                    sourceName = effectivePaxgSource,
                     price = paxgQuote.priceUsd,
                     isPrimary = false,
                     timestampMillis = paxgQuote.timestampMillis.coerceAtLeast(0L),
@@ -79,44 +72,10 @@ internal object GoldPriceMapper {
             )
             else -> allSpotCandidates.add(
                 MarketPriceMapper.PriceCandidate(
-                    sourceName = paxgSourceName,
+                    sourceName = effectivePaxgSource,
                     price = 0.0,
                     isPrimary = false,
                     unavailabilityReason = CandidateExclusionReason.MISSING_DATA
-                )
-            )
-        }
-
-        val tgjuOnsUsd = (onsRaw?.priceToman ?: 0.0) * 10.0
-        when {
-            onsRaw != null && tgjuOnsUsd.isFinite() && tgjuOnsUsd in 1000.0..10_000.0 -> allSpotCandidates.add(
-                MarketPriceMapper.PriceCandidate(
-                    sourceName = "TGJU",
-                    price = tgjuOnsUsd,
-                    isPrimary = true,
-                    timestampMillis = onsRaw.timestampMillis.coerceAtLeast(0L),
-                    changePct = onsRaw.changePct
-                )
-            )
-            onsRaw != null -> allSpotCandidates.add(
-                MarketPriceMapper.PriceCandidate(
-                    sourceName = "TGJU",
-                    price = tgjuOnsUsd,
-                    isPrimary = false,
-                    timestampMillis = onsRaw.timestampMillis.coerceAtLeast(0L),
-                    unavailabilityReason = CandidateExclusionReason.INVALID
-                )
-            )
-            else -> allSpotCandidates.add(
-                MarketPriceMapper.PriceCandidate(
-                    sourceName = "TGJU",
-                    price = 0.0,
-                    isPrimary = false,
-                    unavailabilityReason = if (tgjuFailed) {
-                        CandidateExclusionReason.PROVIDER_FAILURE
-                    } else {
-                        CandidateExclusionReason.MISSING_DATA
-                    }
                 )
             )
         }
@@ -149,24 +108,21 @@ internal object GoldPriceMapper {
         val result = ArrayList<MarketAsset>(SUPPORTED_GOLDS.size)
 
         for (spec in SUPPORTED_GOLDS) {
-            val q = tgju[spec.tgjuKey]
             val coinSpec = MarketValidationConfig.COIN_SPECS[spec.id]
 
             if (spec.id == "XAU_OZ") {
                 val xauPrice = onsUsd * usdToman
-                // TGJU's own ounce change first; the Iranian-exchange gold token's change only without it.
-                val tgjuOnsValid = onsRaw != null && tgjuOnsUsd.isFinite() && tgjuOnsUsd in 1000.0..10_000.0
-                val xauChangePct = onsRaw?.changePct?.takeIf { tgjuOnsValid && it.isFinite() } ?: paxgChangePct
+                val xauChangePct = paxgChangePct
                 val changePct = xauChangePct ?: 0.0
                 val changeToman = xauPrice * changePct / 100.0
                 val xauSource = onsConsensus?.sourceAttributionLabel?.let { "$it + USD" }
                     ?: "Offline Reference"
-                // The day's real high/low of TGJU's ounce (ajax.json h/l, USD; the parser divided by 10) in Toman.
-                val onsHighUsd = onsRaw?.highToman?.times(10.0)?.takeIf { tgjuOnsValid && it > 0.0 }
-                val onsLowUsd = onsRaw?.lowToman?.times(10.0)?.takeIf { tgjuOnsValid && it > 0.0 }
-                val xauHigh = onsHighUsd?.let { maxOf(it, onsUsd) * usdToman }
-                val xauLow = onsLowUsd?.let { minOf(it, onsUsd) * usdToman }
-                // No borrowed shape: the row sparkline comes from this asset's own recorded observations.
+                val xauHigh = paxgQuote?.highUsd
+                    ?.takeIf { hasRealOns && it.isFinite() && it > 0.0 }
+                    ?.let { maxOf(it, onsUsd) * usdToman }
+                val xauLow = paxgQuote?.lowUsd
+                    ?.takeIf { hasRealOns && it.isFinite() && it > 0.0 }
+                    ?.let { minOf(it, onsUsd) * usdToman }
                 val spark = emptyList<Double>()
                 val xauCandidateRecords = onsConsensus?.candidateRecords?.map { rec ->
                     rec.copy(
@@ -223,26 +179,24 @@ internal object GoldPriceMapper {
                     cachedAssetsById[spec.id]?.intrinsicValueToman
                 }
 
-                if (q != null && q.priceToman.isFinite() && q.priceToman > 0.0) {
-                    val price = q.priceToman
-                    val changePct = q.changePct.takeIf { abs(it) > 0.001 } ?: 0.0
-                    val changeToman = q.changeToman.takeIf { abs(it) > 0.1 } ?: (price * changePct / 100.0)
-                    val bubbleToman = intrinsic?.let { price - it }
+                val cachedCoin = cachedAssetsById[spec.id]
+                    ?.takeIf { it.priceToman > 0.0 && it.freshness != DataFreshness.UNAVAILABLE }
+                if (cachedCoin != null) {
+                    val bubbleToman = intrinsic?.let { cachedCoin.priceToman - it } ?: cachedCoin.bubbleToman
                     val bubblePct = if (intrinsic != null && intrinsic > 0.0) {
-                        ((price - intrinsic) / intrinsic) * 100.0
+                        ((cachedCoin.priceToman - intrinsic) / intrinsic) * 100.0
                     } else {
-                        null
+                        cachedCoin.bubblePercent
                     }
-                    val ts = q.timestampMillis.coerceAtLeast(0L)
-                    val freshness = MarketValidationHelpers.deriveFreshness(
-                        category = AssetCategory.GOLD,
-                        fetchedThisRefresh = true,
-                        hasUsableValue = true,
-                        isCachedSource = false,
-                        sourceTimestampMillis = ts,
-                        nowMillis = nowMillis
+                    result.add(
+                        cachedCoin.copy(
+                            freshness = DataFreshness.CACHED,
+                            intrinsicValueToman = intrinsic,
+                            bubbleToman = bubbleToman,
+                            bubblePercent = bubblePct
+                        )
                     )
-                    val spark = emptyList<Double>()
+                } else {
                     result.add(
                         MarketAsset(
                             id = spec.id,
@@ -252,103 +206,27 @@ internal object GoldPriceMapper {
                             category = AssetCategory.GOLD,
                             badgeText = spec.badge,
                             accentHex = 0xFFF59E0B,
-                            priceToman = price,
-                            priceUsd = if (usdToman > 0.0) price / usdToman else null,
-                            change24hPercent = changePct,
-                            change24hToman = changeToman,
-                            high24hToman = q.highToman?.takeIf { it > 0.0 }?.let { maxOf(it, price) },
-                            low24hToman = q.lowToman?.takeIf { it > 0.0 }?.let { minOf(it, price) },
-                            sparkline = spark,
-                            sourceLabel = "TGJU",
+                            priceToman = 0.0,
+                            priceUsd = null,
+                            change24hPercent = 0.0,
+                            change24hToman = 0.0,
+                            high24hToman = null,
+                            low24hToman = null,
+                            sparkline = emptyList(),
+                            sourceLabel = "Unavailable",
                             updatedAtMillis = nowMillis,
-                            freshness = freshness,
-                            sourceTimestampMillis = ts,
+                            freshness = DataFreshness.UNAVAILABLE,
+                            sourceTimestampMillis = 0L,
                             fetchedAtMillis = nowMillis,
                             disputed = false,
-                            singleSource = true,
+                            singleSource = false,
                             intrinsicValueToman = intrinsic,
-                            bubbleToman = bubbleToman,
-                            bubblePercent = bubblePct,
+                            bubbleToman = null,
+                            bubblePercent = null,
                             isCalculatedPrice = false,
-                            candidates = listOf(
-                                SourceCandidateRecord(
-                                    sourceName = "TGJU",
-                                    priceToman = price,
-                                    rawPrice = price,
-                                    sourceTimestampMillis = ts,
-                                    fetchedAtMillis = nowMillis,
-                                    isPrimary = true,
-                                    status = CandidateStatus.INCLUDED,
-                                    exclusionReason = null
-                                )
-                            )
+                            candidates = emptyList()
                         )
                     )
-                } else {
-                    val cachedCoin = cachedAssetsById[spec.id]
-                        ?.takeIf { it.priceToman > 0.0 && it.freshness != DataFreshness.UNAVAILABLE }
-                    if (cachedCoin != null) {
-                        val bubbleToman = intrinsic?.let { cachedCoin.priceToman - it } ?: cachedCoin.bubbleToman
-                        val bubblePct = if (intrinsic != null && intrinsic > 0.0) {
-                            ((cachedCoin.priceToman - intrinsic) / intrinsic) * 100.0
-                        } else {
-                            cachedCoin.bubblePercent
-                        }
-                        result.add(
-                            cachedCoin.copy(
-                                freshness = DataFreshness.CACHED,
-                                intrinsicValueToman = intrinsic,
-                                bubbleToman = bubbleToman,
-                                bubblePercent = bubblePct
-                            )
-                        )
-                    } else {
-                        result.add(
-                            MarketAsset(
-                                id = spec.id,
-                                symbol = spec.symbol,
-                                nameFa = spec.nameFa,
-                                nameEn = spec.nameEn,
-                                category = AssetCategory.GOLD,
-                                badgeText = spec.badge,
-                                accentHex = 0xFFF59E0B,
-                                priceToman = 0.0,
-                                priceUsd = null,
-                                change24hPercent = 0.0,
-                                change24hToman = 0.0,
-                                high24hToman = null,
-                                low24hToman = null,
-                                sparkline = emptyList(),
-                                sourceLabel = "Unavailable",
-                                updatedAtMillis = nowMillis,
-                                freshness = DataFreshness.UNAVAILABLE,
-                                sourceTimestampMillis = 0L,
-                                fetchedAtMillis = nowMillis,
-                                disputed = false,
-                                singleSource = false,
-                                intrinsicValueToman = intrinsic,
-                                bubbleToman = null,
-                                bubblePercent = null,
-                                isCalculatedPrice = false,
-                                candidates = listOf(
-                                    SourceCandidateRecord(
-                                        sourceName = "TGJU",
-                                        priceToman = q?.priceToman?.takeIf { it.isFinite() && it > 0.0 },
-                                        rawPrice = q?.priceToman?.takeIf { it.isFinite() && it > 0.0 },
-                                        sourceTimestampMillis = q?.timestampMillis?.coerceAtLeast(0L) ?: 0L,
-                                        sourceTimestampRaw = q?.rawTimestamp ?: "",
-                                        isPrimary = false,
-                                        status = CandidateStatus.REJECTED,
-                                        exclusionReason = when {
-                                            q != null -> CandidateExclusionReason.INVALID
-                                            tgjuFailed -> CandidateExclusionReason.PROVIDER_FAILURE
-                                            else -> CandidateExclusionReason.MISSING_DATA
-                                        }
-                                    )
-                                )
-                            )
-                        )
-                    }
                 }
                 continue
             }
@@ -371,118 +249,19 @@ internal object GoldPriceMapper {
                 else -> gram18Theoretical
             }
 
-            if (q != null && q.priceToman.isFinite() && q.priceToman > 0.0) {
-                val price = q.priceToman
-                val tableFallback = if (spec.id == "GOLD_18K") computeTableDelta(tgjuGoldRecent, price) else null
-                val changePct = q.changePct.takeIf { abs(it) > 0.001 } ?: tableFallback?.second ?: 0.0
-                val changeToman = q.changeToman.takeIf { abs(it) > 0.1 }
-                    ?: tableFallback?.first
-                    ?: (price * changePct / 100.0)
-                val ts = q.timestampMillis.coerceAtLeast(0L)
-                val freshness = MarketValidationHelpers.deriveFreshness(
-                    category = AssetCategory.GOLD,
-                    fetchedThisRefresh = true,
-                    hasUsableValue = true,
-                    isCachedSource = false,
-                    sourceTimestampMillis = ts,
-                    nowMillis = nowMillis
-                )
-                val spark = emptyList<Double>()
-                val goldCandidates = buildList {
-                    add(
-                        SourceCandidateRecord(
-                            sourceName = "TGJU",
-                            priceToman = price,
-                            rawPrice = price,
-                            sourceTimestampMillis = ts,
-                            fetchedAtMillis = nowMillis,
-                            isPrimary = true,
-                            status = CandidateStatus.INCLUDED,
-                            exclusionReason = null
-                        )
-                    )
-                    if (spec.id == "GOLD_18K" && hasRealOns && usdToman > 1_000.0 && fallbackTheoretical > 0.0) {
-                        val benchmarkPrice = fallbackTheoretical
-                        val divPct = abs(benchmarkPrice - price) / price * 100.0
-                        val disagreed = divPct > MarketValidationConfig.effectiveFiatDisagreementThresholdPct()
-                        add(
-                            SourceCandidateRecord(
-                                sourceName = "${onsConsensus!!.sourceAttributionLabel} + USD",
-                                priceToman = benchmarkPrice,
-                                rawPrice = onsConsensus.price,
-                                sourceTimestampMillis = onsConsensus.sourceTimestampMillis,
-                                fetchedAtMillis = nowMillis,
-                                isPrimary = false,
-                                status = if (disagreed) CandidateStatus.REJECTED else CandidateStatus.INCLUDED,
-                                exclusionReason = if (disagreed) CandidateExclusionReason.EXCESSIVE_DISAGREEMENT else null,
-                                detail = "xauUsd=${onsConsensus.price}"
-                            )
-                        )
-                    }
-                }
-                result.add(
-                    MarketAsset(
-                        id = spec.id,
-                        symbol = spec.symbol,
-                        nameFa = spec.nameFa,
-                        nameEn = spec.nameEn,
-                        category = AssetCategory.GOLD,
-                        badgeText = spec.badge,
-                        accentHex = 0xFFF59E0B,
-                        priceToman = price,
-                        priceUsd = if (usdToman > 0.0) price / usdToman else null,
-                        change24hPercent = changePct,
-                        change24hToman = changeToman,
-                        high24hToman = q.highToman?.takeIf { it > 0.0 }?.let { maxOf(it, price) },
-                        low24hToman = q.lowToman?.takeIf { it > 0.0 }?.let { minOf(it, price) },
-                        sparkline = spark,
-                        sourceLabel = "TGJU",
-                        updatedAtMillis = nowMillis,
-                        freshness = freshness,
-                        sourceTimestampMillis = ts,
-                        fetchedAtMillis = nowMillis,
-                        disputed = false,
-                        singleSource = goldCandidates.size <= 1,
-                        isCalculatedPrice = false,
-                        candidates = goldCandidates
-                    )
-                )
-            } else if (hasRealOns && usdToman > 1_000.0) {
+            if (hasRealOns && usdToman > 1_000.0) {
                 val price = fallbackTheoretical
                 // A price derived from XAU × USD/Toman: its change is the ounce's, or unavailable.
-                val derivedChangePct = (onsRaw?.changePct?.takeIf { it.isFinite() && tgjuOnsUsd in 1000.0..10_000.0 })
-                    ?: paxgChangePct
+                val derivedChangePct = paxgChangePct
                 val changePct = derivedChangePct ?: 0.0
                 val changeToman = price * changePct / 100.0
                 val spark = emptyList<Double>()
                 val spotLabel = onsConsensus!!.sourceAttributionLabel
-                val fallbackCandidates = buildList {
-                    add(
-                        SourceCandidateRecord(
-                            sourceName = "TGJU",
-                            priceToman = q?.priceToman?.takeIf { it.isFinite() && it > 0.0 },
-                            rawPrice = q?.priceToman?.takeIf { it.isFinite() && it > 0.0 },
-                            sourceTimestampMillis = q?.timestampMillis?.coerceAtLeast(0L) ?: 0L,
-                                        sourceTimestampRaw = q?.rawTimestamp ?: "",
-                            isPrimary = false,
-                            status = CandidateStatus.REJECTED,
-                            exclusionReason = when {
-                                q != null -> CandidateExclusionReason.INVALID
-                                tgjuFailed -> CandidateExclusionReason.PROVIDER_FAILURE
-                                else -> CandidateExclusionReason.MISSING_DATA
-                            }
-                        )
+                val fallbackCandidates = onsConsensus.candidateRecords.map { rec ->
+                    rec.copy(
+                        priceToman = rec.rawPrice?.let { it * usdToman * unitFactorVsXau },
+                        detail = rec.rawPrice?.let { "xauUsd=$it" } ?: rec.detail
                     )
-                    onsConsensus.candidateRecords.forEach { rec ->
-                        if (rec.sourceName != "TGJU") {
-                            add(
-                                rec.copy(
-                                    priceToman = rec.rawPrice?.let { it * usdToman * unitFactorVsXau },
-                                    detail = rec.rawPrice?.let { "xauUsd=$it" } ?: rec.detail
-                                )
-                            )
-                        }
-                    }
                 }
                 result.add(
                     MarketAsset(
@@ -540,21 +319,7 @@ internal object GoldPriceMapper {
                             sourceTimestampMillis = 0L,
                             fetchedAtMillis = nowMillis,
                             isCalculatedPrice = false,
-                            candidates = listOf(
-                                SourceCandidateRecord(
-                                    sourceName = "TGJU",
-                                    priceToman = null,
-                                    rawPrice = null,
-                                    sourceTimestampMillis = 0L,
-                                    isPrimary = false,
-                                    status = CandidateStatus.REJECTED,
-                                    exclusionReason = if (tgjuFailed) {
-                                        CandidateExclusionReason.PROVIDER_FAILURE
-                                    } else {
-                                        CandidateExclusionReason.MISSING_DATA
-                                    }
-                                )
-                            )
+                            candidates = emptyList()
                         )
                     )
                 }

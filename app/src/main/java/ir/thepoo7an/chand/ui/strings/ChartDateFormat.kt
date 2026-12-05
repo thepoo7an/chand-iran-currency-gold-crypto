@@ -6,7 +6,7 @@ import java.util.TimeZone
 /**
  * Date and time of a chart point, always on the Tehran clock and the Jalali calendar, whatever the device's
  * own time zone is: `۱۴ آذر ۱۴۰۵، ۱۱:۰۵` in Persian, `14 Azar 1405, 11:05` in English, with Persian digits
- * when the user chose them. The zone is the fixed UTC+03:30 the TGJU parser uses (Iran has had no daylight
+ * when the user chose them. The zone is fixed UTC+03:30 (Iran has had no daylight
  * saving time since 2022, and older Android tz data would add a wrong summer hour).
  */
 object ChartDateFormat {
@@ -71,6 +71,35 @@ object ChartDateFormat {
         if (!timeOnly) return formatPoint(timestampSec, isFa, usePersianDigits, includeTime = false, includeYear = includeYear)
         val p = parts(timestampSec)
         return NumberFormatters.applyDigits("%02d:%02d".format(java.util.Locale.US, p.hour, p.minute), usePersianDigits)
+    }
+
+    /**
+     * Compact Jalali date span covering `[startSec, endSec]` on the Tehran clock, e.g.
+     * `"۱۳–۱۴ آذر ۱۴۰۵"` / `"13–14 Azar 1405"` (or `"۱۴ آذر ۱۴۰۵"` when both fall on the same day).
+     */
+    fun formatDateRangeSpan(
+        startSec: Long,
+        endSec: Long,
+        isFa: Boolean,
+        usePersianDigits: Boolean
+    ): String {
+        if (startSec <= 0L || endSec <= 0L) return ""
+        val first = parts(minOf(startSec, endSec))
+        val last = parts(maxOf(startSec, endSec))
+        val months = if (isFa) MONTHS_FA else MONTHS_EN
+        val firstMonth = months.getOrElse(first.month - 1) { "" }
+        val lastMonth = months.getOrElse(last.month - 1) { "" }
+        val raw = when {
+            first.year == last.year && first.month == last.month && first.day == last.day ->
+                "${last.day} $lastMonth ${last.year}"
+            first.year == last.year && first.month == last.month ->
+                "${first.day}–${last.day} $lastMonth ${last.year}"
+            first.year == last.year ->
+                "${first.day} $firstMonth – ${last.day} $lastMonth ${last.year}"
+            else ->
+                "${first.day} $firstMonth ${first.year} – ${last.day} $lastMonth ${last.year}"
+        }
+        return NumberFormatters.applyDigits(raw, usePersianDigits)
     }
 
     private fun gregorianToJalali(gy: Int, gm: Int, gd: Int): Triple<Int, Int, Int> {

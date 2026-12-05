@@ -529,7 +529,6 @@ class ProviderHealthRegistry(
  * so a recorded failure lines up with the row a user sees.
  */
 object ProviderHealth {
-    const val TGJU = "TGJU"
     const val WALLEX = "Wallex"
     const val BITPIN = "Bitpin"
     const val NOBITEX = "Nobitex"

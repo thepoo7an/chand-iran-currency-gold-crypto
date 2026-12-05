@@ -65,7 +65,7 @@ class LiveConfigSelfHealingTest {
         configVersion = version,
         minAppVersionCode = 1,
         summaryEn = "Remote config v$version",
-        endpoints = RemoteEndpointsConfig(tgjuAjaxUrl = "https://mirror.example.com/tgju"),
+        endpoints = RemoteEndpointsConfig(wallexMarketsUrl = "https://mirror.example.com/wallex"),
         expiresAtIso = expiresAtIso
     )
 
@@ -141,7 +141,7 @@ class LiveConfigSelfHealingTest {
               "minAppVersionCode": 1,
               "summaryEn": "Expired",
               "expiresAtIso": "2020-01-01T00:00:00Z",
-              "endpoints": { "tgjuAjaxUrl": "https://mirror.example.com/tgju" }
+              "endpoints": { "wallexMarketsUrl": "https://mirror.example.com/wallex" }
             }
         """.trimIndent()
         val service = RemoteConfigService(bodyServiceClient(body), trustedConfigKeys = emptyMap())

@@ -73,7 +73,7 @@ class Phase1HardeningTest {
                     uiState = MarketUiState.Ready(
                         assets = assets,
                         lastUpdatedMillis = now,
-                        sourceSummary = "TGJU",
+                        sourceSummary = "Wallex",
                         freshness = DataFreshness.LIVE,
                         isRefreshing = false
                     ),
@@ -115,7 +115,7 @@ class Phase1HardeningTest {
                     uiState = MarketUiState.Ready(
                         assets = assets,
                         lastUpdatedMillis = now,
-                        sourceSummary = "TGJU",
+                        sourceSummary = "Wallex",
                         freshness = DataFreshness.LIVE,
                         isRefreshing = false
                     ),

@@ -67,8 +67,8 @@ class LiveConfigSignatureTest {
     @Test
     fun `tampered endpoint override is rejected`() {
         val tampered = SIGNED_FIXTURE.replace(
-            "https://mirror.example.com/tgju",
-            "https://attacker.example.net/tgju"
+            "https://mirror.example.com/wallex",
+            "https://attacker.example.net/wallex"
         )
         assertEquals(
             LiveConfigSignatureCheck.Invalid("signature_mismatch"),
@@ -109,7 +109,7 @@ class LiveConfigSignatureTest {
     @Test
     fun `garbage signature material fails closed`() {
         val truncated = SIGNED_FIXTURE.replace(
-            "MEUCIGln6kUZ4ULKME06hFCkKqifrsKEnHtxFIZ8uPaJTXgjAiEA5mYIB8/JRRivExfe9pkDzvtgV6FyFCul24UjjSdRFFc=",
+            "MEYCIQCv+sCwTrzeZxF2ZjmK9QoH3CRCMUTBhkjOI19QbdeF0gIhANrxxKOp2FYJthRbf0v7wqe5jKNPwVdM1WkZXs/Qc6qI",
             "MEUCIA=="
         )
         val truncatedResult = LiveConfigSignature.verify(truncated, trustedTestKeys)
@@ -119,7 +119,7 @@ class LiveConfigSignatureTest {
         )
 
         val notBase64 = SIGNED_FIXTURE.replace("\"keyId\": \"test-key\"", "\"keyId\": \"test-key\"")
-            .replace("MEUCIGln6kUZ4ULKME06hFCkKqifrsKEnHtxFIZ8uPaJTXgjAiEA5mYIB8/JRRivExfe9pkDzvtgV6FyFCul24UjjSdRFFc=", "!!!not-base64!!!")
+            .replace("MEYCIQCv+sCwTrzeZxF2ZjmK9QoH3CRCMUTBhkjOI19QbdeF0gIhANrxxKOp2FYJthRbf0v7wqe5jKNPwVdM1WkZXs/Qc6qI", "!!!not-base64!!!")
         val notBase64Result = LiveConfigSignature.verify(notBase64, trustedTestKeys)
         assertTrue(
             "unparseable signature must be Invalid but was $notBase64Result",
@@ -171,8 +171,8 @@ class LiveConfigSignatureTest {
     @Test
     fun `fetchLiveConfig rejects a tampered document end to end`() = runTest {
         val tampered = SIGNED_FIXTURE.replace(
-            "https://mirror.example.com/tgju",
-            "https://attacker.example.net/tgju"
+            "https://mirror.example.com/wallex",
+            "https://attacker.example.net/wallex"
         )
         val result = signedService(tampered).fetchLiveConfig(
             repoSlug = "thepoo7an/chand-iran-currency-gold-crypto",
@@ -213,8 +213,8 @@ class LiveConfigSignatureTest {
     private companion object {
         /** Public half of the throw-away fixture key (base64 SubjectPublicKeyInfo, P-256). */
         const val TEST_PUBLIC_KEY =
-            "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEtFAPy5JJ5/GnsHGitkihpdDFTLU7ZYApcep6K9fmdfAoaBsj" +
-                "W/o3lij8IOMu4XVhljTod+mmsfXDp0J88DinSg=="
+            "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEUC4hKLNTLZCS964T7GUZW6wnB+Mlp/CkSYpxTOvp19avPIt2fC3TCNAx" +
+                "+gutJhbKBrxY/1TLQjZdvoq4lj3B0A=="
 
         val SIGNED_FIXTURE = """
             {
@@ -223,8 +223,8 @@ class LiveConfigSignatureTest {
               "summaryEn": "Fixture config",
               "summaryFa": "پیکربندی آزمون",
               "endpoints": {
-                "tgjuAjaxUrl": "https://mirror.example.com/tgju",
-                "frankfurterLatestUrls": ["https://api.example.org/latest"]
+                "wallexMarketsUrl": "https://mirror.example.com/wallex",
+                "nobitexStatsUrl": "https://mirror.example.com/nobitex"
               },
               "validation": {
                 "cryptoDisagreementThresholdPct": 4.0,
@@ -236,19 +236,19 @@ class LiveConfigSignatureTest {
               },
               "disabledAssetIds": ["SHIB"],
               "liveNotice": null,
-              "signature": "MEUCIGln6kUZ4ULKME06hFCkKqifrsKEnHtxFIZ8uPaJTXgjAiEA5mYIB8/JRRivExfe9pkDzvtgV6FyFCul24UjjSdRFFc=",
+              "signature": "MEYCIQCv+sCwTrzeZxF2ZjmK9QoH3CRCMUTBhkjOI19QbdeF0gIhANrxxKOp2FYJthRbf0v7wqe5jKNPwVdM1WkZXs/Qc6qI",
               "keyId": "test-key"
             }
         """.trimIndent()
 
-        val COMPACT_FIXTURE = """{"configVersion":12,"minAppVersionCode":1,"summaryEn":"Fixture config","summaryFa":"پیکربندی آزمون","endpoints":{"tgjuAjaxUrl":"https://mirror.example.com/tgju","frankfurterLatestUrls":["https://api.example.org/latest"]},"validation":{"cryptoDisagreementThresholdPct":4.0,"fiatDisagreementThresholdPct":3.5},"features":{"enableInAppApkUpdates":true,"minAutoRefreshSeconds":10},"disabledAssetIds":["SHIB"],"liveNotice":null,"signature":"MEUCIGln6kUZ4ULKME06hFCkKqifrsKEnHtxFIZ8uPaJTXgjAiEA5mYIB8/JRRivExfe9pkDzvtgV6FyFCul24UjjSdRFFc=","keyId":"test-key"}"""
+        val COMPACT_FIXTURE = """{"configVersion":12,"minAppVersionCode":1,"summaryEn":"Fixture config","summaryFa":"پیکربندی آزمون","endpoints":{"wallexMarketsUrl":"https://mirror.example.com/wallex","nobitexStatsUrl":"https://mirror.example.com/nobitex"},"validation":{"cryptoDisagreementThresholdPct":4.0,"fiatDisagreementThresholdPct":3.5},"features":{"enableInAppApkUpdates":true,"minAutoRefreshSeconds":10},"disabledAssetIds":["SHIB"],"liveNotice":null,"signature":"MEYCIQCv+sCwTrzeZxF2ZjmK9QoH3CRCMUTBhkjOI19QbdeF0gIhANrxxKOp2FYJthRbf0v7wqe5jKNPwVdM1WkZXs/Qc6qI","keyId":"test-key"}"""
 
         val UNSIGNED_FIXTURE = """
             {
               "configVersion": 12,
               "minAppVersionCode": 1,
               "summaryEn": "Fixture config",
-              "endpoints": { "tgjuAjaxUrl": "https://mirror.example.com/tgju" }
+              "endpoints": { "wallexMarketsUrl": "https://mirror.example.com/wallex" }
             }
         """.trimIndent()
     }

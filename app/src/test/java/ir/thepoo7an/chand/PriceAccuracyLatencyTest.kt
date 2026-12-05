@@ -17,7 +17,6 @@ import ir.thepoo7an.chand.network.ProviderParsing
 import ir.thepoo7an.chand.network.RemoteConfigService
 import ir.thepoo7an.chand.network.RemoteConfigSyncResult
 import ir.thepoo7an.chand.network.SourceTimestampParsing
-import ir.thepoo7an.chand.network.TgjuMarketService
 import ir.thepoo7an.chand.network.WallexMarketService
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runBlocking
@@ -47,7 +46,7 @@ import java.util.concurrent.atomic.AtomicInteger
  * Price accuracy and update latency (draft PR hark/price-accuracy).
  *
  * The `*_20261204.json` fixtures are trimmed **real** responses saved on Friday 2026-12-04 07:34 UTC
- * (11:04 Tehran, Iranian weekend) from `call5.tgju.org/ajax.json`, `apiv2.nobitex.ir/market/stats`,
+ * (11:04 Tehran, Iranian weekend) from `apiv2.nobitex.ir/market/stats`,
  * `api.wallex.ir/v1/markets` and `api.bitpin.ir/api/v1/mkt/tickers/`; rows are copied unchanged.
  */
 @RunWith(RobolectricTestRunner::class)
@@ -58,8 +57,8 @@ class PriceAccuracyLatencyTest {
         /** `Date` of the saved Nobitex/Wallex responses: Fri, 04 Dec 2026 07:34:30 GMT. */
         const val CAPTURE_MILLIS = 1_796_369_670_000L
 
-        /** `ons` row: "2026-12-04 11:03:45" Tehran = 07:33:45 UTC. */
-        const val ONS_TS = 1_796_369_625_000L
+        /** Sample Tehran time "2026-12-04 11:03:45" = 07:33:45 UTC. */
+        const val TEHRAN_SAMPLE_TS = 1_796_369_625_000L
 
         fun fixture(path: String): String = requireNotNull(
             PriceAccuracyLatencyTest::class.java.classLoader?.getResourceAsStream("fixtures/$path")
@@ -78,58 +77,14 @@ class PriceAccuracyLatencyTest {
         LiveConfigRegistry.resetToDefault()
     }
 
-    // ------------------------------------------------------------------ TGJU observation time
+    // ------------------------------------------------------------------ Tehran observation time
 
     @Test
-    fun `a TGJU row not updated today is date-only, not observed at midnight`() {
-        val quotes = TgjuMarketService.parseQuotesPayload(fixture("tgju/ajax_weekend_20261204.json"))
-
-        val usd = quotes.getValue("price_dollar_rl")
-        assertEquals("Rial 2,940,500 -> Toman", 294_050.0, usd.priceToman, 1e-6)
-        assertEquals("ts 2026-12-03 00:00:00 with t = ۱۲ آذر is synthetic", 0L, usd.timestampMillis)
-        assertEquals("2026-12-03", usd.rawTimestamp)
-        assertTrue(SourceTimestampParsing.isDateOnly(usd.rawTimestamp))
-        listOf("geram18", "sekee", "price_eur").forEach { slug ->
-            assertEquals("$slug is date-only on a Friday", 0L, quotes.getValue(slug).timestampMillis)
-        }
-
-        // Rows updated today keep their real time (t = "11:03:45" equals the time in ts).
-        val ons = quotes.getValue("ons")
-        assertEquals(ONS_TS, ons.timestampMillis)
-        assertEquals("2026-12-04 11:03:45", ons.rawTimestamp)
-        assertTrue(quotes.getValue("oil_brent").timestampMillis > 0L)
-    }
-
-    @Test
-    fun `TGJU wall-clock times are read as UTC+0330 all year, including summer`() {
+    fun `Tehran wall-clock times are read as UTC+0330 all year, including summer`() {
         // 2026-07-01 12:00 Tehran = 08:30 UTC: no daylight saving since 2022, whatever the device tzdata says.
-        assertEquals(1_782_894_600_000L, ProviderParsing.parseTgjuTimestampMillis("2026-07-01 12:00:00"))
-        assertEquals(ONS_TS, ProviderParsing.parseTgjuTimestampMillis("2026-12-04 11:03:45"))
-    }
-
-    // ------------------------------------------------------------------ units
-
-    @Test
-    fun `TGJU IQD is per one dinar and matches the FX cross rate`() {
-        val quotes = TgjuMarketService.parseQuotesPayload(fixture("tgju/ajax_weekend_20261204.json"))
-        val usdToman = quotes.getValue("price_dollar_rl").priceToman
-        val iqd = MarketPriceMapper.mapFiatAsset(
-            spec = MarketPriceMapper.SUPPORTED_FIATS.first { it.id == "IQD" },
-            usdToman = usdToman,
-            tgjuQuote = quotes.getValue("price_iqd"),
-            nowMillis = CAPTURE_MILLIS
-        )
-        assertNotNull(iqd)
-        assertEquals("1,941 Rial = 194.1 Toman per dinar", 194.1, iqd!!.priceToman, 1e-6)
-        assertFalse("TGJU price is taken as published", iqd.disputed)
-
-        val jpy = MarketPriceMapper.mapFiatAsset(
-            spec = MarketPriceMapper.SUPPORTED_FIATS.first { it.id == "JPY" },
-            usdToman = usdToman,
-            tgjuQuote = quotes.getValue("price_jpy"),
-            nowMillis = CAPTURE_MILLIS
-        )
-        assertEquals("JPY stays per 100 yen: 1,889,250 Rial / 10 / 100", 1_889.25, jpy!!.priceToman, 1e-6)
+        assertEquals(1_782_894_600_000L, ProviderParsing.parseTehranTimestampMillis("2026-07-01 12:00:00"))
+        assertEquals(TEHRAN_SAMPLE_TS, ProviderParsing.parseTehranTimestampMillis("2026-12-04 11:03:45"))
+        assertTrue(SourceTimestampParsing.isDateOnly("2026-12-03"))
     }
 
     // ------------------------------------------------------------------ USD vs USDT
@@ -156,39 +111,34 @@ class PriceAccuracyLatencyTest {
     }
 
     @Test
-    fun `the weekend USD-USDT spread is not a dispute, a tenfold unit error is`() {
-        val quotes = TgjuMarketService.parseQuotesPayload(fixture("tgju/ajax_weekend_20261204.json"))
+    fun `live USDT sources exclude stale Bitpin and catch a tenfold unit error`() {
         val (wallex, bitpin, nobitex) = liveUsdtInputs()
 
         val resolved = MarketPriceMapper.resolveFreeMarketUsd(
-            tgjuUsdQuote = quotes.getValue("price_dollar_rl"),
             wallexUsdt = wallex,
             bitpinUsdt = bitpin,
             nobitexUsdtToman = nobitex.first,
             usdtSpark = emptyList(),
-            tgjuTableFallbackDelta = null,
             lastKnownUsdToman = null,
             nowMillis = CAPTURE_MILLIS,
             nobitexTimestampMillis = nobitex.second
         )
-        assertEquals(294_050.0, resolved.usdToman, 1e-6)
-        // 3.9% USDT premium over Thursday's close: each side is ~1.9% from the pair's midpoint (< 3%).
+        val expectedMedian = (305_391.0 + 306_000.0) / 2.0
+        assertEquals(expectedMedian, resolved.usdToman, 1e-6)
         assertFalse(resolved.usdDisputed)
         // Bitpin's USDT_IRT last traded 11.5 h before the capture: excluded as stale, Wallex + Nobitex averaged.
-        assertEquals((305_391.0 + 306_000.0) / 2.0, resolved.usdtToman, 1e-6)
+        assertEquals(expectedMedian, resolved.usdtToman, 1e-6)
         val bitpinRecord = resolved.usdtCandidates.first { it.sourceName == "Bitpin" }
         assertEquals(CandidateStatus.REJECTED, bitpinRecord.status)
         assertEquals(CandidateExclusionReason.STALE, bitpinRecord.exclusionReason)
         assertTrue(resolved.usdtCandidates.any { it.sourceName == "Nobitex" && it.status == CandidateStatus.INCLUDED })
 
-        val tenfold = quotes.getValue("price_dollar_rl").let { it.copy(priceToman = it.priceToman * 10.0) }
+        val tenfold = wallex.copy(priceToman = wallex.priceToman!! * 10.0)
         val unitError = MarketPriceMapper.resolveFreeMarketUsd(
-            tgjuUsdQuote = tenfold,
-            wallexUsdt = wallex,
+            wallexUsdt = tenfold,
             bitpinUsdt = bitpin,
             nobitexUsdtToman = nobitex.first,
             usdtSpark = emptyList(),
-            tgjuTableFallbackDelta = null,
             lastKnownUsdToman = null,
             nowMillis = CAPTURE_MILLIS,
             nobitexTimestampMillis = nobitex.second
@@ -207,8 +157,6 @@ class PriceAccuracyLatencyTest {
                 val path = url.encodedPath
                 requested.add("$host$path")
                 val (code, body) = when {
-                    host == "call5.tgju.org" -> 200 to fixture("tgju/ajax_weekend_20261204.json")
-                    host == "api.tgju.org" -> 200 to fixture("tgju/summary_table.json")
                     host == "api.wallex.ir" && path.startsWith("/v1/markets") -> 200 to fixture("wallex/markets_20261204.json")
                     host == "api.wallex.ir" && path.startsWith("/v1/udf/history") -> 200 to fixture("wallex/udf_history.json")
                     host == "api.bitpin.ir" && "candles" in path -> 200 to fixture("bitpin/candles_paxg_usdt_1h.json")
@@ -251,7 +199,6 @@ class PriceAccuracyLatencyTest {
         assertFalse(health.isCoolingDown(ProviderHealth.NOBITEX))
 
         val udfAfterFirst = requested.count { it.startsWith("api.wallex.ir/v1/udf/history") }
-        val tablesAfterFirst = requested.count { it.startsWith("api.tgju.org") }
         assertTrue(udfAfterFirst >= 3)
 
         val second = withContext(Dispatchers.Default) {
@@ -260,8 +207,6 @@ class PriceAccuracyLatencyTest {
         assertTrue(second.assets.isNotEmpty())
         assertEquals("quotes are fetched every refresh", 2, requested.count { it == "api.wallex.ir/v1/markets" })
         assertEquals("sparklines come from the memo", udfAfterFirst, requested.count { it.startsWith("api.wallex.ir/v1/udf/history") })
-        assertEquals("TGJU tables come from the memo", tablesAfterFirst, requested.count { it.startsWith("api.tgju.org") })
-        assertEquals(2, requested.count { it == "call5.tgju.org/ajax.json" })
         val btc = requireNotNull(second.assets.firstOrNull { it.id == "BTC" })
         assertTrue("the remembered sparkline is still drawn", btc.sparkline.isNotEmpty() == first.assets.first { it.id == "BTC" }.sparkline.isNotEmpty())
     }

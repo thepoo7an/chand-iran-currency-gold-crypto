@@ -6,7 +6,6 @@ import ir.thepoo7an.chand.model.MarketAsset
 import ir.thepoo7an.chand.network.BitpinMarketService
 import ir.thepoo7an.chand.network.MarketPriceMapper
 import ir.thepoo7an.chand.network.NobitexMarketService
-import ir.thepoo7an.chand.network.MarketRemoteDataSource
 import ir.thepoo7an.chand.network.WallexMarketService
 import ir.thepoo7an.chand.network.MarketValidationConfig
 import ir.thepoo7an.chand.network.TomanRateBasis
@@ -28,72 +27,6 @@ class Stage2MarketReliabilityTest {
     // -------------------------------------------------------------------------
     // A. Characterization Tests for Extracted Parsers & History Parsing
     // -------------------------------------------------------------------------
-
-    @Test
-    fun `parseTgjuQuotesPayload converts rials to tomans, preserves nullable high low, and applies dt sign`() {
-        val now = 1_741_000_000_000L
-        val payload = """
-            {
-              "current": {
-                "price_dollar_rl": {
-                  "p": "715,000",
-                  "o": "710,000",
-                  "h": "718,000",
-                  "l": "709,000",
-                  "d": "5,000",
-                  "dp": "0.70",
-                  "dt": "high",
-                  "ts": "2025-03-03 15:30:00"
-                },
-                "price_eur": {
-                  "p": "770,000",
-                  "d": "2,000",
-                  "dp": "0.26",
-                  "dt": "low"
-                }
-              }
-            }
-        """.trimIndent()
-
-        val parsed = MarketRemoteDataSource.parseTgjuQuotesPayload(payload, nowMillis = now)
-        val usd = parsed["price_dollar_rl"]
-        assertNotNull(usd)
-        assertEquals(71_500.0, usd!!.priceToman, 0.01)
-        assertEquals(71_800.0, usd.highToman ?: 0.0, 0.01)
-        assertEquals(70_900.0, usd.lowToman ?: 0.0, 0.01)
-        assertEquals(500.0, usd.changeToman, 0.01)
-        assertEquals(0.70, usd.changePct, 0.01)
-
-        val eur = parsed["price_eur"]
-        assertNotNull(eur)
-        assertEquals(77_000.0, eur!!.priceToman, 0.01)
-        // Must remain null rather than fabricating price*1.01 when 'h'/'l' absent
-        assertNull(eur.highToman)
-        assertNull(eur.lowToman)
-        assertEquals(-200.0, eur.changeToman, 0.01)
-        assertEquals(-0.26, eur.changePct, 0.01)
-        // Missing source timestamp must remain unknown (0L), never fabricated as nowMillis
-        assertEquals(0L, eur.timestampMillis)
-    }
-
-    @Test
-    fun `parseTgjuTablePayload sorts chronologically, deduplicates timestamps, and normalizes unit scales`() {
-        val payload = """
-            {
-              "data": [
-                ["710,000", "708,000", "712,000", "711,000", "", "", "2025/03/02", "1403/12/12"],
-                ["700,000", "698,000", "705,000", "702,000", "", "", "2025/03/01", "1403/12/11"],
-                ["710,000", "708,000", "712,000", "711,000", "", "", "2025/03/02", "1403/12/12"]
-              ]
-            }
-        """.trimIndent()
-
-        val points = MarketRemoteDataSource.parseTgjuTablePayload(payload, slug = "price_dollar_rl")
-        assertEquals(2, points.size)
-        assertTrue(points[0].timestampSec < points[1].timestampSec)
-        assertEquals(70_200.0, points[0].priceToman, 0.01)
-        assertEquals(71_100.0, points[1].priceToman, 0.01)
-    }
 
     @Test
     fun `parseWallex Bitpin and history parsers extract quotes and series cleanly`() {
@@ -185,7 +118,7 @@ class Stage2MarketReliabilityTest {
     }
 
     @Test
-    fun `two disagreeing crypto or fiat sources choose primary without blind averaging and set disputed`() {
+    fun `two disagreeing crypto sources choose primary without blind averaging and set disputed`() {
         val now = 1_741_000_000_000L
         val btcSpec = MarketPriceMapper.SUPPORTED_CRYPTOS.first { it.id == "BTC" }
         val btcDisputed = MarketPriceMapper.mapCryptoAsset(
@@ -204,25 +137,6 @@ class Stage2MarketReliabilityTest {
         assertTrue(btcDisputed.disputed)
         assertFalse(btcDisputed.singleSource)
         assertEquals("Wallex", btcDisputed.sourceLabel)
-
-        // Fiat currencies have a single Iranian source (TGJU); there is no foreign FX rate to dispute it.
-        val eurSpec = MarketPriceMapper.SUPPORTED_FIATS.first { it.id == "EUR" }
-        val eur = MarketPriceMapper.mapFiatAsset(
-            spec = eurSpec,
-            usdToman = 70_000.0,
-            tgjuQuote = MarketPriceMapper.TgjuQuote(
-                priceToman = 82_000.0,
-                openToman = null,
-                changeToman = 0.0,
-                changePct = 0.0,
-                timestampMillis = now
-            ),
-            nowMillis = now
-        )
-        assertNotNull(eur)
-        assertEquals(82_000.0, eur!!.priceToman, 0.01)
-        assertFalse(eur.disputed)
-        assertTrue(eur.singleSource)
     }
 
     @Test
@@ -277,12 +191,10 @@ class Stage2MarketReliabilityTest {
     fun `cached USD anchor propagates CACHED freshness to all derived fiat and crypto prices`() {
         val now = 1_741_000_000_000L
         val resolved = MarketPriceMapper.resolveFreeMarketUsd(
-            tgjuUsdQuote = null,
             wallexUsdt = null,
             bitpinUsdt = null,
             nobitexUsdtToman = null,
             usdtSpark = emptyList(),
-            tgjuTableFallbackDelta = null,
             lastKnownUsdToman = 69_000.0,
             nowMillis = now,
             cachedUsdTimestampMillis = now - 3_600_000L
@@ -326,7 +238,6 @@ class Stage2MarketReliabilityTest {
         val onsUsd = 2_800.0
         val gram24 = (onsUsd / 31.1035) * usdToman
         val expectedEmamiIntrinsic = (8.133 * 0.900) * gram24
-        val emamiMarket = 75_000_000.0
 
         val cachedHalf = MarketAsset(
             id = "COIN_HALF",
@@ -337,57 +248,48 @@ class Stage2MarketReliabilityTest {
             badgeText = "🥇",
             accentHex = 0xFFF59E0B,
             priceToman = 42_000_000.0,
-            sourceLabel = "TGJU",
+            sourceLabel = "Cached Coin",
             freshness = DataFreshness.LIVE
         )
 
         val goldAssets = MarketPriceMapper.mapGoldAssets(
-            tgju = mapOf(
-                // TGJU's ounce in USD (the ajax parser divides by 10).
-                "ons" to MarketPriceMapper.TgjuQuote(
-                    priceToman = onsUsd / 10.0,
-                    openToman = null,
-                    changeToman = 0.0,
-                    changePct = 0.0,
-                    timestampMillis = now - 30_000L
-                ),
-                "sekee" to MarketPriceMapper.TgjuQuote(
-                    priceToman = emamiMarket,
-                    openToman = 74_000_000.0,
-                    highToman = null,
-                    lowToman = null,
-                    changeToman = 1_000_000.0,
-                    changePct = 1.35,
-                    timestampMillis = now - 60_000L
-                )
-            ),
             usdToman = usdToman,
             usdChangePct = 0.0,
             usdBasisFreshness = DataFreshness.LIVE,
             usdSourceTimestampMillis = now,
-            paxgQuote = null,
-            tgjuGoldRecent = emptyList(),
+            paxgQuote = MarketPriceMapper.ExchangeQuote(
+                priceToman = onsUsd * usdToman,
+                priceUsd = onsUsd,
+                changePct = 0.0,
+                timestampMillis = now - 30_000L
+            ),
             cachedAssetsById = mapOf("COIN_HALF" to cachedHalf),
-            nowMillis = now
+            nowMillis = now,
+            paxgSourceName = "PAXG (Bitpin)"
         )
 
-        val emami = goldAssets.first { it.id == "COIN_EMAMI" }
-        assertEquals(DataFreshness.LIVE, emami.freshness)
-        assertEquals(emamiMarket, emami.priceToman, 1.0)
-        assertNull(emami.high24hToman)
-        assertNull(emami.low24hToman)
-        assertEquals(expectedEmamiIntrinsic, emami.intrinsicValueToman ?: 0.0, 1.0)
-        assertEquals(emamiMarket - expectedEmamiIntrinsic, emami.bubbleToman ?: 0.0, 1.0)
-        assertEquals(((emamiMarket - expectedEmamiIntrinsic) / expectedEmamiIntrinsic) * 100.0, emami.bubblePercent ?: 0.0, 0.01)
+        val gram18 = goldAssets.first { it.id == "GOLD_18K" }
+        assertEquals(DataFreshness.LIVE, gram18.freshness)
+        assertTrue(gram18.isCalculatedPrice)
+        assertEquals(gram24 * 0.75, gram18.priceToman, 1.0)
+        assertNull(gram18.high24hToman)
+        assertNull(gram18.low24hToman)
 
-        // Half coin missing from TGJU falls back to cached value with CACHED freshness & fresh bubble
+        val emami = goldAssets.first { it.id == "COIN_EMAMI" }
+        assertEquals(DataFreshness.UNAVAILABLE, emami.freshness)
+        assertEquals(0.0, emami.priceToman, 0.001)
+        assertEquals(expectedEmamiIntrinsic, emami.intrinsicValueToman ?: 0.0, 1.0)
+        assertNull(emami.bubbleToman)
+
+        // Cached half coin keeps CACHED freshness & fresh intrinsic/bubble
         val half = goldAssets.first { it.id == "COIN_HALF" }
         assertEquals(DataFreshness.CACHED, half.freshness)
         assertEquals(42_000_000.0, half.priceToman, 1.0)
         val expectedHalfIntrinsic = (4.066 * 0.900) * gram24
         assertEquals(expectedHalfIntrinsic, half.intrinsicValueToman ?: 0.0, 1.0)
+        assertEquals(42_000_000.0 - expectedHalfIntrinsic, half.bubbleToman ?: 0.0, 1.0)
 
-        // Quarter coin missing from TGJU and cache -> UNAVAILABLE (0.0, never gram18 * 3.55!)
+        // Quarter coin without cache -> UNAVAILABLE (0.0, never gram18 * 3.55!)
         val quarter = goldAssets.first { it.id == "COIN_QUARTER" }
         assertEquals(DataFreshness.UNAVAILABLE, quarter.freshness)
         assertEquals(0.0, quarter.priceToman, 0.001)

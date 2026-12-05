@@ -14,7 +14,6 @@ import ir.thepoo7an.chand.network.ProviderCooldownPolicy
 import ir.thepoo7an.chand.network.ProviderFailureKind
 import ir.thepoo7an.chand.network.ProviderHealth
 import ir.thepoo7an.chand.network.ProviderHealthRegistry
-import ir.thepoo7an.chand.network.TgjuMarketService
 import ir.thepoo7an.chand.network.WallexMarketService
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runBlocking
@@ -47,13 +46,9 @@ import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
 
 /**
- * "Iran first" (draft PR hark/iran-first): on an Iranian IP the Iranian sources must render the screen
- * without waiting for filtered foreign hosts, foreign hosts must fail fast and cool down, Nobitex stats and
- * Wallex markets (no observation time in their payloads) are stamped with the response time, and TGJU's
- * Brent row keeps oil available when every foreign oil source is filtered.
- *
- * Fixtures are real responses: `tgju/ajax_oil_brent.json` is an excerpt (four rows, values unchanged) of
- * `call5.tgju.org/ajax.json` saved 2026-12-03 11:51 UTC; the others are the existing provider fixtures.
+ * "Iran first": on an Iranian IP the Iranian sources (Wallex, Bitpin, Nobitex) render the screen
+ * without waiting for filtered foreign hosts, foreign hosts fail fast and cool down, and Nobitex stats
+ * and Wallex markets (no observation time in their payloads) are stamped with the response time.
  */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [36], application = HermeticTestApplication::class)
@@ -62,9 +57,6 @@ class IranFirstNetworkTest {
     private companion object {
         const val DATE_HEADER = "Thu, 03 Dec 2026 11:51:41 GMT"
         const val DATE_MILLIS = 1_796_298_701_000L
-
-        /** `ts` of the real `oil_brent` row ("2026-12-03 15:20:52", Tehran). */
-        const val BRENT_TS = 1_796_298_652_000L
 
         fun fixture(path: String): String = requireNotNull(
             IranFirstNetworkTest::class.java.classLoader?.getResourceAsStream("fixtures/$path")
@@ -90,9 +82,9 @@ class IranFirstNetworkTest {
 
     @Test
     fun `Iranian market hosts are domestic and everything else is foreign`() {
-        listOf("api.wallex.ir", "apiv2.nobitex.ir", "api.nobitex.ir", "api.bitpin.ir", "call5.tgju.org", "api.tgju.org", "API.WALLEX.IR.")
+        listOf("api.wallex.ir", "apiv2.nobitex.ir", "api.nobitex.ir", "api.bitpin.ir", "API.WALLEX.IR.")
             .forEach { assertTrue(it, IranFirstPolicy.isDomesticHost(it)) }
-        listOf("api.binance.com", "api.coingecko.com", "cdn.jsdelivr.net", "raw.githubusercontent.com", "api.gold-api.com", "notatgju.org", "ir.example.com", "")
+        listOf("api.binance.com", "api.coingecko.com", "cdn.jsdelivr.net", "raw.githubusercontent.com", "api.gold-api.com", "call5.tgju.org", "api.tgju.org", "ir.example.com", "")
             .forEach { assertFalse(it, IranFirstPolicy.isDomesticHost(it)) }
     }
 
@@ -179,7 +171,7 @@ class IranFirstNetworkTest {
     @Test
     fun `there are no foreign market providers left - every provider is Iranian`() {
         assertTrue(IranFirstPolicy.FOREIGN_PROVIDER_IDS.isEmpty())
-        listOf(ProviderHealth.TGJU, ProviderHealth.WALLEX, ProviderHealth.BITPIN, ProviderHealth.NOBITEX).forEach { id ->
+        listOf(ProviderHealth.WALLEX, ProviderHealth.BITPIN, ProviderHealth.NOBITEX).forEach { id ->
             assertFalse(IranFirstPolicy.isForeignProvider(id))
             assertEquals(3, ProviderCooldownPolicy.unreachableStrikesBeforeCooldown(id))
         }
@@ -192,8 +184,6 @@ class IranFirstNetworkTest {
             val host = url.host
             val path = url.encodedPath
             val body = when {
-                host == "call5.tgju.org" -> fixture("tgju/ajax.json")
-                host == "api.tgju.org" -> fixture("tgju/summary_table.json")
                 host == "api.wallex.ir" && path.startsWith("/v1/markets") -> fixture("wallex/markets.json")
                 host == "api.wallex.ir" && path.startsWith("/v1/udf/history") -> fixture("wallex/udf_history.json")
                 host == "api.bitpin.ir" && "candles" in path -> fixture("bitpin/candles_paxg_usdt_1h.json")
@@ -239,7 +229,7 @@ class IranFirstNetworkTest {
         assertTrue(usd!!.priceToman > 0.0)
         assertTrue("an Iranian crypto price is there", result.assets.any { it.id == "BTC" && it.priceToman > 0.0 })
         assertTrue("TON and WTI are gone", result.assets.none { it.id == "TON" || it.id == "WTI" })
-        assertTrue("the dollar row does not borrow the USDT curve", usd.sparkline.isEmpty())
+        assertTrue("the dollar row carries the live Iranian USDT free-market sparkline", usd.sparkline.isNotEmpty())
     }
 
     // ------------------------------------------------------------------ response-time stamps
@@ -312,49 +302,38 @@ class IranFirstNetworkTest {
         assertTrue("its own time, not the response time", eth.timestampMillis in 1L until DATE_MILLIS)
     }
 
-    // ------------------------------------------------------------------ TGJU Brent
-
-    private val filteredOil = OilApiService.EMPTY_BATCH
+    // ------------------------------------------------------------------ oil availability
 
     @Test
-    fun `TGJU's real Brent row prices Brent - the only oil source`() {
-        val tgju = TgjuMarketService.parseQuotesPayload(fixture("tgju/ajax_oil_brent.json"))
-        val batch = OilApiService.withTgjuBrent(filteredOil, tgju)
-
-        val snapshot = batch.quotesByProvider.getValue(OilApiService.SOURCE_TGJU).getValue("BRENT")
-        assertEquals(93.5579, snapshot.priceUsd ?: 0.0, 1e-6)
-        assertEquals("USD", snapshot.currency)
-        assertEquals("dt=low makes it a fall", -1.93, snapshot.change24hPct ?: 0.0, 1e-9)
-        assertEquals(95.89, snapshot.high24hUsd ?: 0.0, 1e-6)
-        assertEquals(93.49, snapshot.low24hUsd ?: 0.0, 1e-6)
-        assertEquals(BRENT_TS, snapshot.sourceTimestampMillis)
-
-        val assets = MarketPriceMapper.mapOilAssets(
-            batch = batch,
+    fun `empty oil batch preserves cached Brent when available and returns unavailable with no fabrication when empty`() {
+        val assetsNoCache = MarketPriceMapper.mapOilAssets(
+            batch = OilApiService.EMPTY_BATCH,
             usdToman = 294_050.0,
             usdBasisFreshness = DataFreshness.LIVE,
             cachedAssetsById = emptyMap(),
-            nowMillis = BRENT_TS + 60_000L
+            nowMillis = DATE_MILLIS + 60_000L
         )
-        val brent = assets.first { it.id == "BRENT" }
-        assertEquals(93.5579, brent.priceUsd ?: 0.0, 1e-6)
-        assertEquals(DataFreshness.LIVE, brent.freshness)
-        assertEquals("TGJU", brent.sourceLabel)
-        assertTrue("WTI has no Iranian source and is not in the catalog", assets.none { it.id == "WTI" })
-    }
+        val brentUnavailable = assetsNoCache.first { it.id == "BRENT" }
+        assertEquals(DataFreshness.UNAVAILABLE, brentUnavailable.freshness)
+        assertEquals(0.0, brentUnavailable.priceToman, 0.0)
+        assertTrue("WTI has no Iranian source and is not in the catalog", assetsNoCache.none { it.id == "WTI" })
 
-    @Test
-    fun `TGJU failing or publishing no Brent adds nothing`() {
-        val failed = OilApiService.withTgjuBrent(filteredOil, emptyMap())
-        assertTrue(OilApiService.SOURCE_TGJU in failed.failedProviders)
-        assertTrue(failed.quotesByProvider.isEmpty())
-
-        val noBrent = OilApiService.withTgjuBrent(
-            filteredOil,
-            TgjuMarketService.parseQuotesPayload(fixture("tgju/ajax.json"))
+        val cachedBrent = brentUnavailable.copy(
+            priceToman = 27_508_377.5,
+            priceUsd = 93.55,
+            freshness = DataFreshness.LIVE,
+            sourceLabel = "Cached",
+            updatedAtMillis = DATE_MILLIS
         )
-        assertFalse(OilApiService.SOURCE_TGJU in noBrent.failedProviders)
-        assertTrue(noBrent.quotesByProvider.isEmpty())
-        assertEquals(1, noBrent.configuredProviders.count { it == OilApiService.SOURCE_TGJU })
+        val assetsWithCache = MarketPriceMapper.mapOilAssets(
+            batch = OilApiService.EMPTY_BATCH,
+            usdToman = 294_050.0,
+            usdBasisFreshness = DataFreshness.LIVE,
+            cachedAssetsById = mapOf("BRENT" to cachedBrent),
+            nowMillis = DATE_MILLIS + 60_000L
+        )
+        val brentCached = assetsWithCache.first { it.id == "BRENT" }
+        assertEquals(DataFreshness.CACHED, brentCached.freshness)
+        assertEquals(27_508_377.5, brentCached.priceToman, 0.01)
     }
 }

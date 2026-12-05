@@ -46,25 +46,20 @@ degrading across the whole app.
 
 | Provider | Status | Notes |
 | --- | --- | --- |
-| Frankfurter / gold spot (`FinancialApiService`) | done before this effort | already a separate service |
-| Crude oil (`OilApiService`) | done before this effort | already a separate service |
-| Bitpin | **done** | `BitpinMarketService` (documented `/api/v1/mkt/tickers/` quotes, legacy `/v1/mkt/markets/` still parsed, `/api/v1/mkt/candles/`), fixtures `fixtures/bitpin/{tickers,markets,candles_paxg_usdt_1h}.json` |
-| Wallex | **done** | `WallexMarketService` (quotes + UDF history, incl. the USDT/BTC/ETH sparklines), fixtures `fixtures/wallex/{markets,udf_history}.json` |
-| Nobitex | **done** | `NobitexMarketService` (Rial→Toman `apiv2` v3 orderbook quote, `/market/stats` USDT + Rial 24h stats, UDF history in Toman or USDT), fixtures `fixtures/nobitex/{orderbook_v3,orderbook,udf_history,udf_history_paxgusdt,market_stats,market_stats_invalid_currency}.json` |
-| Binance | **done** | `BinanceMarketService` (24h USDT tickers, USD side only + klines, incl. the PAXG gold sparkline), fixtures `fixtures/binance/{ticker_24hr,klines}.json` |
-| CoinGecko | **done** | `CoinGeckoMarketService` (USD `market_chart` history, the fallback when Binance klines are too short), fixture `fixtures/coingecko/market_chart.json` |
-| TGJU | **done** | `TgjuMarketService` (ajax.json quotes, summary-table daily closes, per-slug unit scale), fixtures `fixtures/tgju/{ajax,summary_table}.json` |
+| Bitpin | **active** | `BitpinMarketService` (`/api/v1/mkt/tickers/`, legacy `/v1/mkt/markets/`, `/api/v1/mkt/candles/`), fixtures `fixtures/bitpin/{tickers,markets,candles_paxg_usdt_1h}.json` |
+| Wallex | **active** | `WallexMarketService` (quotes + UDF history, incl. USDT/BTC/ETH sparklines), fixtures `fixtures/wallex/{markets,udf_history,udf_btctmn_ohlc}.json` |
+| Nobitex | **active** | `NobitexMarketService` (Rial→Toman `apiv2` v3 orderbook, `/market/stats` USDT + PAXG/XAUT + crypto stats, UDF history in Toman or USDT), fixtures `fixtures/nobitex/{orderbook_v3,orderbook,udf_history,udf_history_paxgusdt,market_stats,market_stats_invalid_currency}.json` |
+| Crude oil (`OilApiService`) | **empty batch** | No live Iranian oil source exists (`EMPTY_BATCH`); cached Brent is preserved with `CACHED` status |
+| Foreign providers & TGJU | **removed** | `FinancialApiService`, `BinanceMarketService`, `CoinGeckoMarketService`, and `TgjuMarketService` were removed so only Iranian exchanges are contacted |
 
-## Binance is optional (decision 2026-12-03)
-
-The app must work fully when Binance is filtered or blocked. Binance is one more input, never the only one.
+## Iranian-exchanges-only pricing rules
 
 | Value | Primary | Fallback | Last resort |
 | --- | --- | --- | --- |
-| Crypto dollar price (BTC, ETH, SOL, BNB, XRP, DOGE) | cross-source result of the USDT pairs of Nobitex (`/market/stats`), Bitpin (tickers), Wallex, plus Binance when it answers — same rule and `cryptoDisagreementThresholdPct` as every other price | — | `ASSET/TMN ÷ USDT/TMN` of the same exchange, labelled `Calculated USD (…)`, never a Toman input |
+| Free-market USD & USDT | Median/consensus of USDT/Toman on `Wallex`, `Bitpin`, and `Nobitex` | Cached USD anchor (`CACHED`) | Built-in offline reference (`UNAVAILABLE`) |
+| Crypto dollar price (`BTC`, `ETH`, `SOL`, `BNB`, `XRP`, `DOGE`) | Consensus of USDT pairs on `Nobitex` (`/market/stats`), `Bitpin`, and `Wallex` | — | `ASSET/TMN ÷ USDT/TMN` of the same exchange, labelled `Calculated USD (…)`, never a Toman input |
 | Crypto 24h change, dollar high/low | USDT side of the selected source | USDT side of another accepted source | unavailable (never the Toman-side change) |
-| Crypto Toman price | Wallex TMN, Bitpin IRT, Nobitex Rial ÷ 10 | Binance USDT × USDT/Toman (when Binance answered) | — |
-| Gold-token quote (ounce change, high/low, spot candidate) | Binance PAXG | Bitpin PAXG → Nobitex PAXG → Bitpin XAUT → Nobitex XAUT, labelled `PAXG (Bitpin)` etc. | TGJU `ons` change; otherwise unavailable (never the USD/Toman change) |
-| Gold 24h sparkline / chart | Binance PAXGUSDT klines when already answered | Nobitex PAXGUSDT UDF → Bitpin PAXG_USDT candles | empty (never the USDT curve) |
-| BTC/ETH sparkline | Wallex TMN UDF | Nobitex IRT UDF | Binance klines |
-| TON | Binance | — (no Iranian exchange lists a live TON market) | row kept as cached, else unavailable |
+| Crypto Toman price | `Wallex` TMN, `Bitpin` IRT, `Nobitex` Rial ÷ 10 | — | Cached snapshot (`CACHED`) or unavailable (`UNAVAILABLE`) |
+| Gold ounce (`XAU`) | `Bitpin` `PAXG` → `Nobitex` `PAXG` → `Bitpin` `XAUT` → `Nobitex` `XAUT` (labelled `PAXG (Bitpin)` etc.) × USD | Cached snapshot | Offline reference (`UNAVAILABLE`) |
+| Benchmark gold (`GRAM`, `GRAM24`, `MESGHAL`) | Derived from `XAU × USD` (`isCalculatedPrice = true`) | Cached snapshot (`CACHED`) | `UNAVAILABLE` |
+| Crypto sparkline / chart | `Wallex` TMN UDF | `Nobitex` IRT UDF | Device observations (`PriceSampleStore`, 24H only) |

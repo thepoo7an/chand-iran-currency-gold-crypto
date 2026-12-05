@@ -122,7 +122,7 @@ class MarketRepositoryTest {
         accentHex = 0xFF10B981,
         priceToman = priceToman,
         priceUsd = 1.0,
-        sourceLabel = "TGJU (Free)",
+        sourceLabel = "Wallex",
         freshness = freshness
     )
 
@@ -134,9 +134,9 @@ class MarketRepositoryTest {
         fakeRemote.nextLiveResult = RemoteFetchResult(
             assets = listOf(sampleUsdAsset(71_500.0, DataFreshness.LIVE)),
             fetchedAtMillis = 1_700_000_000_000L,
-            sourceSummary = "Free Market (Tehran) • TGJU",
+            sourceSummary = "Free Market (USDT 24/7) • Wallex",
             freshness = DataFreshness.LIVE,
-            rateBasis = TomanRateBasis.TEHRAN_FREE_MARKET
+            rateBasis = TomanRateBasis.USDT_FREE_MARKET_MEDIAN
         )
         val liveSync = repo.refreshMarket()
         assertTrue(liveSync.isLive)
@@ -161,7 +161,7 @@ class MarketRepositoryTest {
         assertEquals(DataFreshness.DELAYED, offlineFallback.assets.first().freshness)
         assertTrue(offlineFallback.assets.first().servedFromCacheAtMillis > 0L)
         assertEquals(71_500.0, offlineFallback.assets.first().priceToman, 0.01)
-        assertEquals("Free Market (Tehran) • TGJU", offlineFallback.sourceSummary)
+        assertEquals("Free Market (USDT 24/7) • Wallex", offlineFallback.sourceSummary)
     }
 
     @Test
@@ -209,7 +209,7 @@ class MarketRepositoryTest {
                 AssetHistoryPoint(1_700_003_600L, 71_000.0),
                 AssetHistoryPoint(1_700_007_200L, 71_500.0)
             ),
-            sourceLabel = "TGJU",
+            sourceLabel = "Wallex",
             isRealData = true
         )
 
@@ -220,19 +220,19 @@ class MarketRepositoryTest {
 
         val second = repo.fetchHistory(usd, TimeRange.D7, forceRefresh = false)
         assertEquals(1, fakeRemote.historyCalls)
-        assertEquals("TGJU", second.sourceLabel)
+        assertEquals("Wallex", second.sourceLabel)
 
         fakeRemote.nextHistoryResult = AssetHistoryResult(
             points = listOf(
                 AssetHistoryPoint(1_700_000_000L, 70_200.0),
                 AssetHistoryPoint(1_700_007_200L, 71_800.0)
             ),
-            sourceLabel = "TGJU Fresh",
+            sourceLabel = "Wallex Fresh",
             isRealData = true
         )
         val forced = repo.fetchHistory(usd, TimeRange.D7, forceRefresh = true)
         assertEquals(2, fakeRemote.historyCalls)
-        assertEquals("TGJU Fresh", forced.sourceLabel)
+        assertEquals("Wallex Fresh", forced.sourceLabel)
 
         fakeRemote.nextHistoryResult = AssetHistoryResult(
             points = emptyList(),
@@ -242,7 +242,7 @@ class MarketRepositoryTest {
         val degraded = repo.fetchHistory(usd, TimeRange.D7, forceRefresh = true)
         assertEquals(3, fakeRemote.historyCalls)
         assertTrue(degraded.isRealData)
-        assertEquals("TGJU Fresh", degraded.sourceLabel)
+        assertEquals("Wallex Fresh", degraded.sourceLabel)
     }
 
     @Test
@@ -280,9 +280,9 @@ class MarketRepositoryTest {
             nextLiveResult = RemoteFetchResult(
                 assets = listOf(sampleUsdAsset(72_000.0, DataFreshness.LIVE)),
                 fetchedAtMillis = nowMs,
-                sourceSummary = "Free Market (Tehran) • TGJU",
+                sourceSummary = "Free Market (USDT 24/7) • Wallex",
                 freshness = DataFreshness.LIVE,
-                rateBasis = TomanRateBasis.TEHRAN_FREE_MARKET
+                rateBasis = TomanRateBasis.USDT_FREE_MARKET_MEDIAN
             )
             historyGate = CompletableDeferred()
             nextHistoryResult = AssetHistoryResult(
@@ -347,9 +347,9 @@ class MarketRepositoryTest {
             nextLiveResult = RemoteFetchResult(
                 assets = listOf(blocked),
                 fetchedAtMillis = System.currentTimeMillis(),
-                sourceSummary = "Free Market (Tehran) • TGJU",
+                sourceSummary = "Free Market (USDT 24/7) • Wallex",
                 freshness = DataFreshness.LIVE,
-                rateBasis = TomanRateBasis.TEHRAN_FREE_MARKET
+                rateBasis = TomanRateBasis.USDT_FREE_MARKET_MEDIAN
             )
         }
         val repo = buildRepository(fakeRemote)
@@ -365,10 +365,10 @@ class MarketRepositoryTest {
         health.reset()
     }
 
-    private fun spreadPairAssets(usdFromTgju: Boolean): List<MarketAsset> {
-        val usdSource = if (usdFromTgju) "TGJU" else "Wallex"
+    private fun spreadPairAssets(usdFromIndependentSource: Boolean): List<MarketAsset> {
+        val usdSource = if (usdFromIndependentSource) "TehranOTC" else "Wallex"
         val usd = sampleUsdAsset(103_000.0, DataFreshness.LIVE).copy(
-            isCalculatedPrice = !usdFromTgju,
+            isCalculatedPrice = !usdFromIndependentSource,
             candidates = listOf(
                 SourceCandidateRecord(
                     sourceName = usdSource,
@@ -401,11 +401,11 @@ class MarketRepositoryTest {
         val repo = buildRepository(fakeRemote, clockMillis = { now }, spreadStore = SpreadSampleStore { spreadFile })
 
         fakeRemote.nextLiveResult = RemoteFetchResult(
-            assets = spreadPairAssets(usdFromTgju = true),
+            assets = spreadPairAssets(usdFromIndependentSource = true),
             fetchedAtMillis = now,
-            sourceSummary = "Free Market (Tehran) • TGJU • Wallex",
+            sourceSummary = "TehranOTC • Wallex",
             freshness = DataFreshness.LIVE,
-            rateBasis = TomanRateBasis.TEHRAN_FREE_MARKET
+            rateBasis = TomanRateBasis.USDT_FREE_MARKET_MEDIAN
         )
         repo.refreshMarket()
 
@@ -427,7 +427,7 @@ class MarketRepositoryTest {
         val repo = buildRepository(fakeRemote, clockMillis = { now }, spreadStore = SpreadSampleStore { spreadFile })
 
         fakeRemote.nextLiveResult = RemoteFetchResult(
-            assets = spreadPairAssets(usdFromTgju = false),
+            assets = spreadPairAssets(usdFromIndependentSource = false),
             fetchedAtMillis = now,
             sourceSummary = "Free Market (USDT 24/7) • Wallex",
             freshness = DataFreshness.LIVE,
@@ -437,7 +437,7 @@ class MarketRepositoryTest {
         assertTrue(repo.spreadStore.samples.value.isEmpty())
 
         fakeRemote.nextLiveResult = RemoteFetchResult(
-            assets = spreadPairAssets(usdFromTgju = true),
+            assets = spreadPairAssets(usdFromIndependentSource = true),
             fetchedAtMillis = now,
             sourceSummary = "",
             freshness = DataFreshness.UNAVAILABLE,
@@ -460,9 +460,9 @@ class MarketRepositoryTest {
         fakeRemote.nextLiveResult = RemoteFetchResult(
             assets = listOf(sampleUsdAsset(72_000.0, DataFreshness.LIVE)),
             fetchedAtMillis = 1_700_000_000_000L,
-            sourceSummary = "Free Market (Tehran) • TGJU",
+            sourceSummary = "Free Market (USDT 24/7) • Wallex",
             freshness = DataFreshness.LIVE,
-            rateBasis = TomanRateBasis.TEHRAN_FREE_MARKET
+            rateBasis = TomanRateBasis.USDT_FREE_MARKET_MEDIAN
         )
 
         // The widget redraw never finishes until the gate opens, yet the screen's refresh returns.

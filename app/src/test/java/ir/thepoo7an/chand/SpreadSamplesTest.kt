@@ -67,12 +67,12 @@ class SpreadSamplesTest {
     )
 
     private fun pair(
-        usd: MarketAsset = asset("USD", 103_000.0, primarySource = "TGJU"),
+        usd: MarketAsset = asset("USD", 103_000.0, primarySource = "TehranOTC"),
         usdt: MarketAsset = asset("USDT", 100_000.0)
     ) = SpreadSamplePolicy.pairFrom(listOf(usd, usdt), now)
 
     @Test
-    fun `records a pair when both sides are fresh and USD comes from TGJU`() {
+    fun `records a pair when both sides are fresh and USD comes from an independent source`() {
         val sample = pair()
         assertNotNull(sample)
         assertEquals(3.0, sample!!.spreadPercent, 1e-9)
@@ -83,22 +83,22 @@ class SpreadSamplesTest {
     fun `skips USD that came from the USDT fallback`() {
         assertNull(pair(usd = asset("USD", 100_000.0, primarySource = "Wallex")))
         assertNull(pair(usd = asset("USD", 100_000.0, primarySource = null)))
-        assertNull(pair(usd = asset("USD", 100_000.0, primarySource = "TGJU", calculated = true)))
+        assertNull(pair(usd = asset("USD", 100_000.0, primarySource = "TehranOTC", calculated = true)))
     }
 
     @Test
     fun `skips stale, cached, disputed or missing sides`() {
-        assertNull(pair(usd = asset("USD", 103_000.0, DataFreshness.DELAYED, "TGJU")))
+        assertNull(pair(usd = asset("USD", 103_000.0, DataFreshness.DELAYED, "TehranOTC")))
         assertNull(pair(usdt = asset("USDT", 100_000.0, DataFreshness.CACHED)))
         assertNull(pair(usdt = asset("USDT", 100_000.0, servedFromCache = now - minute)))
         assertNull(pair(usdt = asset("USDT", 100_000.0, disputed = true)))
         assertNull(pair(usdt = asset("USDT", 0.0)))
-        assertNull(SpreadSamplePolicy.pairFrom(listOf(asset("USD", 103_000.0, primarySource = "TGJU")), now))
+        assertNull(SpreadSamplePolicy.pairFrom(listOf(asset("USD", 103_000.0, primarySource = "TehranOTC")), now))
     }
 
     @Test
     fun `rejects an implausible spread instead of storing it`() {
-        assertNull(pair(usd = asset("USD", 1_030_000.0, primarySource = "TGJU")))
+        assertNull(pair(usd = asset("USD", 1_030_000.0, primarySource = "TehranOTC")))
     }
 
     @Test

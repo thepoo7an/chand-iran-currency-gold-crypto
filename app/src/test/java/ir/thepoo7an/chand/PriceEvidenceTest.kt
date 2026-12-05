@@ -6,10 +6,10 @@ import ir.thepoo7an.chand.model.CandidateStatus
 import ir.thepoo7an.chand.model.DataFreshness
 import ir.thepoo7an.chand.model.MarketAsset
 import ir.thepoo7an.chand.model.SourceCandidateRecord
-import ir.thepoo7an.chand.network.MarketRemoteDataSource
 import ir.thepoo7an.chand.network.MarketValidationConfig
 import ir.thepoo7an.chand.network.ObservationKind
 import ir.thepoo7an.chand.network.PriceEvidence
+import ir.thepoo7an.chand.network.ProviderParsing
 import ir.thepoo7an.chand.network.SourceTimestampParsing
 import ir.thepoo7an.chand.ui.components.MarketSourceBreakdownBuilder
 import ir.thepoo7an.chand.ui.components.SourceBreakdownStatus
@@ -46,7 +46,7 @@ class PriceEvidenceTest {
         badgeText = "US",
         accentHex = 0xFF10B981,
         priceToman = 298_700.0,
-        sourceLabel = "TGJU (Free)",
+        sourceLabel = "Wallex (USDT Free)",
         updatedAtMillis = now,
         fetchedAtMillis = now,
         freshness = freshness,
@@ -89,14 +89,14 @@ class PriceEvidenceTest {
         val evidence = derive(
             usdAsset(
                 candidates = listOf(
-                    candidate("TGJU", ts = now - 3L * minutes, raw = "2026-11-28 09:26", primary = true),
+                    candidate("Wallex", ts = now - 3L * minutes, raw = "2026-11-28 09:26", primary = true),
                     candidate("Bitpin", price = 298_351.0, ts = now - 26L * 60L * minutes, raw = "2026-11-27 07:29")
                 )
             )
         )
 
         assertEquals(DataFreshness.DELAYED, evidence.status)
-        assertEquals(listOf("TGJU", "Bitpin"), evidence.contributingNames)
+        assertEquals(listOf("Wallex", "Bitpin"), evidence.contributingNames)
         assertEquals(listOf("Bitpin"), evidence.sourcesStale)
         assertEquals(now - 3L * minutes, evidence.newestObservationMillis)
         assertEquals(now - 26L * 60L * minutes, evidence.oldestObservationMillis)
@@ -107,7 +107,7 @@ class PriceEvidenceTest {
         val evidence = derive(
             usdAsset(
                 candidates = listOf(
-                    candidate("TGJU", ts = now - 2L * minutes, raw = "2026-11-28 09:27"),
+                    candidate("Wallex", ts = now - 2L * minutes, raw = "2026-11-28 09:27"),
                     candidate("Bitpin", price = 298_351.0, ts = now - 4L * minutes, raw = "2026-11-28 09:25")
                 )
             )
@@ -126,7 +126,7 @@ class PriceEvidenceTest {
         val evidence = derive(
             usdAsset(
                 candidates = listOf(
-                    candidate("TGJU", ts = now - 2L * minutes, raw = "2026-11-28 09:27", primary = true),
+                    candidate("Wallex", ts = now - 2L * minutes, raw = "2026-11-28 09:27", primary = true),
                     // Bitpin's payload carries no observation time at all - the reported case.
                     candidate("Bitpin", price = 298_351.0, ts = 0L, raw = "")
                 )
@@ -157,28 +157,27 @@ class PriceEvidenceTest {
     @Test
     fun `a future timestamp is not trusted as an observation`() {
         val evidence = derive(
-            usdAsset(candidates = listOf(candidate("TGJU", ts = now + 3L * 24L * 60L * minutes)))
+            usdAsset(candidates = listOf(candidate("Wallex", ts = now + 3L * 24L * 60L * minutes)))
         )
 
         assertEquals(ObservationKind.FUTURE, evidence.contributing.single().kind)
         assertEquals(DataFreshness.DELAYED, evidence.status)
-        assertEquals(listOf("TGJU"), evidence.sourcesWithUnknownTime)
+        assertEquals(listOf("Wallex"), evidence.sourcesWithUnknownTime)
     }
 
     // --- 3. date-only timestamps -------------------------------------------------------------
 
     @Test
     fun `a calendar date is never upgraded to midnight`() {
-        // What the screenshot shows: TGJU's date-only value parsed to *some* instant. Even when a millis
-        // exists, a published date is not an observation.
+        // Even when a millis value exists, a published date without time-of-day is not an observation.
         val midnight = 1_792_521_000_000L // 1405/09/07 00:00 Tehran
-        val record = candidate("TGJU", ts = midnight, raw = "1405/09/07")
+        val record = candidate("Wallex", ts = midnight, raw = "1405/09/07")
 
         assertEquals(ObservationKind.DATE_ONLY, PriceEvidence.classify(record, now, fresh))
 
         val evidence = derive(usdAsset(candidates = listOf(record)))
         assertEquals(DataFreshness.DELAYED, evidence.status)
-        assertEquals(listOf("TGJU"), evidence.sourcesWithDateOnlyTime)
+        assertEquals(listOf("Wallex"), evidence.sourcesWithDateOnlyTime)
         assertTrue("a date-only value must not be reported as an instant", evidence.sourcesStale.isEmpty())
     }
 
@@ -197,10 +196,10 @@ class PriceEvidenceTest {
     }
 
     @Test
-    fun `parsing a date-only TGJU value yields no timestamp instead of a fabricated one`() {
-        assertNull(MarketRemoteDataSource.parseTgjuTimestampMillis("1405/09/07"))
-        assertNull(MarketRemoteDataSource.parseTgjuTimestampMillis("2026-11-28"))
-        assertNotNull(MarketRemoteDataSource.parseTgjuTimestampMillis("2026-11-28 09:14:00"))
+    fun `parsing a date-only Tehran value yields no timestamp instead of a fabricated one`() {
+        assertNull(ProviderParsing.parseTehranTimestampMillis("1405/09/07"))
+        assertNull(ProviderParsing.parseTehranTimestampMillis("2026-11-28"))
+        assertNotNull(ProviderParsing.parseTehranTimestampMillis("2026-11-28 09:14:00"))
     }
 
     // --- 4. cached quotes --------------------------------------------------------------------
@@ -208,7 +207,7 @@ class PriceEvidenceTest {
     @Test
     fun `serving from the snapshot is reported next to the verdict instead of replacing it`() {
         val asset = usdAsset(
-            candidates = listOf(candidate("TGJU", ts = now - 45L * 60L * minutes, raw = "2026-11-27 06:10")),
+            candidates = listOf(candidate("Wallex", ts = now - 45L * 60L * minutes, raw = "2026-11-27 06:10")),
             servedFromCacheAtMillis = now - 5L * minutes
         )
         val evidence = derive(asset)
@@ -221,7 +220,7 @@ class PriceEvidenceTest {
     @Test
     fun `a revalidated price does not claim to be cached`() {
         val evidence = derive(
-            usdAsset(candidates = listOf(candidate("TGJU", ts = now - minutes, raw = "2026-11-28 09:29")))
+            usdAsset(candidates = listOf(candidate("Wallex", ts = now - minutes, raw = "2026-11-28 09:29")))
         )
 
         assertFalse(evidence.servedFromCache)
@@ -235,14 +234,14 @@ class PriceEvidenceTest {
         val evidence = derive(
             usdAsset(
                 candidates = listOf(
-                    candidate("TGJU", ts = now - 2L * minutes, raw = "2026-11-28 09:27", primary = true),
+                    candidate("Nobitex", ts = now - 2L * minutes, raw = "2026-11-28 09:27", primary = true),
                     candidate("Wallex", price = 0.0, ts = 0L, fetchedAt = 0L, status = CandidateStatus.REJECTED,
                         reason = CandidateExclusionReason.PROVIDER_FAILURE)
                 )
             )
         )
 
-        assertEquals(listOf("TGJU"), evidence.contributingNames)
+        assertEquals(listOf("Nobitex"), evidence.contributingNames)
         assertEquals(DataFreshness.LIVE, evidence.status)
     }
 
@@ -251,7 +250,7 @@ class PriceEvidenceTest {
         val evidence = derive(
             usdAsset(
                 candidates = listOf(
-                    candidate("TGJU", price = 0.0, status = CandidateStatus.REJECTED,
+                    candidate("Nobitex", price = 0.0, status = CandidateStatus.REJECTED,
                         reason = CandidateExclusionReason.PROVIDER_FAILURE, fetchedAt = 0L)
                 )
             )
@@ -269,7 +268,7 @@ class PriceEvidenceTest {
             freshness = DataFreshness.CACHED,
             servedFromCacheAtMillis = now - 40L * 60L * minutes,
             candidates = listOf(
-                candidate("TGJU", ts = now - 33L * 60L * minutes, raw = "1405/09/07 00:00", primary = true),
+                candidate("Nobitex", ts = now - 33L * 60L * minutes, raw = "1405/09/07 00:00", primary = true),
                 candidate("Bitpin", price = 298_351.0, ts = 0L, raw = ""),
                 candidate("Wallex", price = 0.0, ts = 0L, fetchedAt = 0L, status = CandidateStatus.REJECTED,
                     reason = CandidateExclusionReason.PROVIDER_FAILURE)
@@ -293,12 +292,12 @@ class PriceEvidenceTest {
         assertNotNull("the sheet must summarise how many sources were actually used", model.evidenceSummaryText)
 
         val rows = model.rows.associateBy { it.sourceName }
-        val tgju = rows.getValue("TGJU")
-        assertEquals("TGJU contributed but its observation is stale", SourceBreakdownStatus.DELAYED, tgju.status)
-        assertTrue("a stale quote still contributes: it is the last good price", tgju.contributedToFinal)
-        assertEquals("33 minutes old is past the fiat live window", ObservationKind.STALE, tgju.observationKind)
-        assertEquals("1405/09/07 00:00", tgju.rawSourceTimestamp)
-        assertNotNull("the row must say why it is in the price", tgju.contributionReasonText)
+        val nobitex = rows.getValue("Nobitex")
+        assertEquals("Nobitex contributed but its observation is stale", SourceBreakdownStatus.DELAYED, nobitex.status)
+        assertTrue("a stale quote still contributes: it is the last good price", nobitex.contributedToFinal)
+        assertEquals("33 minutes old is past the fiat live window", ObservationKind.STALE, nobitex.observationKind)
+        assertEquals("1405/09/07 00:00", nobitex.rawSourceTimestamp)
+        assertNotNull("the row must say why it is in the price", nobitex.contributionReasonText)
 
         val bitpin = rows.getValue("Bitpin")
         assertTrue(bitpin.contributedToFinal)

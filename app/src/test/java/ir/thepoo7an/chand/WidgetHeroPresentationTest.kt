@@ -45,7 +45,7 @@ class WidgetHeroPresentationTest {
         change24hToman = changeToman,
         change24hPercent = changePct,
         sparkline = sparkline,
-        sourceLabel = "TGJU",
+        sourceLabel = "Wallex",
         updatedAtMillis = fetchedAtMillis,
         fetchedAtMillis = fetchedAtMillis,
         sourceTimestampMillis = fetchedAtMillis,

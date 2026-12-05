@@ -12,7 +12,6 @@ import ir.thepoo7an.chand.network.HistoryNormalizer
 import ir.thepoo7an.chand.network.BitpinMarketService
 import ir.thepoo7an.chand.network.LiveConfigRegistry
 import ir.thepoo7an.chand.network.MarketPriceMapper
-import ir.thepoo7an.chand.network.MarketRemoteDataSource
 import ir.thepoo7an.chand.network.WallexMarketService
 import ir.thepoo7an.chand.network.MarketValidationConfig
 import ir.thepoo7an.chand.network.TomanRateBasis
@@ -59,13 +58,7 @@ class Stage8FreshnessAttributionTest {
     fun `missing source timestamp remains unknown 0L and never produces LIVE freshness`() {
         val now = 1_741_000_000_000L
 
-        // TGJU quote missing "ts", Wallex/Bitpin missing timestamp, Nobitex missing lastUpdate
-        val tgju = MarketRemoteDataSource.parseTgjuQuotesPayload(
-            """{"current":{"price_dollar_rl":{"p":"710,000","dp":"0.5","dt":"high"}}}""",
-            nowMillis = now
-        )
-        assertEquals(0L, tgju.getValue("price_dollar_rl").timestampMillis)
-
+        // Wallex/Bitpin missing timestamp and Nobitex missing lastUpdate remain 0L
         val wallex = WallexMarketService.parseQuotesPayload(
             """{"result":{"markets":{"USDTTMN":{"baseAsset":"USDT","quoteAsset":"TMN","price":"71200"}}}}""",
             nowMillis = now
@@ -78,14 +71,12 @@ class Stage8FreshnessAttributionTest {
         )
         assertEquals(0L, bitpin.getValue("USDT").timestampMillis)
 
-        // Resolved USD from timestamp-less TGJU keeps fetchedAt separate from unknown sourceTimestamp (0L)
+        // Resolved USD from timestamp-less sources keeps fetchedAt separate from unknown sourceTimestamp (0L)
         val resolvedUsd = MarketPriceMapper.resolveFreeMarketUsd(
-            tgjuUsdQuote = tgju["price_dollar_rl"],
             wallexUsdt = wallex["USDT"],
             bitpinUsdt = bitpin["USDT"],
             nobitexUsdtToman = 71_300.0,
             usdtSpark = emptyList(),
-            tgjuTableFallbackDelta = null,
             lastKnownUsdToman = null,
             nowMillis = now,
             nobitexTimestampMillis = 0L
@@ -132,15 +123,19 @@ class Stage8FreshnessAttributionTest {
         assertEquals(now, eth.fetchedAtMillis)
         assertEquals(DataFreshness.DELAYED, eth.freshness)
 
-        val eur = MarketPriceMapper.mapFiatAsset(
-            spec = MarketPriceMapper.SUPPORTED_FIATS.first { it.id == "EUR" },
+        val xau = MarketPriceMapper.mapGoldAssets(
             usdToman = 71_000.0,
-            tgjuQuote = MarketPriceMapper.TgjuQuote(77_000.0, null, changeToman = 0.0, changePct = 0.0, timestampMillis = staleFiatTs),
-            nowMillis = now
-        )!!
-        assertEquals(staleFiatTs, eur.sourceTimestampMillis)
-        assertEquals(now, eur.fetchedAtMillis)
-        assertEquals(DataFreshness.DELAYED, eur.freshness)
+            usdChangePct = 0.0,
+            usdBasisFreshness = DataFreshness.LIVE,
+            usdSourceTimestampMillis = now,
+            paxgQuote = MarketPriceMapper.ExchangeQuote(2_800.0 * 71_000.0, 2_800.0, 0.0, timestampMillis = staleFiatTs),
+            cachedAssetsById = emptyMap(),
+            nowMillis = now,
+            paxgSourceName = "PAXG (Wallex)"
+        ).first { it.id == "XAU_OZ" }
+        assertEquals(staleFiatTs, xau.sourceTimestampMillis)
+        assertEquals(now, xau.fetchedAtMillis)
+        assertEquals(DataFreshness.DELAYED, xau.freshness)
     }
 
     @Test
@@ -151,12 +146,10 @@ class Stage8FreshnessAttributionTest {
         // Cached anchor USD fetched right now remains CACHED with original cached source timestamp
         val oldCachedTs = now - 60_000L
         val resolvedCached = MarketPriceMapper.resolveFreeMarketUsd(
-            tgjuUsdQuote = null,
             wallexUsdt = null,
             bitpinUsdt = null,
             nobitexUsdtToman = null,
             usdtSpark = emptyList(),
-            tgjuTableFallbackDelta = null,
             lastKnownUsdToman = 70_000.0,
             nowMillis = now,
             cachedUsdTimestampMillis = oldCachedTs

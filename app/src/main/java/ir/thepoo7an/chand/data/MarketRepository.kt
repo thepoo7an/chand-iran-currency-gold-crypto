@@ -258,8 +258,17 @@ class MarketRepository(
     ): AssetHistoryResult = withContext(Dispatchers.IO) {
         val cacheFile = File(historyCacheDir, "${asset.id}_${range.name}.json")
         val ttlMillis = if (range == TimeRange.H24) HISTORY_H24_CACHE_TTL_MS else HISTORY_MULTI_DAY_CACHE_TTL_MS
+        val nowMillis = clockMillis()
+        val nowSec = nowMillis / 1000L
         val cached = readHistoryCache(cacheFile)?.takeIf { it.isRealData }?.let { c ->
-            c.copy(points = HistoryNormalizer.normalize(points = c.points, category = asset.category, range = range))
+            val normalized = HistoryNormalizer.normalize(points = c.points, category = asset.category, range = range)
+            val cacheAgeMillis = nowMillis - c.cachedAtMillis
+            val ranged = if (range == TimeRange.H24 && cacheAgeMillis > TimeRange.H24.lookbackSeconds * 1000L) {
+                HistoryNormalizer.filterToRange(normalized, range, nowSec)
+            } else {
+                normalized
+            }
+            c.copy(points = ranged)
         }?.takeIf { it.points.size >= 2 }
 
         if (!forceRefresh && cached != null) {
@@ -313,7 +322,7 @@ class MarketRepository(
         result: AssetHistoryResult
     ): AssetHistoryResult {
         if (range != TimeRange.H24) return result
-        if (asset.category == AssetCategory.CRYPTO && result.points.size >= 2) return result
+        if ((asset.category == AssetCategory.CRYPTO || asset.id == "USD") && result.points.size >= 2) return result
         val nowSec = clockMillis() / 1000L
         val samples = priceSampleStore.cached() ?: runCatching { priceSampleStore.load(nowSec) }.getOrDefault(emptyMap())
         val recorded = PriceSamplePolicy.pointsFor(samples, asset.id, nowSec)

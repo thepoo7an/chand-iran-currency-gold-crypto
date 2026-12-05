@@ -148,8 +148,6 @@ object LiveConfigRegistry {
 
         val ep = raw.endpoints
         val cleanEndpoints = RemoteEndpointsConfig(
-            tgjuAjaxUrl = cleanUrl(ep.tgjuAjaxUrl),
-            tgjuTableUrlTemplate = cleanUrl(ep.tgjuTableUrlTemplate),
             wallexMarketsUrl = cleanUrl(ep.wallexMarketsUrl),
             wallexUdfUrlTemplate = cleanUrl(ep.wallexUdfUrlTemplate),
             bitpinMarketsUrl = cleanUrl(ep.bitpinMarketsUrl),
@@ -157,7 +155,6 @@ object LiveConfigRegistry {
             nobitexUdfUrlTemplate = cleanUrl(ep.nobitexUdfUrlTemplate),
             nobitexStatsUrl = cleanUrl(ep.nobitexStatsUrl),
             bitpinCandlesUrlTemplate = cleanUrl(ep.bitpinCandlesUrlTemplate),
-            tgjuTodayUrlTemplate = cleanUrl(ep.tgjuTodayUrlTemplate),
             liveConfigMirrorUrls = cleanUrlList(ep.liveConfigMirrorUrls).take(RemoteConfigService.MAX_LIVE_CONFIG_MIRRORS)
         )
 
@@ -199,7 +196,6 @@ object LiveConfigRegistry {
                     symbol = ov.symbol?.trim()?.uppercase(Locale.US)?.takeIf { it.isNotBlank() },
                     badgeText = ov.badgeText?.trim()?.takeIf { it.isNotBlank() },
                     accentHex = ov.accentHex,
-                    tgjuKey = ov.tgjuKey?.trim()?.takeIf { it.isNotBlank() },
                     fxCode = ov.fxCode?.trim()?.uppercase(Locale.US)?.takeIf { it.isNotBlank() }
                 )
             }
@@ -226,7 +222,6 @@ object LiveConfigRegistry {
                         category = safeCategory,
                         badgeText = extra.badgeText.trim().ifBlank { "🪙" },
                         accentHex = extra.accentHex,
-                        tgjuKey = extra.tgjuKey?.trim()?.takeIf { it.isNotBlank() },
                         fxCode = extra.fxCode?.trim()?.uppercase(Locale.US)?.takeIf { it.isNotBlank() }
                     )
                 }

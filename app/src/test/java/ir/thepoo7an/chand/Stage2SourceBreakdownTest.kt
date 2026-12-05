@@ -141,7 +141,7 @@ class Stage2SourceBreakdownTest {
                 exclusionReason = CandidateExclusionReason.INVALID
             ),
             SourceCandidateRecord(
-                sourceName = "TGJU",
+                sourceName = "FallbackFeed",
                 priceToman = null,
                 rawPrice = null,
                 sourceTimestampMillis = 0L,
@@ -159,16 +159,13 @@ class Stage2SourceBreakdownTest {
     @Test
     fun `breakdown model matches main calculated average price from MarketPriceMapper exactly`() {
         val resolved = MarketPriceMapper.resolveFreeMarketUsd(
-            tgjuUsdQuote = null,
             wallexUsdt = MarketPriceMapper.ExchangeQuote(priceToman = 115_000.0, priceUsd = 1.0, changePct = 0.5, timestampMillis = fixedNowMillis - 20_000L),
             bitpinUsdt = MarketPriceMapper.ExchangeQuote(priceToman = 115_400.0, priceUsd = 1.0, changePct = 0.4, timestampMillis = fixedNowMillis - 30_000L),
             nobitexUsdtToman = 135_000.0,
             usdtSpark = emptyList(),
-            tgjuTableFallbackDelta = null,
             lastKnownUsdToman = null,
             nowMillis = fixedNowMillis,
-            nobitexTimestampMillis = fixedNowMillis - 25_000L,
-            tgjuFailed = true
+            nobitexTimestampMillis = fixedNowMillis - 25_000L
         )
 
         val usdAsset = MarketAsset(
@@ -212,7 +209,6 @@ class Stage2SourceBreakdownTest {
         val wallex = model.rows.first { it.sourceName == "Wallex" }
         val bitpin = model.rows.first { it.sourceName == "Bitpin" }
         val nobitex = model.rows.first { it.sourceName == "Nobitex" }
-        val tgju = model.rows.first { it.sourceName == "TGJU" }
 
         assertEquals(SourceBreakdownStatus.INCLUDED, wallex.status)
         assertTrue(wallex.contributedToFinal)
@@ -221,9 +217,32 @@ class Stage2SourceBreakdownTest {
         assertEquals(SourceBreakdownStatus.REJECTED, nobitex.status)
         assertFalse(nobitex.contributedToFinal)
         assertEquals(EnStrings.exclusionReasonDisagreement, nobitex.exclusionReasonText)
-        assertEquals(SourceBreakdownStatus.UNAVAILABLE, tgju.status)
-        assertFalse(tgju.contributedToFinal)
-        assertEquals(EnStrings.exclusionReasonProviderFailure, tgju.exclusionReasonText)
+
+        // When one provider fails, breakdown exposes it as UNAVAILABLE with provider-failure reason.
+        val failedResolved = MarketPriceMapper.resolveFreeMarketUsd(
+            wallexUsdt = null,
+            bitpinUsdt = MarketPriceMapper.ExchangeQuote(priceToman = 115_400.0, priceUsd = 1.0, changePct = 0.4, timestampMillis = fixedNowMillis - 30_000L),
+            nobitexUsdtToman = 115_400.0,
+            usdtSpark = emptyList(),
+            lastKnownUsdToman = null,
+            nowMillis = fixedNowMillis,
+            nobitexTimestampMillis = fixedNowMillis - 25_000L,
+            wallexFailed = true
+        )
+        val failedModel = MarketSourceBreakdownBuilder.build(
+            asset = usdAsset.copy(
+                priceToman = failedResolved.usdToman,
+                candidates = failedResolved.usdCandidates
+            ),
+            isFa = false,
+            usePersianDigits = false,
+            strings = EnStrings,
+            referenceNowMillis = fixedNowMillis
+        )
+        val failedWallex = failedModel.rows.first { it.sourceName == "Wallex" }
+        assertEquals(SourceBreakdownStatus.UNAVAILABLE, failedWallex.status)
+        assertFalse(failedWallex.contributedToFinal)
+        assertEquals(EnStrings.exclusionReasonProviderFailure, failedWallex.exclusionReasonText)
     }
 
     @Test
@@ -406,8 +425,8 @@ class Stage2SourceBreakdownTest {
         composeRule.onNodeWithTag("source_breakdown_list").performScrollToNode(hasTestTag("source_row_BadQuote"))
         composeRule.onNodeWithTag("source_status_BadQuote").assertTextContains(EnStrings.sourceStatusInvalid)
 
-        composeRule.onNodeWithTag("source_breakdown_list").performScrollToNode(hasTestTag("source_row_TGJU"))
-        composeRule.onNodeWithTag("source_status_TGJU").assertTextContains(EnStrings.sourceStatusUnavailable)
+        composeRule.onNodeWithTag("source_breakdown_list").performScrollToNode(hasTestTag("source_row_FallbackFeed"))
+        composeRule.onNodeWithTag("source_status_FallbackFeed").assertTextContains(EnStrings.sourceStatusUnavailable)
         composeRule.onNodeWithText(EnStrings.exclusionReasonProviderFailure).assertExists()
     }
 

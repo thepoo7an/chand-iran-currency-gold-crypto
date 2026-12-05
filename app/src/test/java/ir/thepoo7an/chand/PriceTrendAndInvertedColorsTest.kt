@@ -136,7 +136,7 @@ class PriceTrendAndInvertedColorsTest {
                         assets = assets,
                         lastUpdatedMillis = 1_750_000_000_000L,
                         isRefreshing = false,
-                        sourceSummary = "TGJU",
+                        sourceSummary = "Wallex",
                         freshness = DataFreshness.LIVE
                     ),
                     filteredAssets = assets,
@@ -225,7 +225,7 @@ class PriceTrendAndInvertedColorsTest {
                     sampleAsset("GOLD_18K", "18K", 6_500_000.0, 0.0, 0.0)
                 ),
                 updatedAtMillis = System.currentTimeMillis(),
-                sourceSummary = "TGJU",
+                sourceSummary = "Wallex",
                 freshness = DataFreshness.LIVE
             )
         )

@@ -54,7 +54,7 @@ data class SpreadSummary(
 object SpreadSamplePolicy {
     const val USD_ID = "USD"
     const val USDT_ID = "USDT"
-    private const val TGJU_SOURCE = "TGJU"
+    private val EXCHANGE_SOURCES = setOf("Wallex", "Bitpin", "Nobitex")
 
     /** A spread outside ±50% is a unit or parsing error, not a market. */
     const val MAX_ABS_SPREAD_PERCENT = 50.0
@@ -91,14 +91,15 @@ object SpreadSamplePolicy {
     /**
      * The pair to record from one live refresh, or null when it must not be recorded. Recorded only
      * when both sides are fresh quotes from this refresh, neither side is disputed, and the dollar
-     * came from TGJU itself (not the USDT fallback, which would make the spread zero by construction).
+     * came from an independent fiat source (not the USDT exchange fallback, which would make the spread
+     * zero by construction).
      */
     fun pairFrom(assets: List<MarketAsset>, timestampMillis: Long): SpreadSample? {
         if (timestampMillis <= 0L) return null
         val usd = assets.firstOrNull { it.id == USD_ID } ?: return null
         val usdt = assets.firstOrNull { it.id == USDT_ID } ?: return null
         if (!isFreshQuote(usd) || !isFreshQuote(usdt)) return null
-        if (usd.isCalculatedPrice || !usdCameFromTgju(usd)) return null
+        if (usd.isCalculatedPrice || !usdHasIndependentSource(usd)) return null
         val sample = SpreadSample(timestampMillis, usd.priceToman, usdt.priceToman)
         if (!sample.spreadPercent.isFinite() || abs(sample.spreadPercent) > MAX_ABS_SPREAD_PERCENT) return null
         return sample
@@ -111,10 +112,10 @@ object SpreadSamplePolicy {
             asset.priceToman.isFinite() &&
             asset.priceToman > 0.0
 
-    private fun usdCameFromTgju(usd: MarketAsset): Boolean {
+    private fun usdHasIndependentSource(usd: MarketAsset): Boolean {
         val primary = usd.candidates.firstOrNull { it.isPrimary && it.status == CandidateStatus.INCLUDED }
             ?: return false
-        return primary.sourceName.equals(TGJU_SOURCE, ignoreCase = true)
+        return EXCHANGE_SOURCES.none { it.equals(primary.sourceName, ignoreCase = true) }
     }
 
     /** Drops expired, future and invalid samples, then thins by age. Result is sorted by time. */

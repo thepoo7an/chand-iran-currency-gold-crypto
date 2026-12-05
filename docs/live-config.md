@@ -50,8 +50,6 @@ correct.
   "summaryEn": "…",
 
   "endpoints": {                   // blank string / empty list = keep the built-in default
-    "tgjuAjaxUrl": "",
-    "tgjuTableUrlTemplate": "",    // placeholders: {slug}, {from}, {to}
     "wallexMarketsUrl": "",
     "wallexUdfUrlTemplate": "",
     "bitpinMarketsUrl": "",          // default: /api/v1/mkt/tickers/ (the legacy /v1/mkt/markets/ shape is still parsed)
@@ -59,18 +57,7 @@ correct.
     "nobitexUdfUrlTemplate": "",        // {symbol}, {resolution}, {from}, {to}
     "nobitexStatsUrl": "",              // optional; may carry {src} and {dst} (comma lists)
     "bitpinCandlesUrlTemplate": "",     // optional; {symbol}, {resolution}, {from}, {to}
-    "binanceTickerUrl": "",
-    "binanceKlinesUrlTemplate": "",   // both Binance URLs accept the market-data-only mirror, e.g.
-                                      // https://data-api.binance.vision/api/v3/ticker/24hr?symbols={symbols}
-    "coinGeckoHistoryUrlTemplate": "",
-    "frankfurterLatestUrls": [],
-    "frankfurterSeriesUrlTemplates": [],
-    "openErLatestUrl": "",
-    "goldSpotXauUrl": "",
-    "currencyCdnUrlTemplates": [],
-    "oilYahooChartUrlTemplates": [],
-    "oilCnbcQuotesUrl": "",
-    "oilEiaSpotUrl": ""
+    "liveConfigMirrorUrls": []          // optional HTTPS mirrors tried before jsDelivr/raw
   },
 
   "validation": {                  // null = built-in default; values are clamped to safe ranges
@@ -97,13 +84,13 @@ correct.
   "assetOverrides": [              // relabel / re-point a built-in asset (USD cannot be disabled)
     { "id": "EUR", "enabled": true, "nameFa": "یورو", "nameEn": "Euro",
       "symbol": "EUR", "badgeText": "🇪🇺", "accentHex": 4287863799,
-      "tgjuKey": "price_eur", "fxCode": "EUR", "coinGeckoId": null }
+      "fxCode": "EUR" }
   ],
 
   "extraAssets": [                 // add a new asset without an app update
-    { "id": "USD_EMAMI", "symbol": "SEKE", "nameFa": "سکه امامی", "nameEn": "Emami Coin",
-      "category": "GOLD", "badgeText": "🪙", "accentHex": 4294240026,
-      "tgjuKey": "sekee", "fxCode": null, "coinGeckoId": null }
+    { "id": "LTC", "symbol": "LTC", "nameFa": "لایت‌کوین", "nameEn": "Litecoin",
+      "category": "CRYPTO", "badgeText": "Ł", "accentHex": 4281571574,
+      "fxCode": null }
   ],                               // id: 2–24 chars [A-Z0-9_]; category FIAT/GOLD/CRYPTO/OIL,
                                    // and ALL/PINNED silently fall back to CRYPTO
 

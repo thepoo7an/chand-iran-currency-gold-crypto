@@ -84,7 +84,7 @@ class ComparisonAndFreshnessTest {
             updatedAtMillis = now,
             fetchedAtMillis = now,
             candidates = listOf(
-                SourceCandidateRecord("TGJU", priceToman = 100_000.0, isPrimary = true, status = CandidateStatus.INCLUDED),
+                SourceCandidateRecord("Bitpin", priceToman = 100_000.0, isPrimary = true, status = CandidateStatus.INCLUDED),
                 SourceCandidateRecord("Wallex", priceToman = 100_800.0, isPrimary = false, status = CandidateStatus.INCLUDED)
             )
         )
@@ -98,7 +98,7 @@ class ComparisonAndFreshnessTest {
         // Spread <= 0.5% is not divergent
         val tightUsd = divergentUsd.copy(
             candidates = listOf(
-                SourceCandidateRecord("TGJU", priceToman = 100_000.0, isPrimary = true),
+                SourceCandidateRecord("Bitpin", priceToman = 100_000.0, isPrimary = true),
                 SourceCandidateRecord("Wallex", priceToman = 100_200.0, isPrimary = false)
             )
         )
@@ -111,16 +111,9 @@ class ComparisonAndFreshnessTest {
     }
 
     @Test
-    fun `FiatPriceMapper retains individual Wallex Bitpin Nobitex candidates alongside TGJU USD`() {
+    fun `FiatPriceMapper retains individual Wallex Bitpin Nobitex candidates for USD`() {
         val now = 1_750_000_000_000L
         val resolved = FiatPriceMapper.resolveFreeMarketUsd(
-            tgjuUsdQuote = MarketPriceMapper.TgjuQuote(
-                priceToman = 115_000.0,
-                openToman = null,
-                changeToman = 100.0,
-                changePct = 0.1,
-                timestampMillis = now - 60_000L
-            ),
             wallexUsdt = MarketPriceMapper.ExchangeQuote(
                 priceToman = 115_400.0,
                 priceUsd = null,
@@ -135,55 +128,42 @@ class ComparisonAndFreshnessTest {
             ),
             nobitexUsdtToman = 115_300.0,
             usdtSpark = emptyList(),
-            tgjuTableFallbackDelta = null,
             lastKnownUsdToman = null,
             nowMillis = now,
             nobitexTimestampMillis = now - 30_000L
         )
         val names = resolved.usdCandidates.map { it.sourceName }.toSet()
-        assertTrue(names.contains("TGJU"))
         assertTrue(names.contains("Wallex"))
         assertTrue(names.contains("Bitpin"))
         assertTrue(names.contains("Nobitex"))
-        assertEquals(115_000.0, resolved.usdToman, 0.01)
+        assertEquals(115_300.0, resolved.usdToman, 0.01)
     }
 
     @Test
-    fun `GoldPriceMapper appends the TGJU ounce x USD benchmark candidate alongside TGJU for GOLD_18K`() {
+    fun `GoldPriceMapper prices GOLD_18K and XAU_OZ from domestic PAXG token and USD`() {
         val now = 1_750_000_000_000L
-        val tgju = mapOf(
-            "geram18" to MarketPriceMapper.TgjuQuote(
-                priceToman = 5_800_000.0,
-                openToman = null,
-                changeToman = 20_000.0,
-                changePct = 0.4,
-                timestampMillis = now - 60_000L
-            ),
-            // TGJU publishes the ounce in USD; the ajax parser divides every price by 10.
-            "ons" to MarketPriceMapper.TgjuQuote(
-                priceToman = 265.0,
-                openToman = null,
-                changeToman = 0.0,
-                changePct = 0.1,
-                timestampMillis = now - 60_000L
-            )
+        val paxgQuote = MarketPriceMapper.ExchangeQuote(
+            priceToman = 238_500_000.0,
+            priceUsd = 2_650.0,
+            changePct = 0.25,
+            timestampMillis = now - 30_000L
         )
         val goldAssets = GoldPriceMapper.mapGoldAssets(
-            tgju = tgju,
             usdToman = 90_000.0,
             usdChangePct = 0.0,
             usdBasisFreshness = DataFreshness.LIVE,
             usdSourceTimestampMillis = now - 60_000L,
-            paxgQuote = null,
-            tgjuGoldRecent = emptyList(),
+            paxgQuote = paxgQuote,
             cachedAssetsById = emptyMap(),
-            nowMillis = now
+            nowMillis = now,
+            paxgSourceName = GoldPriceMapper.domesticTokenSourceName("PAXG", "Bitpin")
         )
         val gram18 = goldAssets.first { it.id == "GOLD_18K" }
-        assertEquals(5_800_000.0, gram18.priceToman, 0.01)
-        assertFalse(gram18.isCalculatedPrice)
-        assertTrue(gram18.candidates.any { it.sourceName == "TGJU" && it.isPrimary })
-        assertTrue(gram18.candidates.any { it.sourceName == "TGJU + USD" })
+        assertTrue(gram18.priceToman > 0.0)
+        assertTrue(gram18.isCalculatedPrice)
+        assertTrue(gram18.candidates.any { it.sourceName == "PAXG (Bitpin)" && it.isPrimary })
+        val ounce = goldAssets.first { it.id == "XAU_OZ" }
+        assertEquals(2_650.0, ounce.priceUsd ?: 0.0, 0.01)
     }
 
     @Test
@@ -224,7 +204,7 @@ class ComparisonAndFreshnessTest {
             updatedAtMillis = now - 10_000L,
             candidates = listOf(
                 SourceCandidateRecord(
-                    sourceName = "TGJU",
+                    sourceName = "Bitpin",
                     priceToman = 115_000.0,
                     sourceTimestampMillis = 0L, // unknown source timestamp
                     fetchedAtMillis = now - 10_000L,
@@ -250,8 +230,8 @@ class ComparisonAndFreshnessTest {
             strings = EnStrings,
             referenceNowMillis = now
         )
-        assertFalse(breakdown.rows.first { it.sourceName == "TGJU" }.hasValidTimestamp)
-        assertTrue(breakdown.rows.first { it.sourceName == "TGJU" }.hasValidFetchedAt)
+        assertFalse(breakdown.rows.first { it.sourceName == "Bitpin" }.hasValidTimestamp)
+        assertTrue(breakdown.rows.first { it.sourceName == "Bitpin" }.hasValidFetchedAt)
 
         composeRule.setContent {
             ChandTheme(language = AppLanguage.EN) {
@@ -265,8 +245,8 @@ class ComparisonAndFreshnessTest {
             }
         }
         composeRule.onNodeWithTag("source_breakdown_list")
-            .performScrollToNode(hasTestTag("source_fetched_at_TGJU"))
-        composeRule.onNodeWithTag("source_fetched_at_TGJU").assertIsDisplayed()
+            .performScrollToNode(hasTestTag("source_fetched_at_Bitpin"))
+        composeRule.onNodeWithTag("source_fetched_at_Bitpin").assertIsDisplayed()
         composeRule.onNodeWithTag("source_breakdown_list")
             .performScrollToNode(hasTestTag("source_fetched_at_Wallex"))
         composeRule.onNodeWithTag("source_fetched_at_Wallex").assertIsDisplayed()
@@ -288,7 +268,7 @@ class ComparisonAndFreshnessTest {
             updatedAtMillis = now - 40 * 60_000L,
             fetchedAtMillis = now - 40 * 60_000L,
             candidates = listOf(
-                SourceCandidateRecord("TGJU", priceToman = 115_000.0, isPrimary = true),
+                SourceCandidateRecord("Bitpin", priceToman = 115_000.0, isPrimary = true),
                 SourceCandidateRecord("Wallex", priceToman = 116_000.0, isPrimary = false)
             )
         )
@@ -299,7 +279,7 @@ class ComparisonAndFreshnessTest {
                     uiState = MarketUiState.Ready(
                         assets = listOf(usd),
                         lastUpdatedMillis = now - 40 * 60_000L,
-                        sourceSummary = "TGJU",
+                        sourceSummary = "Bitpin • Wallex",
                         freshness = DataFreshness.LIVE,
                         isRefreshing = false
                     ),

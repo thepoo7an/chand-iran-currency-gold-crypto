@@ -108,7 +108,7 @@ class ChartReliabilityTest {
         accentHex = 0xFF3B82F6,
         priceToman = priceToman,
         freshness = DataFreshness.LIVE,
-        sourceLabel = "TGJU",
+        sourceLabel = "Wallex",
         sourceTimestampMillis = sourceTsMillis,
         updatedAtMillis = 1_796_400_000_000L
     )
@@ -119,7 +119,7 @@ class ChartReliabilityTest {
             AssetHistoryPoint(1_796_403_600L, 84_500.0),
             AssetHistoryPoint(1_796_407_200L, 85_000.0)
         ),
-        sourceLabel = "TGJU",
+        sourceLabel = "Wallex",
         isRealData = true
     )
     private val empty = AssetHistoryResult(emptyList(), "", false)
@@ -165,7 +165,7 @@ class ChartReliabilityTest {
         val afterCancel = repo.fetchHistory(eur, TimeRange.D7, forceRefresh = true)
         assertEquals("a request cancelled underneath is a failure, not our cancellation", good.points, afterCancel.points)
 
-        remote.reply = Reply.Result(AssetHistoryResult(listOf(AssetHistoryPoint(1_796_500_000L, 86_000.0)), "TGJU", true))
+        remote.reply = Reply.Result(AssetHistoryResult(listOf(AssetHistoryPoint(1_796_500_000L, 86_000.0)), "Wallex", true))
         assertEquals("a single point never replaces a series", good.points, repo.fetchHistory(eur, TimeRange.D7, true).points)
 
         val fresher = good.copy(points = good.points.map { it.copy(priceToman = it.priceToman + 100.0) })
@@ -190,6 +190,24 @@ class ChartReliabilityTest {
         assertEquals(MarketRepository.DEVICE_SAMPLES_LABEL, result.sourceLabel)
         assertEquals(listOf(nowSec - 3_600L, nowSec - 600L), result.points.map { it.timestampSec })
         assertEquals(listOf(23_000.0, 23_100.0), result.points.map { it.priceToman })
+    }
+
+    @Test
+    fun `expired H24 history cache older than 24H window is pruned rather than served days later`() = runTest {
+        var now = 1_796_410_000_000L
+        val remote = ScriptedRemote()
+        val (_, repo) = repository(remote, clock = { now })
+        val eur = asset(uniqueId("EUR_OLD_H24"))
+
+        remote.reply = Reply.Result(good)
+        assertEquals(good.points, repo.fetchHistory(eur, TimeRange.H24).points)
+
+        // Advance 3 days without a valid remote response: those 3-day-old points must NOT appear as 24H data.
+        now += 3L * 24L * 3600L * 1000L
+        remote.reply = Reply.Result(empty)
+        val afterThreeDays = repo.fetchHistory(eur, TimeRange.H24)
+        assertTrue(afterThreeDays.points.isEmpty())
+        assertFalse(afterThreeDays.isRealData)
     }
 
     // ------------------------------------------------------------------ sample store and sparklines
@@ -318,7 +336,7 @@ class ChartReliabilityTest {
             vm.onAppResumed()
             awaitCondition { remote.historyCalls.get() > calls && !vm.isHistoryLoading.value }
             assertEquals("after $reply the chart still shows the good series", good.points, vm.historyPoints.value)
-            assertEquals("TGJU", vm.historySourceLabel.value)
+            assertEquals("Wallex", vm.historySourceLabel.value)
         }
 
         // Reopening the sheet shows the remembered series at once, and an empty reload does not wipe it.

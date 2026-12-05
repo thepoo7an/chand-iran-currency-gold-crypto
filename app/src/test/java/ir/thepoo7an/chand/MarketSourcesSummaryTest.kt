@@ -18,7 +18,7 @@ class MarketSourcesSummaryTest {
     private fun asset(
         id: String = "",
         nameEn: String = id,
-        provider: String = "TGJU",
+        provider: String = "Bitpin",
         fetchedAtMillis: Long = 1_700_000_000_000L,
         priceToman: Double = 292_890.0
     ): MarketAsset = MarketAsset(
@@ -39,8 +39,8 @@ class MarketSourcesSummaryTest {
     fun `providers are grouped once each with the newest fetch time`() {
         val groups = MarketSourcesSummary.build(
             listOf(
-                asset("USD", "US Dollar", "TGJU", 1_000L),
-                asset("EUR", "Euro", "TGJU", 2_000L),
+                asset("USD", "US Dollar", "Bitpin", 1_000L),
+                asset("EUR", "Euro", "Bitpin", 2_000L),
                 asset("USDT", "Tether", "Wallex", 3_000L)
             ),
             isFa = false,
@@ -49,15 +49,15 @@ class MarketSourcesSummaryTest {
 
         assertEquals(2, groups.size)
         assertEquals(2, MarketSourcesSummary.providerCount(listOf(asset("USD"), asset("EUR", provider = "Wallex"))))
-        val tgju = groups.first { it.label == "TGJU" }
-        assertEquals(2, tgju.assetCount)
-        assertEquals("the newest fetch wins", 2_000L, tgju.lastFetchedMillis)
-        assertEquals("Euro, US Dollar", tgju.assetsLabel)
+        val bitpin = groups.first { it.label == "Bitpin" }
+        assertEquals(2, bitpin.assetCount)
+        assertEquals("the newest fetch wins", 2_000L, bitpin.lastFetchedMillis)
+        assertEquals("Euro, US Dollar", bitpin.assetsLabel)
     }
 
     @Test
     fun `a provider that feeds many assets lists a bounded number plus a counter`() {
-        val many = (1..6).map { index -> asset("A$index", "Asset $index", "TGJU") }
+        val many = (1..6).map { index -> asset("A$index", "Asset $index", "Bitpin") }
 
         val row = MarketSourcesSummary.build(many, isFa = false, strings = EnStrings).single()
 
@@ -94,7 +94,7 @@ class MarketSourcesSummaryTest {
         val groups = MarketSourcesSummary.build(
             listOf(
                 asset("USD", provider = ""),
-                asset("EUR", provider = "TGJU", priceToman = 0.0),
+                asset("EUR", provider = "Bitpin", priceToman = 0.0),
                 asset("GBP", provider = "Wallex")
             ),
             isFa = false,

@@ -10,7 +10,7 @@ import ir.thepoo7an.chand.model.SourceCandidateRecord
 import kotlin.math.abs
 
 /**
- * Pure mapper & cross-source consensus engine for the crude oil benchmark (`BRENT`, from TGJU).
+ * Pure mapper & cross-source consensus engine for the crude oil benchmark (`BRENT`).
  *
  * Design guarantees:
  * - Primary unit is ALWAYS `USD/barrel` (`PriceDisplayUnit.USD_PER_BARREL`).
@@ -79,10 +79,6 @@ object OilPriceMapper {
         val quoteBySource = LinkedHashMap<String, OilApiService.OilQuoteSnapshot>()
 
         batch.configuredProviders.forEachIndexed { idx, providerName ->
-            // TGJU prices Brent only; it is not a missing source for WTI.
-            if (providerName == OilApiService.SOURCE_TGJU && spec.id !in OilApiService.TGJU_OIL_ASSET_IDS) {
-                return@forEachIndexed
-            }
             val providerFailed = providerName in batch.failedProviders
             val snapshot = batch.quotesByProvider[providerName]?.get(spec.id)
             if (providerFailed) {

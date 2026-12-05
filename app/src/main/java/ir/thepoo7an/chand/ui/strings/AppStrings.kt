@@ -1041,18 +1041,17 @@ object NumberFormatters {
 
     fun formatTime(millis: Long, usePersianDigits: Boolean): String {
         if (millis <= 0L) return ""
-        val sdf = SimpleDateFormat("HH:mm", Locale.US)
-        return applyDigits(sdf.format(Date(millis)), usePersianDigits)
+        return applyDigits(tehranDateFormat("HH:mm").format(Date(millis)), usePersianDigits)
     }
 
     fun formatJalaliDateTime(millis: Long, usePersianDigits: Boolean): String {
         if (millis <= 0L) return ""
-        val cal = Calendar.getInstance().apply { timeInMillis = millis }
+        val cal = tehranCalendar(millis)
         val gy = cal.get(Calendar.YEAR)
         val gm = cal.get(Calendar.MONTH) + 1
         val gd = cal.get(Calendar.DAY_OF_MONTH)
         val (jy, jm, jd) = gregorianToJalali(gy, gm, gd)
-        val timeFmt = SimpleDateFormat("h:mm a", Locale.US).format(Date(millis))
+        val timeFmt = tehranDateFormat("h:mm a").format(Date(millis))
         val dateStr = "$jm/$jd/$jy, $timeFmt"
         return applyDigits(dateStr, usePersianDigits)
     }
@@ -1077,8 +1076,7 @@ object NumberFormatters {
 
     fun formatChartDate(timestampSec: Long, usePersianDigits: Boolean, shortTimeOnly: Boolean): String {
         val pattern = if (shortTimeOnly) "HH:mm" else "yyyy/MM/dd"
-        val sdf = SimpleDateFormat(pattern, Locale.US)
-        return applyDigits(sdf.format(Date(timestampSec * 1000L)), usePersianDigits)
+        return applyDigits(tehranDateFormat(pattern).format(Date(timestampSec * 1000L)), usePersianDigits)
     }
 
     fun formatChartJalaliDate(
@@ -1089,14 +1087,14 @@ object NumberFormatters {
     ): String {
         if (timestampSec <= 0L) return ""
         val millis = timestampSec * 1000L
-        val cal = Calendar.getInstance().apply { timeInMillis = millis }
+        val cal = tehranCalendar(millis)
         val gy = cal.get(Calendar.YEAR)
         val gm = cal.get(Calendar.MONTH) + 1
         val gd = cal.get(Calendar.DAY_OF_MONTH)
         val (jy, jm, jd) = gregorianToJalali(gy, gm, gd)
         val datePart = if (includeYear) "$jm/$jd/$jy" else "$jm/$jd"
         val out = if (includeTime) {
-            val timeStr = SimpleDateFormat("HH:mm", Locale.US).format(Date(millis))
+            val timeStr = tehranDateFormat("HH:mm").format(Date(millis))
             if (includeYear) "$datePart $timeStr" else timeStr
         } else {
             datePart
@@ -1136,8 +1134,8 @@ object NumberFormatters {
     /**
      * The market header names the day on Iran's wall clock, not the device's: the prices are Tehran
      * market prices, so a phone set to another zone must still flip the date at Tehran midnight.
-     * Iran has had no daylight saving since 2022, so this is the same fixed UTC+03:30 offset TGJU
-     * timestamps are parsed with ([ProviderParsing.TEHRAN_FIXED_OFFSET]).
+     * Iran has had no daylight saving since 2022, so this is the fixed UTC+03:30 offset
+     * ([ProviderParsing.TEHRAN_FIXED_OFFSET]).
      */
     private val tehranTimeZone: TimeZone = TimeZone.getTimeZone(ProviderParsing.TEHRAN_FIXED_OFFSET)
 

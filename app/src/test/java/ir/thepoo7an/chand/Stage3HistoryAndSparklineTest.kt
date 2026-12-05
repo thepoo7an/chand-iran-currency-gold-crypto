@@ -39,15 +39,6 @@ class Stage3HistoryAndSparklineTest {
     fun `missing real series returns empty sparkline instead of synthetic 3-point diagonal`() {
         val now = 1_741_000_000_000L
 
-        val eur = MarketPriceMapper.mapFiatAsset(
-            spec = MarketPriceMapper.SUPPORTED_FIATS.first { it.id == "EUR" },
-            usdToman = 71_000.0,
-            tgjuQuote = MarketPriceMapper.TgjuQuote(priceToman = 82_000.0, openToman = null, changeToman = 0.0, changePct = 0.0, timestampMillis = now),
-            nowMillis = now
-        )
-        assertNotNull(eur)
-        assertTrue("Expected empty sparkline when no real history exists", eur!!.sparkline.isEmpty())
-
         val sol = MarketPriceMapper.mapCryptoAsset(
             spec = MarketPriceMapper.SUPPORTED_CRYPTOS.first { it.id == "SOL" },
             usdtToman = 71_000.0,
@@ -62,21 +53,16 @@ class Stage3HistoryAndSparklineTest {
         assertTrue("Expected empty sparkline when crypto 24h series is absent", sol!!.sparkline.isEmpty())
 
         val golds = MarketPriceMapper.mapGoldAssets(
-            tgju = mapOf(
-                "geram18" to MarketPriceMapper.TgjuQuote(
-                    priceToman = 5_800_000.0,
-                    openToman = 5_700_000.0,
-                    changeToman = 100_000.0,
-                    changePct = 1.75,
-                    timestampMillis = now
-                )
-            ),
             usdToman = 71_000.0,
             usdChangePct = 0.0,
             usdBasisFreshness = DataFreshness.LIVE,
             usdSourceTimestampMillis = now,
-            paxgQuote = null,
-            tgjuGoldRecent = emptyList(),
+            paxgQuote = MarketPriceMapper.ExchangeQuote(
+                priceToman = 2_800.0 * 71_000.0,
+                priceUsd = 2_800.0,
+                changePct = 0.0,
+                timestampMillis = now
+            ),
             cachedAssetsById = emptyMap(),
             nowMillis = now
         )
@@ -90,51 +76,6 @@ class Stage3HistoryAndSparklineTest {
 
         assertTrue(MarketPriceMapper.scaleSeriesToCurrent(listOf(100.0), 120.0).isEmpty())
         assertTrue(MarketPriceMapper.scaleSeriesToCurrent(listOf(-5.0, Double.NaN, 10.0), 120.0).isEmpty())
-    }
-
-    // -------------------------------------------------------------------------
-    // 2. Deterministic TGJU unit scale normalization (no ratio guessing)
-    // -------------------------------------------------------------------------
-
-    @Test
-    fun `parseTgjuTablePayload uses deterministic slug units for standard Rial, 100-JPY, and per-dinar IQD`() {
-        // Simulates >3x appreciation in standard Rial slug where ratio heuristics would break
-        val usdAppreciatedPayload = """
-            {
-              "data": [
-                ["300,000", "295,000", "305,000", "300,000", "", "", "2024/01/01", ""],
-                ["950,000", "940,000", "960,000", "950,000", "", "", "2025/01/01", ""]
-              ]
-            }
-        """.trimIndent()
-        val usdPts = MarketRemoteDataSource.parseTgjuTablePayload(usdAppreciatedPayload, slug = "price_dollar_rl")
-        assertEquals(2, usdPts.size)
-        assertEquals(30_000.0, usdPts[0].priceToman, 0.01)
-        assertEquals(95_000.0, usdPts[1].priceToman, 0.01)
-
-        // JPY is quoted in Rials per 100 units -> scale 0.001
-        val jpyPayload = """
-            {
-              "data": [
-                ["466,000", "460,000", "468,000", "466,000", "", "", "2025/03/01", ""]
-              ]
-            }
-        """.trimIndent()
-        val jpyPts = MarketRemoteDataSource.parseTgjuTablePayload(jpyPayload, slug = "price_jpy")
-        assertEquals(1, jpyPts.size)
-        assertEquals(466.0, jpyPts[0].priceToman, 0.01)
-
-        // IQD is quoted in Rials per one dinar (the real price_iqd table row of 2026-12-02) -> scale 0.1
-        val iqdPayload = """
-            {
-              "data": [
-                ["1,888", "1,888", "1,921", "1,916", "", "", "2026/12/02", "1405/09/11"]
-              ]
-            }
-        """.trimIndent()
-        val iqdPts = MarketRemoteDataSource.parseTgjuTablePayload(iqdPayload, slug = "price_iqd")
-        assertEquals(1, iqdPts.size)
-        assertEquals(191.6, iqdPts[0].priceToman, 0.01)
     }
 
     // -------------------------------------------------------------------------
