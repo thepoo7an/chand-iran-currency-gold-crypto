@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.2.1] - 2026-12-05
+
 ### Changed
 - **Iranian-only price sources**: every price now comes from TGJU, Wallex, Bitpin or Nobitex. The foreign sources were removed: Binance (quotes, klines, PAXG shape), CoinGecko (crypto history), `FinancialApiService` (Frankfurter/ECB, open.er-api, currency-api, gold-api) and the foreign oil feeds (Yahoo Finance, CNBC, U.S. EIA); `OilApiService` keeps only TGJU's Brent (`oil_brent`). Other currencies are priced by TGJU alone (no foreign FX cross rate); the ounce comes from TGJU `ons` with PAXG on Nobitex/Bitpin as the gold-token fallback. The `EIA_API_KEY` build property is gone. A unit test fails the build if a foreign price host appears in the app sources (GitHub/jsDelivr stay, for the signed live config and the updater only).
 - **Catalog**: Toncoin (`TON`, no Iranian exchange trades it) and WTI (no Iranian live price) were removed; 31 assets in total. The crypto widget defaults are now BTC, ETH, USDT and SOL.
