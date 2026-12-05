@@ -81,7 +81,7 @@ class IranOnlyChartsTest {
         assertTrue("fixture must straddle 12:00", expected in 1 until rows.length())
 
         val ticks = TgjuMarketService.parseTodayPayload(raw, slug = "geram18", nowMillis = NOW_1200_TEHRAN_MILLIS)
-        assertEquals("the 4 morning rows, 11:00:19 thinned away", expected - 1, ticks.size)
+        assertEquals("the 4 morning rows (four or fewer ticks are never thinned)", expected, ticks.size)
         assertEquals("11:47:29 Tehran is the newest kept tick", 1_796_458_649L, ticks.last().timestampSec)
         assertTrue(ticks.all { it.timestampSec <= NOW_1200_TEHRAN_MILLIS / 1000L + 300L })
         assertEquals(FIRST_TICK_SEC, ticks.first().timestampSec)
