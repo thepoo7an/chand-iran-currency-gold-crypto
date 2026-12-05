@@ -154,7 +154,7 @@ class PriceTrendAndInvertedColorsTest {
             }
         }
 
-        composeRule.onNodeWithText("نرخ‌نما").assertExists()
+        composeRule.onNodeWithTag("header_title").assertExists()
         composeRule.onNodeWithTag("asset_row_USD").assertExists()
         composeRule.onNodeWithTag("asset_row_EUR").assertExists()
         composeRule.onNodeWithTag("asset_row_AED").assertExists()

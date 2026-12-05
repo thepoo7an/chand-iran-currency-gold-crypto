@@ -57,7 +57,9 @@ class IranOnlyChartsTest {
         val raw = fixture("tgju/today_table_geram18.json")
         val ticks = TgjuMarketService.parseTodayPayload(raw, slug = "geram18", nowMillis = NOW_1600_TEHRAN_MILLIS)
 
-        assertEquals("10 distinct ticks, too few to thin", 10, ticks.size)
+        // 10 rows; ticks sharing a 5-minute bucket are thinned to that bucket's first, lowest, highest and last.
+        // 13:00 bucket 6 -> 3, 11:45 bucket 1, 11:00 bucket 3 -> 2 (11:00:19 is neither first, low, high nor last).
+        assertEquals(6, ticks.size)
         assertEquals(ticks.sortedBy { it.timestampSec }, ticks)
         assertEquals(FIRST_TICK_SEC, ticks.first().timestampSec)
         assertEquals(LAST_TICK_SEC, ticks.last().timestampSec)
@@ -79,7 +81,8 @@ class IranOnlyChartsTest {
         assertTrue("fixture must straddle 12:00", expected in 1 until rows.length())
 
         val ticks = TgjuMarketService.parseTodayPayload(raw, slug = "geram18", nowMillis = NOW_1200_TEHRAN_MILLIS)
-        assertEquals(expected, ticks.size)
+        assertEquals("the 4 morning rows, 11:00:19 thinned away", expected - 1, ticks.size)
+        assertEquals("11:47:29 Tehran is the newest kept tick", 1_796_458_649L, ticks.last().timestampSec)
         assertTrue(ticks.all { it.timestampSec <= NOW_1200_TEHRAN_MILLIS / 1000L + 300L })
         assertEquals(FIRST_TICK_SEC, ticks.first().timestampSec)
     }
