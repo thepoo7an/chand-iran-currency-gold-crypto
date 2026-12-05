@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.2.2] - 2026-12-05
+
+TGJU is no longer contacted: live prices come only from the Wallex, Bitpin and Nobitex exchanges.
+
 ### Removed
 - **TGJU data source**: removed `TgjuMarketService`, `TEHRAN_FREE_MARKET`, TGJU URL/key overrides from `RemoteEndpointsConfig` / `RemoteAssetOverride` / `RemoteExtraAsset`, TGJU intraday/daily chart fetchers, and all TGJU test fixtures.
 
