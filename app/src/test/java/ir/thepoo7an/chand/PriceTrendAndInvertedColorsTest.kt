@@ -154,6 +154,7 @@ class PriceTrendAndInvertedColorsTest {
             }
         }
 
+        // Since 3f21c68 the header shows the daily date instead of the brand title.
         composeRule.onNodeWithTag("header_title").assertExists()
         composeRule.onNodeWithTag("asset_row_USD").assertExists()
         composeRule.onNodeWithTag("asset_row_EUR").assertExists()
