@@ -116,23 +116,17 @@ class PriceAccuracyLatencyTest {
         val iqd = MarketPriceMapper.mapFiatAsset(
             spec = MarketPriceMapper.SUPPORTED_FIATS.first { it.id == "IQD" },
             usdToman = usdToman,
-            usdChangePct = 0.0,
             tgjuQuote = quotes.getValue("price_iqd"),
-            fxPerUsd = 1_516.127004, // open.er-api USD->IQD on 2026-12-04
-            usdtSpark = emptyList(),
             nowMillis = CAPTURE_MILLIS
         )
         assertNotNull(iqd)
         assertEquals("1,941 Rial = 194.1 Toman per dinar", 194.1, iqd!!.priceToman, 1e-6)
-        assertFalse("TGJU agrees with 294,050 / 1,516.1 = 193.9", iqd.disputed)
+        assertFalse("TGJU price is taken as published", iqd.disputed)
 
         val jpy = MarketPriceMapper.mapFiatAsset(
             spec = MarketPriceMapper.SUPPORTED_FIATS.first { it.id == "JPY" },
             usdToman = usdToman,
-            usdChangePct = 0.0,
             tgjuQuote = quotes.getValue("price_jpy"),
-            fxPerUsd = 160.740462,
-            usdtSpark = emptyList(),
             nowMillis = CAPTURE_MILLIS
         )
         assertEquals("JPY stays per 100 yen: 1,889,250 Rial / 10 / 100", 1_889.25, jpy!!.priceToman, 1e-6)

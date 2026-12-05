@@ -24,18 +24,16 @@ import ir.thepoo7an.chand.model.SourceCandidateRecord
  *    (`Wallex` -> `Bitpin` -> `Nobitex`) -> 4) Cached USD anchor (`CACHED`) ->
  *    5) Baseline offline reference (`UNAVAILABLE`).
  * 2. **Global Fiat Currencies (`EUR`, `AED`, `GBP`, ...)**:
- *    1) TGJU direct Toman quote (`price_*`, normalized for 100-unit JPY) ->
- *    2) Cross-source FX consensus (`Frankfurter ECB` -> `Fawazahmed0 Currency-API` -> `Open ExchangeRate-API`)
- *       combined with free-market `USD/TMN` (`usdToman / fxPerUsd`).
+ *    TGJU direct Toman quote (`price_*`, normalized for 100-unit JPY), else the last cached row. No foreign
+ *    FX source is used.
  * 3. **Cryptocurrencies (`USDT`, `BTC`, `ETH`, ...)**:
  *    - `USDT`: Cross-source consensus across `Wallex` (primary), `Bitpin`, `Nobitex` (`>3%` rule applied).
- *    - Non-USDT: Cross-source consensus across `Wallex TMN` (primary), `Bitpin IRT`, `Nobitex IRT`, and
- *      `Binance USDT * usdtToman` (only when Binance answered). The dollar price is the median of the
- *      exchanges' USDT pairs (see `CryptoPriceMapper.resolveCryptoUsd`).
+ *    - Non-USDT: Cross-source consensus across `Wallex TMN` (primary), `Bitpin IRT`, `Nobitex IRT`. The
+ *      dollar price is the median of the Iranian exchanges' USDT pairs (see `CryptoPriceMapper.resolveCryptoUsd`).
  * 4. **Gold & Physical Coins**:
- *    - Global spot (`XAU_OZ`): Cross-source USD spot consensus (`GoldAPI` primary, `Binance PAXG` or, when
- *      Binance is unreachable, a domestic `PAXG`/`XAUT` USDT token quote, `CurrencyAPI XAU`, `TGJU ons`)
- *      multiplied by `usdToman`. Its 24h change is the token's or TGJU's, never the USD/Toman change.
+ *    - Global spot (`XAU_OZ`): TGJU `ons` (primary), corroborated by a `PAXG`/`XAUT` USDT token quote from an
+ *      Iranian exchange, multiplied by `usdToman`. Its 24h change is TGJU's (else the token's), never the
+ *      USD/Toman change.
  *    - Benchmark gold (`GOLD_18K`, `GOLD_24K`, `GOLD_MESGHAL`): TGJU direct quote, or derived from `XAU_OZ * usdToman`.
  *    - Physical CBI coins (`COIN_EMAMI`, `COIN_BAHAR`, `COIN_HALF`, `COIN_QUARTER`, `COIN_GERAMI`):
  *      TGJU market quote (with separately computed intrinsic melt value & bubble estimate), else last valid
@@ -247,31 +245,13 @@ object MarketPriceMapper {
     fun mapFiatAsset(
         spec: FiatSpec,
         usdToman: Double,
-        usdChangePct: Double,
         tgjuQuote: TgjuQuote?,
-        fxPerUsd: Double?,
-        usdtSpark: List<Double>,
-        nowMillis: Long,
-        currencySpark: List<Double> = emptyList(),
-        fxConsensus: ConsensusResult? = null,
-        usdBasisFreshness: DataFreshness = DataFreshness.LIVE,
-        usdSourceTimestampMillis: Long = 0L,
-        tgjuFailed: Boolean = false,
-        fxFailedProviders: Set<String> = emptySet()
+        nowMillis: Long
     ): MarketAsset? = FiatPriceMapper.mapFiatAsset(
         spec = spec,
         usdToman = usdToman,
-        usdChangePct = usdChangePct,
         tgjuQuote = tgjuQuote,
-        fxPerUsd = fxPerUsd,
-        usdtSpark = usdtSpark,
-        nowMillis = nowMillis,
-        currencySpark = currencySpark,
-        fxConsensus = fxConsensus,
-        usdBasisFreshness = usdBasisFreshness,
-        usdSourceTimestampMillis = usdSourceTimestampMillis,
-        tgjuFailed = tgjuFailed,
-        fxFailedProviders = fxFailedProviders
+        nowMillis = nowMillis
     )
 
     fun mapCryptoAsset(
@@ -280,7 +260,6 @@ object MarketPriceMapper {
         usdtChangePct: Double,
         wallex: ExchangeQuote?,
         bitpin: ExchangeQuote?,
-        binance: ExchangeQuote?,
         nobitexUsdtToman: Double?,
         sparkInput: List<Double>,
         nowMillis: Long,
@@ -289,7 +268,6 @@ object MarketPriceMapper {
         nobitexTimestampMillis: Long = 0L,
         wallexFailed: Boolean = false,
         bitpinFailed: Boolean = false,
-        binanceFailed: Boolean = false,
         nobitexFailed: Boolean = false,
         usdtBasisSourceLabel: String = "",
         usdtBasisIsCalculated: Boolean = false,
@@ -303,7 +281,6 @@ object MarketPriceMapper {
         usdtChangePct = usdtChangePct,
         wallex = wallex,
         bitpin = bitpin,
-        binance = binance,
         nobitexUsdtToman = nobitexUsdtToman,
         sparkInput = sparkInput,
         nowMillis = nowMillis,
@@ -312,7 +289,6 @@ object MarketPriceMapper {
         nobitexTimestampMillis = nobitexTimestampMillis,
         wallexFailed = wallexFailed,
         bitpinFailed = bitpinFailed,
-        binanceFailed = binanceFailed,
         nobitexFailed = nobitexFailed,
         usdtBasisSourceLabel = usdtBasisSourceLabel,
         usdtBasisIsCalculated = usdtBasisIsCalculated,
@@ -324,7 +300,7 @@ object MarketPriceMapper {
 
     /**
      * Maps all Gold & Physical Coin assets cleanly:
-     * - Cross-validates `XAU_OZ` USD spot across GoldAPI (primary), Binance PAXG, CurrencyAPI XAU, and TGJU ons.
+     * - Prices `XAU_OZ` from TGJU ons, corroborated by an Iranian-exchange gold token (PAXG/XAUT).
      * - Computes coin intrinsic melt value separately using verified CBI specs (`weightGrams * finenessPerMille / 1000.0`).
      * - Keeps TGJU coin market quote strictly separate from intrinsic/bubble estimates.
      * - When TGJU has no coin quote, serves last valid cached coin (`CACHED`) or marks `UNAVAILABLE`
@@ -336,37 +312,25 @@ object MarketPriceMapper {
         usdChangePct: Double,
         usdBasisFreshness: DataFreshness,
         usdSourceTimestampMillis: Long,
-        goldSpotCandidates: List<PriceCandidate>,
         paxgQuote: ExchangeQuote?,
         tgjuGoldRecent: List<AssetHistoryPoint>,
-        goldSpark: List<Double>,
-        usdtSpark: List<Double>,
         cachedAssetsById: Map<String, MarketAsset>,
         nowMillis: Long,
         computeTableDelta: (List<AssetHistoryPoint>, Double) -> Pair<Double, Double>? = { _, _ -> null },
         tgjuFailed: Boolean = false,
-        binanceFailed: Boolean = false,
-        goldApiFailed: Boolean = false,
-        currencyApiFailed: Boolean = false,
-        paxgSourceName: String = "Binance PAXG"
+        paxgSourceName: String = ""
     ): List<MarketAsset> = GoldPriceMapper.mapGoldAssets(
         tgju = tgju,
         usdToman = usdToman,
         usdChangePct = usdChangePct,
         usdBasisFreshness = usdBasisFreshness,
         usdSourceTimestampMillis = usdSourceTimestampMillis,
-        goldSpotCandidates = goldSpotCandidates,
         paxgQuote = paxgQuote,
         tgjuGoldRecent = tgjuGoldRecent,
-        goldSpark = goldSpark,
-        usdtSpark = usdtSpark,
         cachedAssetsById = cachedAssetsById,
         nowMillis = nowMillis,
         computeTableDelta = computeTableDelta,
         tgjuFailed = tgjuFailed,
-        binanceFailed = binanceFailed,
-        goldApiFailed = goldApiFailed,
-        currencyApiFailed = currencyApiFailed,
         paxgSourceName = paxgSourceName
     )
 

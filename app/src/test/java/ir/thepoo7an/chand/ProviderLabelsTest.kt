@@ -2,41 +2,44 @@ package ir.thepoo7an.chand
 
 import ir.thepoo7an.chand.ui.strings.ProviderLabels
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
  * Provider rows must never truncate: the long attribution forms get short, deterministic labels in
- * both languages, and unknown providers are never renamed.
+ * both languages, and unknown providers are never renamed. A median is called a median (`میانه`),
+ * never an average (`میانگین`).
  */
 class ProviderLabelsTest {
 
     @Test
     fun `the calculated median attribution becomes a short label`() {
-        assertEquals(
-            "Median (ECB)",
-            ProviderLabels.short("Calculated Median (Frankfurter)", isFa = false)
-        )
-        assertEquals(
-            "میانگین (ECB)",
-            ProviderLabels.short("Calculated Median (Frankfurter)", isFa = true)
-        )
+        assertEquals("Median", ProviderLabels.short("Calculated Median (Wallex+Bitpin+Nobitex)", isFa = false))
+        assertEquals("میانه", ProviderLabels.short("Calculated Median (Wallex+Bitpin+Nobitex)", isFa = true))
+        assertEquals("Median", ProviderLabels.short("Calculated Median", isFa = false))
     }
 
     @Test
-    fun `the longest alias wins so the ECB detail survives`() {
-        assertEquals("Median", ProviderLabels.short("Calculated Median", isFa = false))
-        assertEquals("Median (ECB)", ProviderLabels.short("Calculated Median (Frankfurter)", isFa = false))
-        assertEquals("ECB", ProviderLabels.short("Frankfurter", isFa = false))
+    fun `a median is never labelled as an average in Persian`() {
+        listOf(
+            "Calculated Median",
+            "Calculated Median (Wallex + Nobitex)",
+            "Calculated Median (TGJU+Wallex)"
+        ).forEach { raw ->
+            assertFalse(ProviderLabels.short(raw, isFa = true).contains("میانگین"))
+            assertFalse(ProviderLabels.usdSourceShort(raw, isFa = true).contains("میانگین"))
+        }
+        assertEquals("میانه", ProviderLabels.usdSourceShort("Calculated Avg (Wallex+Bitpin)", isFa = true))
     }
 
     @Test
     fun `every short label fits a 320dp row`() {
         val long = listOf(
-            "Calculated Median (Frankfurter)",
-            "Calculated Median (Currency-API)",
+            "Calculated Median (Wallex+Bitpin+Nobitex)",
             "Free Market (USDT 24/7)",
-            "Global FX + Cached USD"
+            "TGJU ons × USD",
+            "Device"
         )
         long.forEach { raw ->
             listOf(false, true).forEach { isFa ->
@@ -53,10 +56,8 @@ class ProviderLabelsTest {
     fun `a dynamically composed calculated median is classified by rule`() {
         // The network layer appends whatever providers answered, so the alias table alone cannot
         // cover the string; the rule keeps the label fixed for the whole class.
-        assertEquals("Median (ECB)", ProviderLabels.short("Calculated Median (Frankfurter + Currency-API)", false))
-        assertEquals("Median (FX)", ProviderLabels.short("Calculated Median (Currency-API)", false))
         assertEquals("Median", ProviderLabels.short("Calculated Median (Wallex + Nobitex)", false))
-        assertEquals("میانگین (ECB)", ProviderLabels.short("Calculated Median (Frankfurter + Currency-API)", true))
+        assertEquals("میانه", ProviderLabels.short("Calculated Median (Wallex + Nobitex)", true))
         assertTrue(ProviderLabels.isCalculatedMedian("Calculated Median (Wallex)"))
         assertTrue(!ProviderLabels.isCalculatedMedian("Wallex"))
     }
@@ -68,15 +69,21 @@ class ProviderLabelsTest {
     }
 
     @Test
+    fun `this device's recorded samples have their own short label`() {
+        assertEquals("This device", ProviderLabels.short("Device", isFa = false))
+        assertEquals("ثبت‌شده در دستگاه", ProviderLabels.short("Device", isFa = true))
+    }
+
+    @Test
     fun `a long summary is shortened segment by segment and keeps its order`() {
-        val summary = "Calculated Median (Frankfurter) • TGJU • Wallex"
+        val summary = "Calculated Median (Wallex+Bitpin) • TGJU • Wallex"
 
         assertEquals(
-            "Median (ECB) • TGJU • Wallex",
+            "Median • TGJU • Wallex",
             ProviderLabels.shortSummary(summary, isFa = false)
         )
         assertEquals(
-            "میانگین (ECB) • TGJU • Wallex",
+            "میانه • TGJU • Wallex",
             ProviderLabels.shortSummary(summary, isFa = true)
         )
     }

@@ -96,31 +96,19 @@ class PriceMappingTest {
     }
 
     @Test
-    fun `mapFiatAsset converts FX cross rates, normalizes 100-unit JPY and keeps per-dinar IQD`() {
+    fun `mapFiatAsset prices from TGJU only, normalizes 100-unit JPY and keeps per-dinar IQD`() {
         val usdToman = 70_000.0
         val eurSpec = MarketPriceMapper.SUPPORTED_FIATS.first { it.id == "EUR" }
 
-        val crossEur = MarketPriceMapper.mapFiatAsset(
-            spec = eurSpec,
-            usdToman = usdToman,
-            usdChangePct = 1.2,
-            tgjuQuote = null,
-            fxPerUsd = 0.92,
-            usdtSpark = listOf(69_000.0, 69_500.0, 69_800.0, 70_000.0),
-            nowMillis = 123_456L
+        // No TGJU quote: there is no foreign FX fallback any more, so there is no price.
+        assertNull(
+            MarketPriceMapper.mapFiatAsset(spec = eurSpec, usdToman = usdToman, tgjuQuote = null, nowMillis = 123_456L)
         )
-        assertNotNull(crossEur)
-        assertEquals(70_000.0 / 0.92, crossEur!!.priceToman, 0.5)
-        assertEquals("FX + USD", crossEur.sourceLabel)
-        assertEquals(AssetCategory.FIAT, crossEur.category)
-        assertNull(crossEur.high24hToman)
-        assertNull(crossEur.low24hToman)
 
         val jpySpec = MarketPriceMapper.SUPPORTED_FIATS.first { it.id == "JPY" }
         val normalizedJpy = MarketPriceMapper.mapFiatAsset(
             spec = jpySpec,
             usdToman = usdToman,
-            usdChangePct = 0.5,
             tgjuQuote = MarketPriceMapper.TgjuQuote(
                 priceToman = 46_600.0,
                 openToman = 46_000.0,
@@ -129,20 +117,19 @@ class PriceMappingTest {
                 changeToman = 600.0,
                 changePct = 1.3
             ),
-            fxPerUsd = 150.0,
-            usdtSpark = emptyList(),
             nowMillis = 123_456L
         )
         assertNotNull(normalizedJpy)
         assertEquals(466.0, normalizedJpy!!.priceToman, 0.1)
         assertEquals(468.0, normalizedJpy.high24hToman ?: 0.0, 0.1)
         assertEquals(459.0, normalizedJpy.low24hToman ?: 0.0, 0.1)
+        assertEquals("TGJU", normalizedJpy.sourceLabel)
+        assertTrue(normalizedJpy.candidates.all { it.sourceName == "TGJU" })
 
         val iqdSpec = MarketPriceMapper.SUPPORTED_FIATS.first { it.id == "IQD" }
         val normalizedIqd = MarketPriceMapper.mapFiatAsset(
             spec = iqdSpec,
             usdToman = usdToman,
-            usdChangePct = 0.0,
             // TGJU quotes the dinar per one unit: 53.4 Toman per IQD = 70,000 / 1,310.
             tgjuQuote = MarketPriceMapper.TgjuQuote(
                 priceToman = 53.4,
@@ -152,25 +139,20 @@ class PriceMappingTest {
                 changeToman = 0.0,
                 changePct = 0.0
             ),
-            fxPerUsd = 1310.0,
-            usdtSpark = emptyList(),
             nowMillis = 123_456L
         )
         assertNotNull(normalizedIqd)
         assertEquals(53.4, normalizedIqd!!.priceToman, 0.1)
+        assertEquals("USD value is the TGJU cross 53.4 / 70,000", 53.4 / 70_000.0, normalizedIqd.priceUsd ?: 0.0, 1e-9)
         assertFalse(normalizedIqd.disputed)
     }
 
     @Test
-    fun `mapFiatAsset never rescales non-JPY IQD quotes and flags the divergence instead`() {
-        val usdToman = 70_000.0
+    fun `mapFiatAsset never rescales a non-JPY quote and never borrows another asset's sparkline`() {
         val eurSpec = MarketPriceMapper.SUPPORTED_FIATS.first { it.id == "EUR" }
-
-        // A quote roughly 100x above the FX cross-rate must NOT be silently divided by 100.
         val asset = MarketPriceMapper.mapFiatAsset(
             spec = eurSpec,
-            usdToman = usdToman,
-            usdChangePct = 0.0,
+            usdToman = 70_000.0,
             tgjuQuote = MarketPriceMapper.TgjuQuote(
                 priceToman = 7_600_000.0,
                 openToman = 7_600_000.0,
@@ -179,18 +161,15 @@ class PriceMappingTest {
                 changeToman = 0.0,
                 changePct = 0.0
             ),
-            fxPerUsd = 0.92,
-            usdtSpark = emptyList(),
             nowMillis = 123_456L
         )
-
         assertNotNull(asset)
         assertEquals(7_600_000.0, asset!!.priceToman, 0.5)
-        assertTrue(asset.disputed)
+        assertTrue("the row line is filled later from EUR's own recorded prices", asset.sparkline.isEmpty())
     }
 
     @Test
-    fun `mapCryptoAsset multiplies Binance USD by USDT Toman when local TMN markets are absent`() {
+    fun `mapCryptoAsset has no price without an Iranian exchange quote`() {
         val btcSpec = MarketPriceMapper.SUPPORTED_CRYPTOS.first { it.id == "BTC" }
         val asset = MarketPriceMapper.mapCryptoAsset(
             spec = btcSpec,
@@ -198,18 +177,12 @@ class PriceMappingTest {
             usdtChangePct = 0.5,
             wallex = null,
             bitpin = null,
-            binance = MarketPriceMapper.ExchangeQuote(priceToman = null, priceUsd = 90_000.0, changePct = 2.5),
             nobitexUsdtToman = null,
             sparkInput = emptyList(),
             nowMillis = 999L
         )
-        assertNotNull(asset)
-        assertEquals(90_000.0 * 72_000.0, asset!!.priceToman, 1.0)
-        assertEquals(90_000.0, asset.priceUsd ?: 0.0, 0.01)
-        assertEquals("Binance", asset.sourceLabel)
-        assertEquals(AssetCategory.CRYPTO, asset.category)
-        assertNull(asset.high24hToman)
-        assertNull(asset.low24hToman)
+        assertNull(asset)
+        assertTrue("TON is not in the catalog: no Iranian exchange trades it", MarketPriceMapper.SUPPORTED_CRYPTOS.none { it.id == "TON" })
     }
 
     @Test
@@ -219,29 +192,5 @@ class PriceMappingTest {
         assertTrue(fa.contains("نرخ آزاد تهران"))
         assertTrue(fa.contains("TGJU"))
         assertEquals(en, TomanRateBasis.localizeSummary(en, isFa = false))
-    }
-
-    @Test
-    fun `mapFiatAsset uses currency-specific sparkline when available instead of cloning USDT curve`() {
-        val gbpSpec = MarketPriceMapper.SUPPORTED_FIATS.first { it.id == "GBP" }
-        val usdtRising = listOf(69_000.0, 70_000.0, 71_000.0, 72_000.0)
-        val gbpFalling = listOf(92_000.0, 91_000.0, 90_000.0, 88_000.0)
-
-        val asset = MarketPriceMapper.mapFiatAsset(
-            spec = gbpSpec,
-            usdToman = 72_000.0,
-            usdChangePct = 1.0,
-            tgjuQuote = null,
-            fxPerUsd = 0.80,
-            usdtSpark = usdtRising,
-            nowMillis = 123_456L,
-            currencySpark = gbpFalling
-        )
-        assertNotNull(asset)
-        assertTrue(
-            "Expected GBP sparkline to reflect its own downward trajectory rather than USDT rising curve",
-            asset!!.sparkline.first() > asset.sparkline.last()
-        )
-        assertEquals(asset.priceToman, asset.sparkline.last(), 0.5)
     }
 }

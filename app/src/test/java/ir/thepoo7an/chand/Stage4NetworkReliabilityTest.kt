@@ -72,12 +72,10 @@ class Stage4NetworkReliabilityTest {
 
         assertEquals(RequestProfile.FAST_QUOTE, NetworkConfig.profileForUrl("https://call5.tgju.org/ajax.json?t=1"))
         assertEquals(RequestProfile.FAST_QUOTE, NetworkConfig.profileForUrl("https://api.wallex.ir/v1/markets"))
-        assertEquals(RequestProfile.FAST_QUOTE, NetworkConfig.profileForUrl("https://api.frankfurter.dev/v1/latest?base=USD"))
         assertEquals(RequestProfile.HISTORY, NetworkConfig.profileForUrl("https://api.tgju.org/v1/market/indicator/summary-table-data/geram18?length=14"))
         assertEquals(RequestProfile.HISTORY, NetworkConfig.profileForUrl("https://api.wallex.ir/v1/udf/history?symbol=USDTTMN"))
-        assertEquals(RequestProfile.HISTORY, NetworkConfig.profileForUrl("https://api.binance.com/api/v3/klines?symbol=BTCUSDT"))
-        assertEquals(RequestProfile.HISTORY, NetworkConfig.profileForUrl("https://api.coingecko.com/api/v3/coins/bitcoin/market_chart?vs_currency=usd&days=7"))
-        assertEquals(RequestProfile.HISTORY, NetworkConfig.profileForUrl("https://api.frankfurter.dev/v1/2025-01-01..2025-01-08"))
+        assertEquals(RequestProfile.HISTORY, NetworkConfig.profileForUrl("https://api.tgju.org/v1/market/indicator/today-table-data/geram18?lang=fa&start=0&length=5000"))
+        assertEquals(RequestProfile.HISTORY, NetworkConfig.profileForUrl("https://apiv2.nobitex.ir/market/udf/history?symbol=BTCIRT"))
         assertEquals(RequestProfile.UPDATE_CHECK, NetworkConfig.profileForUrl("https://api.github.com/repos/thepoo7an/chand-iran-currency-gold-crypto/releases/latest"))
     }
 

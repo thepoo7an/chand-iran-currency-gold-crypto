@@ -149,7 +149,7 @@ class ComparisonAndFreshnessTest {
     }
 
     @Test
-    fun `GoldPriceMapper appends global XAU+USD benchmark candidate alongside TGJU for GOLD_18K`() {
+    fun `GoldPriceMapper appends the TGJU ounce x USD benchmark candidate alongside TGJU for GOLD_18K`() {
         val now = 1_750_000_000_000L
         val tgju = mapOf(
             "geram18" to MarketPriceMapper.TgjuQuote(
@@ -158,13 +158,13 @@ class ComparisonAndFreshnessTest {
                 changeToman = 20_000.0,
                 changePct = 0.4,
                 timestampMillis = now - 60_000L
-            )
-        )
-        val spot = listOf(
-            MarketPriceMapper.PriceCandidate(
-                sourceName = "GoldAPI",
-                price = 2650.0,
-                isPrimary = true,
+            ),
+            // TGJU publishes the ounce in USD; the ajax parser divides every price by 10.
+            "ons" to MarketPriceMapper.TgjuQuote(
+                priceToman = 265.0,
+                openToman = null,
+                changeToman = 0.0,
+                changePct = 0.1,
                 timestampMillis = now - 60_000L
             )
         )
@@ -174,11 +174,8 @@ class ComparisonAndFreshnessTest {
             usdChangePct = 0.0,
             usdBasisFreshness = DataFreshness.LIVE,
             usdSourceTimestampMillis = now - 60_000L,
-            goldSpotCandidates = spot,
             paxgQuote = null,
             tgjuGoldRecent = emptyList(),
-            goldSpark = emptyList(),
-            usdtSpark = emptyList(),
             cachedAssetsById = emptyMap(),
             nowMillis = now
         )
@@ -186,7 +183,7 @@ class ComparisonAndFreshnessTest {
         assertEquals(5_800_000.0, gram18.priceToman, 0.01)
         assertFalse(gram18.isCalculatedPrice)
         assertTrue(gram18.candidates.any { it.sourceName == "TGJU" && it.isPrimary })
-        assertTrue(gram18.candidates.any { it.sourceName.contains("GoldAPI") && it.sourceName.contains("USD") })
+        assertTrue(gram18.candidates.any { it.sourceName == "TGJU + USD" })
     }
 
     @Test

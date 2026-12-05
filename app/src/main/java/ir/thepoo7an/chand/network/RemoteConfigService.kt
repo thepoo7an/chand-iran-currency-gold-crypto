@@ -157,17 +157,7 @@ object LiveConfigRegistry {
             nobitexUdfUrlTemplate = cleanUrl(ep.nobitexUdfUrlTemplate),
             nobitexStatsUrl = cleanUrl(ep.nobitexStatsUrl),
             bitpinCandlesUrlTemplate = cleanUrl(ep.bitpinCandlesUrlTemplate),
-            binanceTickerUrl = cleanUrl(ep.binanceTickerUrl),
-            binanceKlinesUrlTemplate = cleanUrl(ep.binanceKlinesUrlTemplate),
-            coinGeckoHistoryUrlTemplate = cleanUrl(ep.coinGeckoHistoryUrlTemplate),
-            frankfurterLatestUrls = cleanUrlList(ep.frankfurterLatestUrls),
-            frankfurterSeriesUrlTemplates = cleanUrlList(ep.frankfurterSeriesUrlTemplates),
-            openErLatestUrl = cleanUrl(ep.openErLatestUrl),
-            goldSpotXauUrl = cleanUrl(ep.goldSpotXauUrl),
-            currencyCdnUrlTemplates = cleanUrlList(ep.currencyCdnUrlTemplates),
-            oilYahooChartUrlTemplates = cleanUrlList(ep.oilYahooChartUrlTemplates),
-            oilCnbcQuotesUrl = cleanUrl(ep.oilCnbcQuotesUrl),
-            oilEiaSpotUrl = cleanUrl(ep.oilEiaSpotUrl),
+            tgjuTodayUrlTemplate = cleanUrl(ep.tgjuTodayUrlTemplate),
             liveConfigMirrorUrls = cleanUrlList(ep.liveConfigMirrorUrls).take(RemoteConfigService.MAX_LIVE_CONFIG_MIRRORS)
         )
 
@@ -210,8 +200,7 @@ object LiveConfigRegistry {
                     badgeText = ov.badgeText?.trim()?.takeIf { it.isNotBlank() },
                     accentHex = ov.accentHex,
                     tgjuKey = ov.tgjuKey?.trim()?.takeIf { it.isNotBlank() },
-                    fxCode = ov.fxCode?.trim()?.uppercase(Locale.US)?.takeIf { it.isNotBlank() },
-                    coinGeckoId = ov.coinGeckoId?.trim()?.lowercase(Locale.US)?.takeIf { it.isNotBlank() }
+                    fxCode = ov.fxCode?.trim()?.uppercase(Locale.US)?.takeIf { it.isNotBlank() }
                 )
             }
             .distinctBy { it.id }
@@ -238,8 +227,7 @@ object LiveConfigRegistry {
                         badgeText = extra.badgeText.trim().ifBlank { "🪙" },
                         accentHex = extra.accentHex,
                         tgjuKey = extra.tgjuKey?.trim()?.takeIf { it.isNotBlank() },
-                        fxCode = extra.fxCode?.trim()?.uppercase(Locale.US)?.takeIf { it.isNotBlank() },
-                        coinGeckoId = extra.coinGeckoId?.trim()?.lowercase(Locale.US)?.takeIf { it.isNotBlank() }
+                        fxCode = extra.fxCode?.trim()?.uppercase(Locale.US)?.takeIf { it.isNotBlank() }
                     )
                 }
             }

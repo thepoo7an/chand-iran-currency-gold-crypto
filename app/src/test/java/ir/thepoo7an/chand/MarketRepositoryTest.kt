@@ -339,7 +339,7 @@ class MarketRepositoryTest {
         health.reset()
         val blocked = sampleUsdAsset()
         health.recordFailure(
-            providerId = ProviderHealth.BINANCE,
+            providerId = ProviderHealth.BITPIN,
             kind = ProviderFailureKind.BLOCKED,
             nowMillis = System.currentTimeMillis()
         )
@@ -360,7 +360,7 @@ class MarketRepositoryTest {
 
         assertFalse(
             "a background cycle must not inherit a bypass from an earlier tap",
-            health.takeManualAttempt(ProviderHealth.BINANCE)
+            health.takeManualAttempt(ProviderHealth.BITPIN)
         )
         health.reset()
     }

@@ -94,6 +94,61 @@ class WallexMarketService(
         }
     }
 
+    /**
+     * A chart series for [symbol] in **Toman**: closes stamped at their bar's close time and the bars' real
+     * high/low (see [ProviderParsing.parseUdfSeries]).
+     */
+    suspend fun fetchUdfSeries(
+        symbol: String,
+        range: TimeRange,
+        fromSec: Long,
+        toSec: Long,
+        category: AssetCategory = AssetCategory.CRYPTO,
+        spikeThresholdPct: Double = MarketValidationConfig.spikeThresholdPct(category, range)
+    ): UdfSeries {
+        val resolution = udfResolution(range)
+        val raw = fetchUdfRaw(symbol, resolution, fromSec, toSec) ?: return UdfSeries.EMPTY
+        return ProviderParsing.parseUdfSeries(
+            raw = raw,
+            divisor = 1.0,
+            barSeconds = ProviderParsing.udfBarSeconds(resolution),
+            fetchedAtSec = System.currentTimeMillis() / 1000L,
+            spikeThresholdPct = spikeThresholdPct
+        ).also { series ->
+            health?.recordParsedPayload(ProviderHealth.WALLEX, raw, usable = series.points.isNotEmpty())
+        }
+    }
+
+    private fun udfResolution(range: TimeRange): String = when (range) {
+        TimeRange.H24 -> "60"
+        TimeRange.D7 -> "240"
+        TimeRange.M1, TimeRange.Y1 -> "1D"
+    }
+
+    private suspend fun fetchUdfRaw(symbol: String, resolution: String, fromSec: Long, toSec: Long): String? {
+        val template = LiveConfigRegistry.currentConfig().endpoints.wallexUdfUrlTemplate
+        val url = if (template.isNotBlank()) {
+            template.replace("{symbol}", symbol)
+                .replace("{resolution}", resolution)
+                .replace("{from}", fromSec.toString())
+                .replace("{to}", toSec.toString())
+        } else {
+            "$DEFAULT_UDF_URL?symbol=$symbol&resolution=$resolution&from=$fromSec&to=$toSec"
+        }
+        return when (
+            val outcome = NetworkConfig.executeGetWithRetry(
+                client = client,
+                url = url,
+                profile = NetworkConfig.RequestProfile.HISTORY,
+                providerId = ProviderHealth.WALLEX,
+                health = health
+            )
+        ) {
+            is NetworkOutcome.Success -> outcome.data
+            is NetworkOutcome.HttpError, is NetworkOutcome.Failure -> null
+        }
+    }
+
     companion object {
         const val DEFAULT_MARKETS_URL = "https://api.wallex.ir/v1/markets"
         const val DEFAULT_UDF_URL = "https://api.wallex.ir/v1/udf/history"

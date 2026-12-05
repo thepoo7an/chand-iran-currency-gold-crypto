@@ -2,9 +2,7 @@ package ir.thepoo7an.chand
 
 import ir.thepoo7an.chand.model.AssetCategory
 import ir.thepoo7an.chand.model.TimeRange
-import ir.thepoo7an.chand.network.BinanceMarketService
 import ir.thepoo7an.chand.network.BitpinMarketService
-import ir.thepoo7an.chand.network.CoinGeckoMarketService
 import ir.thepoo7an.chand.network.LiveConfigRegistry
 import ir.thepoo7an.chand.network.MarketValidationConfig
 import ir.thepoo7an.chand.network.NetworkConfig
@@ -247,35 +245,13 @@ class ProviderHttpContractTest(private val case: ProviderCase) {
                 parse = { TgjuMarketService.parseTablePayload(it, slug = "price_dollar_rl", spikeThresholdPct = SPIKE) }
             ),
             ProviderCase(
-                label = "Binance 24h ticker",
-                providerId = ProviderHealth.BINANCE,
-                fixturePath = "fixtures/binance/ticker_24hr.json",
-                expectedPathPrefix = "/api/v3/ticker/24hr?symbols=",
-                profile = NetworkConfig.RequestProfile.FAST_QUOTE,
-                fetch = { c, h -> BinanceMarketService(c, h).fetchQuotes(NOW) },
-                parse = { BinanceMarketService.parseQuotesPayload(it, NOW) }
-            ),
-            ProviderCase(
-                label = "Binance klines",
-                providerId = ProviderHealth.BINANCE,
-                fixturePath = "fixtures/binance/klines.json",
-                expectedPathPrefix = "/api/v3/klines?symbol=BTCUSDT",
+                label = "TGJU intraday (today-table-data)",
+                providerId = ProviderHealth.TGJU,
+                fixturePath = "fixtures/tgju/today_table_geram18.json",
+                expectedPathPrefix = "/v1/market/indicator/today-table-data/geram18?lang=fa",
                 profile = NetworkConfig.RequestProfile.HISTORY,
-                fetch = { c, h ->
-                    BinanceMarketService(c, h).fetchKlines("BTCUSDT", TimeRange.D7, AssetCategory.CRYPTO, SPIKE)
-                },
-                parse = { BinanceMarketService.parseKlinesPayload(it, SPIKE) }
-            ),
-            ProviderCase(
-                label = "CoinGecko market chart",
-                providerId = ProviderHealth.COINGECKO,
-                fixturePath = "fixtures/coingecko/market_chart.json",
-                expectedPathPrefix = "/api/v3/coins/bitcoin/market_chart",
-                profile = NetworkConfig.RequestProfile.HISTORY,
-                fetch = { c, h ->
-                    CoinGeckoMarketService(c, h).fetchHistory("bitcoin", TimeRange.D7, AssetCategory.CRYPTO, SPIKE)
-                },
-                parse = { CoinGeckoMarketService.parseHistoryPayload(it, SPIKE) }
+                fetch = { c, h -> TgjuMarketService(c, h).fetchTodayTicks("geram18", NOW) },
+                parse = { TgjuMarketService.parseTodayPayload(it, slug = "geram18", nowMillis = NOW) }
             )
         ).map { arrayOf<Any>(it) }
 

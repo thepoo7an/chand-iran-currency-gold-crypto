@@ -18,11 +18,8 @@ import ir.thepoo7an.chand.network.ApkPackageInspector
 import ir.thepoo7an.chand.network.AppUpdateInfo
 import ir.thepoo7an.chand.network.AppUpdateInstaller
 import ir.thepoo7an.chand.network.AppUpdateService
-import ir.thepoo7an.chand.network.CurrencyCdnResponse
-import ir.thepoo7an.chand.network.FrankfurterTimeSeriesResponse
 import ir.thepoo7an.chand.network.GitHubReleaseAssetDto
 import ir.thepoo7an.chand.network.GitHubReleaseDto
-import ir.thepoo7an.chand.network.GoldSpotResponse
 import ir.thepoo7an.chand.network.LiveConfigRegistry
 import ir.thepoo7an.chand.network.UpdateSecurityValidator
 import ir.thepoo7an.chand.network.VerifiedApkDetails
@@ -139,23 +136,8 @@ class ChandAppRobolectricTest {
     }
 
     @Test
-    fun `moshi codegen parses Frankfurter, GoldSpot, CurrencyCDN, and GitHubRelease cleanly`() {
+    fun `moshi codegen parses GitHubRelease cleanly`() {
         val moshi = Moshi.Builder().build()
-
-        val frankfurterJson = """{"amount":1.0,"base":"USD","start_date":"2026-11-01","end_date":"2026-11-02","rates":{"2026-11-01":{"EUR":0.92},"2026-11-02":{"EUR":0.93}}}"""
-        val fResp = moshi.adapter(FrankfurterTimeSeriesResponse::class.java).fromJson(frankfurterJson)
-        assertNotNull(fResp)
-        assertEquals(0.92, fResp!!.rates["2026-11-01"]?.get("EUR") ?: 0.0, 0.001)
-
-        val goldJson = """{"name":"Gold","price":2645.5,"symbol":"XAU","updatedAt":"2026-11-20T18:00:00Z"}"""
-        val gResp = moshi.adapter(GoldSpotResponse::class.java).fromJson(goldJson)
-        assertNotNull(gResp)
-        assertEquals(2645.5, gResp!!.price, 0.01)
-
-        val cdnJson = """{"date":"2026-11-20","usd":{"aed":3.6725,"xau":0.000378}}"""
-        val cResp = moshi.adapter(CurrencyCdnResponse::class.java).fromJson(cdnJson)
-        assertNotNull(cResp)
-        assertEquals(3.6725, cResp!!.usd["aed"] ?: 0.0, 0.0001)
 
         val ghJson = """{"tag_name":"build-12","name":"Chand?! v1.0.12 (Build 12)","body":"Smaller APK","html_url":"https://github.com/o/r/releases/tag/build-12","assets":[{"name":"Chand-arm64-v8a-release.apk","browser_download_url":"https://example.com/a.apk","size":5242880}]}"""
         val ghResp = moshi.adapter(GitHubReleaseDto::class.java).fromJson(ghJson)

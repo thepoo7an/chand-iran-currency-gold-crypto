@@ -41,7 +41,6 @@
 }
 -keep @com.squareup.moshi.JsonClass class ir.thepoo7an.chand.network.** { *; }
 -keep class ir.thepoo7an.chand.network.*JsonAdapter { *; }
--keep interface ir.thepoo7an.chand.network.FinancialRetrofitApi { *; }
 -keep interface ir.thepoo7an.chand.network.GitHubReleaseApi { *; }
 
 # Retrofit & OkHttp

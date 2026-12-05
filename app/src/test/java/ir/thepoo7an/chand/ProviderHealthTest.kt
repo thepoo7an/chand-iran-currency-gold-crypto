@@ -408,15 +408,15 @@ class ProviderHealthTest {
 
     @Test
     fun `a payload without a usable price is recorded as malformed or empty, never as a price`() {
-        registry.recordUnusablePayload(ProviderHealth.BINANCE, "<html>403 Forbidden</html>")
+        registry.recordUnusablePayload(ProviderHealth.BITPIN, "<html>403 Forbidden</html>")
         assertEquals(
             ProviderFailureKind.MALFORMED,
-            registry.record(ProviderHealth.BINANCE).lastFailureKind
+            registry.record(ProviderHealth.BITPIN).lastFailureKind
         )
         assertEquals(
             "a payload that is not a quote must not cool the provider down",
             0L,
-            registry.cooldownUntilMillis(ProviderHealth.BINANCE)
+            registry.cooldownUntilMillis(ProviderHealth.BITPIN)
         )
 
         registry.recordUnusablePayload(ProviderHealth.TGJU, "   ")

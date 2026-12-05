@@ -191,11 +191,8 @@ object NetworkConfig {
         return when {
             "api.github.com/repos/" in lower -> RequestProfile.UPDATE_CHECK
             "summary-table-data" in lower ||
-                "/udf/history" in lower ||
-                "/klines" in lower ||
-                "market_chart" in lower ||
-                ("frankfurter" in lower && ".." in lower) ||
-                (("currency-api@" in lower || "currency-api.pages.dev" in lower) && "latest" !in lower) -> RequestProfile.HISTORY
+                "today-table-data" in lower ||
+                "/udf/history" in lower -> RequestProfile.HISTORY
             else -> RequestProfile.FAST_QUOTE
         }
     }

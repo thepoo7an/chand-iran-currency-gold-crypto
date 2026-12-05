@@ -459,9 +459,16 @@ internal object FiatPriceMapper {
             }
         }
 
-        val usdChangePct = validTgjuUsd?.changePct?.takeIf { abs(it) > 0.001 }
-            ?: tgjuTableFallbackDelta?.second
-            ?: usdtChangePct
+        // With a TGJU dollar the change is TGJU's own (or its daily table's); the USDT change is used only when
+        // the dollar price itself is the USDT median (TGJU missing), never as a stand-in for TGJU's dollar.
+        val usdChangePct = if (validTgjuUsd != null) {
+            validTgjuUsd.changePct.takeIf { abs(it) > 0.001 }
+                ?: tgjuTableFallbackDelta?.second
+                ?: validTgjuUsd.changePct.takeIf { it.isFinite() }
+                ?: 0.0
+        } else {
+            usdtChangePct
+        }
         val usdChangeToman = validTgjuUsd?.changeToman?.takeIf { abs(it) > 0.1 }
             ?: tgjuTableFallbackDelta?.first
             ?: (usdToman * usdChangePct / 100.0)
@@ -490,269 +497,78 @@ internal object FiatPriceMapper {
         )
     }
 
+    /**
+     * A fiat currency priced by TGJU (Tehran free market) alone. There is no foreign FX cross-check any more:
+     * without a TGJU quote the currency has no price this refresh and the caller keeps its cached row.
+     * The row sparkline is left empty here; it is filled from this currency's own recorded observations.
+     */
     fun mapFiatAsset(
         spec: MarketPriceMapper.FiatSpec,
         usdToman: Double,
-        usdChangePct: Double,
         tgjuQuote: MarketPriceMapper.TgjuQuote?,
-        fxPerUsd: Double?,
-        usdtSpark: List<Double>,
-        nowMillis: Long,
-        currencySpark: List<Double> = emptyList(),
-        fxConsensus: MarketPriceMapper.ConsensusResult? = null,
-        usdBasisFreshness: DataFreshness = DataFreshness.LIVE,
-        usdSourceTimestampMillis: Long = 0L,
-        tgjuFailed: Boolean = false,
-        fxFailedProviders: Set<String> = emptySet()
+        nowMillis: Long
     ): MarketAsset? {
-        val effectiveFxRate = fxConsensus?.price ?: fxPerUsd?.takeIf { it.isFinite() && it > 0.0 }
-        val crossPriceToman = if (effectiveFxRate != null && effectiveFxRate > 0.0 && usdToman > 0.0) {
-            usdToman / effectiveFxRate
-        } else {
-            null
-        }
-
-        var tgjuPriceToman = tgjuQuote?.priceToman?.takeIf { it.isFinite() && it > 0.0 }
-        var tgjuHighToman = tgjuQuote?.highToman
-        var tgjuLowToman = tgjuQuote?.lowToman
-        var tgjuChangeToman = tgjuQuote?.changeToman
+        var tgjuPriceToman = tgjuQuote?.priceToman?.takeIf { it.isFinite() && it > 0.0 } ?: return null
+        var tgjuHighToman = tgjuQuote.highToman
+        var tgjuLowToman = tgjuQuote.lowToman
+        var tgjuChangeToman = tgjuQuote.changeToman
 
         // TGJU publishes JPY per 100 units, so exactly that symbol needs a deterministic scale
         // correction (the same rule used by `tgjuTableScaleForSlug`). IQD is quoted per **one** dinar
         // (live 2026-12-04: `price_iqd` 1,941 Rial = 194.1 Toman, while USD 294,050 Toman / 1,516.1
         // IQD per USD = 193.9 Toman), so the former /1000 showed the dinar 1000x too cheap.
-        // Every other symbol keeps the raw quote: a real 100x divergence must surface as a
-        // `disputed` cross-source mismatch instead of being silently rescaled into a plausible
-        // (but wrong) price.
         val tgjuUnitDivisor = when {
             spec.tgjuKey.equals("price_jpy", ignoreCase = true) ||
                 spec.symbol.equals("JPY", ignoreCase = true) -> 100.0
             else -> 1.0
         }
-        if (tgjuUnitDivisor > 1.0 && tgjuPriceToman != null) {
+        if (tgjuUnitDivisor > 1.0) {
             tgjuPriceToman /= tgjuUnitDivisor
             tgjuHighToman = tgjuHighToman?.let { it / tgjuUnitDivisor }
             tgjuLowToman = tgjuLowToman?.let { it / tgjuUnitDivisor }
-            tgjuChangeToman = tgjuChangeToman?.let { it / tgjuUnitDivisor }
+            tgjuChangeToman /= tgjuUnitDivisor
         }
 
-        val tgjuTs = tgjuQuote?.timestampMillis?.coerceAtLeast(0L) ?: 0L
-        val fxTs = fxConsensus?.sourceTimestampMillis?.coerceAtLeast(0L) ?: 0L
-        val safeUsdTs = usdSourceTimestampMillis.coerceAtLeast(0L)
-        val combinedCrossTs = if (fxTs > 0L && safeUsdTs > 0L) minOf(fxTs, safeUsdTs) else 0L
-
-        val fxRawFreshness = MarketValidationHelpers.deriveFreshness(
+        val tgjuTs = tgjuQuote.timestampMillis.coerceAtLeast(0L)
+        val priceToman = tgjuPriceToman
+        val highToman = tgjuHighToman?.takeIf { it > 0.0 }?.let { maxOf(it, priceToman) }
+        val lowToman = tgjuLowToman?.takeIf { it > 0.0 }?.let { minOf(it, priceToman) }
+        val changeToman = tgjuChangeToman
+        val src = "TGJU"
+        val disputed = false
+        val singleSource = true
+        val sourceTs = tgjuTs
+        val isCalculatedPrice = false
+        val freshness = MarketValidationHelpers.deriveFreshness(
             category = AssetCategory.FIAT,
             fetchedThisRefresh = true,
-            hasUsableValue = crossPriceToman != null,
+            hasUsableValue = true,
             isCachedSource = false,
-            sourceTimestampMillis = fxTs,
+            sourceTimestampMillis = tgjuTs,
             nowMillis = nowMillis
         )
-        val fxDerivedFreshness = DataFreshness.stalest(fxRawFreshness, usdBasisFreshness)
-
-        val candidates = mutableListOf<MarketPriceMapper.PriceCandidate>()
-        if (tgjuPriceToman != null && tgjuPriceToman > 0.0) {
-            candidates.add(
-                MarketPriceMapper.PriceCandidate(
-                    sourceName = "TGJU",
-                    price = tgjuPriceToman,
-                    isPrimary = true,
-                    timestampMillis = tgjuTs
-                )
-            )
-        }
-        val fxPairSourceName = if (fxConsensus != null && fxConsensus.sourceAttributionLabel.isNotBlank()) {
-            "${fxConsensus.sourceAttributionLabel} + USD"
-        } else {
-            "FX + USD"
-        }
-        if (crossPriceToman != null && crossPriceToman > 0.0) {
-            candidates.add(
-                MarketPriceMapper.PriceCandidate(
-                    sourceName = fxPairSourceName,
-                    price = crossPriceToman,
-                    isPrimary = tgjuPriceToman == null,
-                    timestampMillis = combinedCrossTs
-                )
-            )
-        }
-        if (candidates.isEmpty()) return null
-
-        val priceToman: Double
-        val highToman: Double?
-        val lowToman: Double?
-        val changeToman: Double
-        val src: String
-        val disputed: Boolean
-        val singleSource: Boolean
-        val freshness: DataFreshness
-        val sourceTs: Long
-        val isCalculatedPrice: Boolean
-        val candidateRecords: List<SourceCandidateRecord>
-
-        if (tgjuPriceToman != null && tgjuPriceToman > 0.0) {
-            // TGJU is primary Tehran domestic quote. Check disagreement if FX + USD exists.
-            val pairValidation = if (crossPriceToman != null && crossPriceToman > 0.0) {
-                MarketValidationHelpers.validateCrossSourcePrices(
-                    candidates = candidates,
-                    thresholdPct = MarketValidationConfig.effectiveFiatDisagreementThresholdPct(),
-                    nowMillis = nowMillis
-                )
-            } else {
-                null
-            }
-            priceToman = tgjuPriceToman
-            highToman = tgjuHighToman?.takeIf { it > 0.0 }?.let { maxOf(it, priceToman) }
-            lowToman = tgjuLowToman?.takeIf { it > 0.0 }?.let { minOf(it, priceToman) }
-            changeToman = tgjuChangeToman ?: 0.0
-            src = "TGJU"
-            disputed = pairValidation?.disputed == true
-            singleSource = crossPriceToman == null
-            sourceTs = tgjuTs
-            isCalculatedPrice = false
-            freshness = MarketValidationHelpers.deriveFreshness(
-                category = AssetCategory.FIAT,
-                fetchedThisRefresh = true,
-                hasUsableValue = true,
-                isCachedSource = false,
+        val candidateRecords = listOf(
+            SourceCandidateRecord(
+                sourceName = "TGJU",
+                priceToman = priceToman,
+                rawPrice = priceToman,
                 sourceTimestampMillis = tgjuTs,
-                nowMillis = nowMillis
+                sourceTimestampRaw = tgjuQuote.rawTimestamp,
+                fetchedAtMillis = nowMillis,
+                isPrimary = true,
+                status = CandidateStatus.INCLUDED,
+                exclusionReason = null
             )
-            candidateRecords = buildList {
-                add(
-                    SourceCandidateRecord(
-                        sourceName = "TGJU",
-                        priceToman = priceToman,
-                        rawPrice = priceToman,
-                        sourceTimestampMillis = tgjuTs,
-                        fetchedAtMillis = nowMillis,
-                        isPrimary = true,
-                        status = CandidateStatus.INCLUDED,
-                        exclusionReason = null
-                    )
-                )
-                if (crossPriceToman != null && crossPriceToman > 0.0) {
-                    add(
-                        SourceCandidateRecord(
-                            sourceName = fxPairSourceName,
-                            priceToman = crossPriceToman,
-                            rawPrice = effectiveFxRate,
-                            sourceTimestampMillis = combinedCrossTs,
-                            fetchedAtMillis = nowMillis,
-                            isPrimary = false,
-                            status = if (disputed) CandidateStatus.REJECTED else CandidateStatus.INCLUDED,
-                            exclusionReason = if (disputed) CandidateExclusionReason.EXCESSIVE_DISAGREEMENT else null
-                        )
-                    )
-                }
-                fxFailedProviders.forEach { provider ->
-                    if (none { it.sourceName == provider }) {
-                        add(
-                            SourceCandidateRecord(
-                                sourceName = provider,
-                                priceToman = null,
-                                rawPrice = null,
-                                sourceTimestampMillis = 0L,
-                                // It never answered, so there is no fetch time to report.
-                                fetchedAtMillis = 0L,
-                                isPrimary = false,
-                                status = CandidateStatus.REJECTED,
-                                exclusionReason = CandidateExclusionReason.PROVIDER_FAILURE
-                            )
-                        )
-                    }
-                }
-            }
-        } else {
-            priceToman = crossPriceToman!!
-            highToman = null
-            lowToman = null
-            changeToman = priceToman * usdChangePct / 100.0
-            src = fxPairSourceName
-            disputed = fxConsensus?.disputed == true
-            singleSource = fxConsensus?.singleSource ?: true
-            sourceTs = combinedCrossTs
-            freshness = fxDerivedFreshness
-            isCalculatedPrice = fxConsensus?.isCalculated == true
-            candidateRecords = buildList {
-                if (tgjuQuote != null || tgjuFailed || spec.tgjuKey.isNotBlank()) {
-                    add(
-                        SourceCandidateRecord(
-                            sourceName = "TGJU",
-                            priceToman = tgjuQuote?.priceToman?.takeIf { it.isFinite() && it > 0.0 },
-                            rawPrice = tgjuQuote?.priceToman?.takeIf { it.isFinite() && it > 0.0 },
-                            sourceTimestampMillis = tgjuTs,
-                            isPrimary = false,
-                            status = CandidateStatus.REJECTED,
-                            exclusionReason = when {
-                                tgjuQuote != null -> CandidateExclusionReason.INVALID
-                                tgjuFailed -> CandidateExclusionReason.PROVIDER_FAILURE
-                                else -> CandidateExclusionReason.MISSING_DATA
-                            }
-                        )
-                    )
-                }
-                if (fxConsensus != null) {
-                    fxConsensus.candidateRecords.forEach { rec ->
-                        val convertedToman = rec.rawPrice?.takeIf { it > 0.0 }?.let { usdToman / it }
-                        add(
-                            rec.copy(
-                                priceToman = convertedToman,
-                                detail = rec.rawPrice?.let { "fx=$it" } ?: rec.detail
-                            )
-                        )
-                    }
-                } else {
-                    add(
-                        SourceCandidateRecord(
-                            sourceName = "FX + USD",
-                            priceToman = crossPriceToman,
-                            rawPrice = effectiveFxRate,
-                            sourceTimestampMillis = combinedCrossTs,
-                            isPrimary = true,
-                            status = CandidateStatus.INCLUDED,
-                            exclusionReason = null
-                        )
-                    )
-                }
-                fxFailedProviders.forEach { provider ->
-                    if (none { it.sourceName == provider }) {
-                        add(
-                            SourceCandidateRecord(
-                                sourceName = provider,
-                                priceToman = null,
-                                rawPrice = null,
-                                sourceTimestampMillis = 0L,
-                                isPrimary = false,
-                                status = CandidateStatus.REJECTED,
-                                exclusionReason = CandidateExclusionReason.PROVIDER_FAILURE
-                            )
-                        )
-                    }
-                }
-            }
-        }
+        )
 
-        val changePct = tgjuQuote?.changePct?.takeIf { abs(it) > 0.001 }
-            ?: if (tgjuQuote != null && abs(changeToman) > 0.1 && priceToman > abs(changeToman)) {
+        val changePct = tgjuQuote.changePct.takeIf { abs(it) > 0.001 }
+            ?: if (abs(changeToman) > 0.1 && priceToman > abs(changeToman)) {
                 (changeToman / (priceToman - changeToman)) * 100.0
-            } else if (tgjuQuote == null) {
-                usdChangePct
             } else {
                 0.0
             }
-
-        val rawSpark = when {
-            currencySpark.size >= 3 -> currencySpark
-            usdtSpark.size >= 4 -> usdtSpark
-            else -> emptyList()
-        }
-        val spark = if (rawSpark.size >= 2) {
-            MarketValidationHelpers.scaleSeriesToCurrent(rawSpark, priceToman)
-        } else {
-            emptyList()
-        }
+        val spark = emptyList<Double>()
+        val effectiveFxRate = if (usdToman > 0.0) usdToman / priceToman else null
 
         return MarketAsset(
             id = spec.id,

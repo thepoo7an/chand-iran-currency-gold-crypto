@@ -177,50 +177,12 @@ class IranFirstNetworkTest {
     }
 
     @Test
-    fun `a foreign provider cools down after two unreachable cycles, an Iranian one after three`() {
-        assertEquals(2, ProviderCooldownPolicy.unreachableStrikesBeforeCooldown(ProviderHealth.BINANCE))
-        assertEquals(2, ProviderCooldownPolicy.unreachableStrikesBeforeCooldown(ProviderHealth.OIL_YAHOO))
-        assertEquals(3, ProviderCooldownPolicy.unreachableStrikesBeforeCooldown(ProviderHealth.WALLEX))
-        assertEquals(3, ProviderCooldownPolicy.unreachableStrikesBeforeCooldown(ProviderHealth.TGJU))
-
-        var now = 1_800_000_000_000L
-        val registry = ProviderHealthRegistry(clock = { now })
-        repeat(2) {
-            now += 60_000L
-            registry.beginCycle()
-            registry.recordFailure(ProviderHealth.BINANCE, ProviderFailureKind.UNREACHABLE, now)
-            registry.recordFailure(ProviderHealth.WALLEX, ProviderFailureKind.UNREACHABLE, now)
-            registry.finishCycle(deviceOnline = true)
+    fun `there are no foreign market providers left - every provider is Iranian`() {
+        assertTrue(IranFirstPolicy.FOREIGN_PROVIDER_IDS.isEmpty())
+        listOf(ProviderHealth.TGJU, ProviderHealth.WALLEX, ProviderHealth.BITPIN, ProviderHealth.NOBITEX).forEach { id ->
+            assertFalse(IranFirstPolicy.isForeignProvider(id))
+            assertEquals(3, ProviderCooldownPolicy.unreachableStrikesBeforeCooldown(id))
         }
-
-        assertTrue("Binance is set aside", registry.isCoolingDown(ProviderHealth.BINANCE, now))
-        assertEquals(now + ProviderCooldownPolicy.UNREACHABLE_COOLDOWN_MILLIS, registry.record(ProviderHealth.BINANCE).cooldownUntilMillis)
-        assertFalse("Wallex still has a strike left", registry.isCoolingDown(ProviderHealth.WALLEX, now))
-    }
-
-    // ------------------------------------------------------------------ live budget ordering
-
-    @Test
-    fun `foreign sources get only the grace once the Iranian essentials are in`() {
-        val budget = LiveFetchBudget(quotesMillis = 12_000L, extrasMillis = 15_000L, foreignGraceMillis = 3_500L)
-        val start = 1_000_000_000L
-        val quotesDeadline = start + 12_000L * 1_000_000L
-        val domesticDone = start + 1_000L * 1_000_000L
-
-        assertEquals(domesticDone + 3_500L * 1_000_000L, budget.foreignDeadlineNanos(quotesDeadline, domesticDone, domesticReady = true))
-        assertEquals("not ready: the whole budget", quotesDeadline, budget.foreignDeadlineNanos(quotesDeadline, domesticDone, domesticReady = false))
-        val late = start + 11_000L * 1_000_000L
-        assertEquals("never past the normal deadline", quotesDeadline, budget.foreignDeadlineNanos(quotesDeadline, late, domesticReady = true))
-        assertEquals(
-            domesticDone + 6_500L * 1_000_000L,
-            budget.foreignDeadlineNanos(start + 15_000L * 1_000_000L, domesticDone, true, extraGraceMillis = 3_000L)
-        )
-        assertTrue(LiveFetchBudget.DEFAULT_FOREIGN_GRACE_MILLIS > IranFirstPolicy.FOREIGN_CONNECT_TIMEOUT_MILLIS)
-    }
-
-    @Test(expected = IllegalArgumentException::class)
-    fun `the foreign grace cannot be negative`() {
-        LiveFetchBudget(foreignGraceMillis = -1L)
     }
 
     /** Answers Iranian hosts from the recorded fixtures at once; every foreign host hangs like a black hole. */
@@ -259,31 +221,25 @@ class IranFirstNetworkTest {
         .build()
 
     @Test
-    fun `with every foreign host black-holed the refresh publishes Iranian prices long before its budget`() = runBlocking {
+    fun `a full refresh contacts only Iranian hosts and publishes Iranian prices`() = runBlocking {
         val foreign = AtomicInteger(0)
         val health = ProviderHealthRegistry()
-        val budget = LiveFetchBudget(quotesMillis = 8_000L, extrasMillis = 9_000L, foreignGraceMillis = 300L)
+        val budget = LiveFetchBudget(quotesMillis = 8_000L, extrasMillis = 9_000L)
         val source = MarketRemoteDataSource(client = iranianNetworkClient(foreign), health = health, liveBudget = budget)
 
         health.beginCycle()
-        val started = System.nanoTime()
         val result = withContext(Dispatchers.Default) {
             withTimeout(30_000L) { source.fetchLiveMarket(lastKnownUsdToman = null, cachedAssetsById = emptyMap()) }
         }
-        val elapsedMillis = (System.nanoTime() - started) / 1_000_000L
 
-        assertTrue("foreign hosts were really contacted", foreign.get() > 0)
-        assertTrue("published after $elapsedMillis ms, not after the 8 s quotes budget", elapsedMillis < 6_000L)
+        assertEquals("no foreign host is ever asked", 0, foreign.get())
         assertTrue(result.freshness != DataFreshness.UNAVAILABLE)
         val usd = result.assets.firstOrNull { it.id == "USD" }
         assertNotNull("the Tehran dollar is there", usd)
         assertTrue(usd!!.priceToman > 0.0)
         assertTrue("an Iranian crypto price is there", result.assets.any { it.id == "BTC" && it.priceToman > 0.0 })
-        assertEquals(
-            "Binance was cut by the grace, recorded as a timeout",
-            ProviderFailureKind.TIMEOUT,
-            health.record(ProviderHealth.BINANCE).lastFailureKind
-        )
+        assertTrue("TON and WTI are gone", result.assets.none { it.id == "TON" || it.id == "WTI" })
+        assertTrue("the dollar row does not borrow the USDT curve", usd.sparkline.isEmpty())
     }
 
     // ------------------------------------------------------------------ response-time stamps
@@ -358,14 +314,10 @@ class IranFirstNetworkTest {
 
     // ------------------------------------------------------------------ TGJU Brent
 
-    private val filteredOil = OilApiService.OilMarketBatch(
-        quotesByProvider = emptyMap(),
-        failedProviders = setOf(OilApiService.SOURCE_YAHOO, OilApiService.SOURCE_CNBC),
-        configuredProviders = listOf(OilApiService.SOURCE_YAHOO, OilApiService.SOURCE_CNBC)
-    )
+    private val filteredOil = OilApiService.EMPTY_BATCH
 
     @Test
-    fun `TGJU's real Brent row keeps Brent live when every foreign oil source is filtered`() {
+    fun `TGJU's real Brent row prices Brent - the only oil source`() {
         val tgju = TgjuMarketService.parseQuotesPayload(fixture("tgju/ajax_oil_brent.json"))
         val batch = OilApiService.withTgjuBrent(filteredOil, tgju)
 
@@ -387,8 +339,8 @@ class IranFirstNetworkTest {
         val brent = assets.first { it.id == "BRENT" }
         assertEquals(93.5579, brent.priceUsd ?: 0.0, 1e-6)
         assertEquals(DataFreshness.LIVE, brent.freshness)
-        val wti = assets.first { it.id == "WTI" }
-        assertTrue("TGJU never prices WTI", wti.candidates.none { it.sourceName == OilApiService.SOURCE_TGJU })
+        assertEquals("TGJU", brent.sourceLabel)
+        assertTrue("WTI has no Iranian source and is not in the catalog", assets.none { it.id == "WTI" })
     }
 
     @Test
