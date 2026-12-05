@@ -201,6 +201,24 @@ class MarketViewModel(
     private val _converterInput = MutableStateFlow("100")
     val converterInput: StateFlow<String> = _converterInput.asStateFlow()
 
+    /**
+     * The pair the converter shows and acts on. A saved id that is no longer usable (asset dropped
+     * from the list or priceless) resolves through [ConverterAssetResolver]; while nothing usable is
+     * loaded the saved ids pass through unchanged. Once the prices settle, [reconcileConverterSelection]
+     * writes the resolved pair back into [fromAssetId]/[toAssetId], so both always agree.
+     */
+    val converterAssetIds: StateFlow<ConverterAssetIds> = combine(
+        _fromAssetId,
+        _toAssetId,
+        _uiState
+    ) { from, to, state ->
+        ConverterAssetResolver.resolve(from, to, usableConverterIds(state)) ?: ConverterAssetIds(from, to)
+    }.stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.Eagerly,
+        initialValue = ConverterAssetIds(_fromAssetId.value, _toAssetId.value)
+    )
+
     val filteredAssets: StateFlow<List<MarketAsset>> = combine(
         _uiState,
         preferences,
@@ -237,6 +255,7 @@ class MarketViewModel(
     private var pendingInstallAfterPermission: Boolean = false
 
     init {
+        observeConverterSelection()
         if (autoStart) {
             loadInitialData()
             observeNetworkRestoration()
@@ -247,6 +266,42 @@ class MarketViewModel(
                 repository.syncAlertSchedule(existingAlerts)
             }
         }
+    }
+
+    /**
+     * Persists the resolved converter pair once real prices have settled (a Ready list with priced
+     * assets that is not mid-refresh). Loading, error and empty states never touch the saved ids,
+     * and a cached snapshot that is still being revalidated waits for the fresh list first.
+     * Only [_uiState] is observed and ids are written only when they change, so this cannot loop.
+     */
+    private fun observeConverterSelection() {
+        viewModelScope.launch {
+            _uiState.collect { state ->
+                if (state is MarketUiState.Ready && !state.isRefreshing) {
+                    reconcileConverterSelection(state)
+                }
+            }
+        }
+    }
+
+    private fun usableConverterIds(state: MarketUiState): List<String> =
+        (state as? MarketUiState.Ready)?.assets.orEmpty()
+            .filter { it.priceToman > 0.0 }
+            .map { it.id }
+
+    /** The pair the converter currently shows; actions start from it, never from a hidden saved id. */
+    private fun effectiveConverterIds(): ConverterAssetIds =
+        ConverterAssetResolver.resolve(_fromAssetId.value, _toAssetId.value, usableConverterIds(_uiState.value))
+            ?: ConverterAssetIds(_fromAssetId.value, _toAssetId.value)
+
+    private fun reconcileConverterSelection(state: MarketUiState) {
+        val resolved = ConverterAssetResolver.resolve(
+            _fromAssetId.value,
+            _toAssetId.value,
+            usableConverterIds(state)
+        ) ?: return
+        if (resolved.fromId != _fromAssetId.value) _fromAssetId.value = resolved.fromId
+        if (resolved.toId != _toAssetId.value) _toAssetId.value = resolved.toId
     }
 
     private fun observeNetworkRestoration() {
@@ -963,16 +1018,14 @@ class MarketViewModel(
 
     // Converter actions
     fun setFromAsset(assetId: String) {
-        if (assetId == _toAssetId.value) {
-            _toAssetId.value = _fromAssetId.value
-        }
+        val current = effectiveConverterIds()
+        _toAssetId.value = if (assetId == current.toId) current.fromId else current.toId
         _fromAssetId.value = assetId
     }
 
     fun setToAsset(assetId: String) {
-        if (assetId == _fromAssetId.value) {
-            _fromAssetId.value = _toAssetId.value
-        }
+        val current = effectiveConverterIds()
+        _fromAssetId.value = if (assetId == current.fromId) current.toId else current.fromId
         _toAssetId.value = assetId
     }
 
@@ -983,9 +1036,9 @@ class MarketViewModel(
     }
 
     fun swapConverterAssets() {
-        val oldFrom = _fromAssetId.value
-        _fromAssetId.value = _toAssetId.value
-        _toAssetId.value = oldFrom
+        val current = effectiveConverterIds()
+        _fromAssetId.value = current.toId
+        _toAssetId.value = current.fromId
     }
 
     fun setConverterPreset(value: String) {
