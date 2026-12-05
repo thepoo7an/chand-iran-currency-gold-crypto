@@ -8,7 +8,6 @@ import ir.thepoo7an.chand.model.DataFreshness
 import ir.thepoo7an.chand.model.MarketAsset
 import ir.thepoo7an.chand.model.SourceCandidateRecord
 import ir.thepoo7an.chand.model.TimeRange
-import ir.thepoo7an.chand.network.FinancialApiService
 import ir.thepoo7an.chand.network.HistoryNormalizer
 import ir.thepoo7an.chand.network.BitpinMarketService
 import ir.thepoo7an.chand.network.LiveConfigRegistry
@@ -60,7 +59,7 @@ class Stage8FreshnessAttributionTest {
     fun `missing source timestamp remains unknown 0L and never produces LIVE freshness`() {
         val now = 1_741_000_000_000L
 
-        // TGJU quote missing "ts", Wallex/Bitpin missing timestamp, Nobitex missing lastUpdate, Binance closeTime=0
+        // TGJU quote missing "ts", Wallex/Bitpin missing timestamp, Nobitex missing lastUpdate
         val tgju = MarketRemoteDataSource.parseTgjuQuotesPayload(
             """{"current":{"price_dollar_rl":{"p":"710,000","dp":"0.5","dt":"high"}}}""",
             nowMillis = now
@@ -78,12 +77,6 @@ class Stage8FreshnessAttributionTest {
             nowMillis = now
         )
         assertEquals(0L, bitpin.getValue("USDT").timestampMillis)
-
-        val binance = MarketRemoteDataSource.parseBinanceQuotesPayload(
-            """[{"symbol":"BTCUSDT","lastPrice":"90000","priceChangePercent":"1.0","closeTime":0}]""",
-            nowMillis = now
-        )
-        assertEquals(0L, binance.getValue("BTC").timestampMillis)
 
         // Resolved USD from timestamp-less TGJU keeps fetchedAt separate from unknown sourceTimestamp (0L)
         val resolvedUsd = MarketPriceMapper.resolveFreeMarketUsd(
@@ -106,9 +99,8 @@ class Stage8FreshnessAttributionTest {
             spec = MarketPriceMapper.SUPPORTED_CRYPTOS.first { it.id == "BTC" },
             usdtToman = 71_200.0,
             usdtChangePct = 0.0,
-            wallex = null,
+            wallex = MarketPriceMapper.ExchangeQuote(6_408_000_000.0, 90_000.0, 1.0, timestampMillis = 0L),
             bitpin = null,
-            binance = binance["BTC"],
             nobitexUsdtToman = null,
             sparkInput = emptyList(),
             nowMillis = now,
@@ -132,7 +124,6 @@ class Stage8FreshnessAttributionTest {
             usdtChangePct = 0.0,
             wallex = MarketPriceMapper.ExchangeQuote(220_000_000.0, 3_100.0, 0.5, timestampMillis = staleCryptoTs),
             bitpin = null,
-            binance = null,
             nobitexUsdtToman = null,
             sparkInput = emptyList(),
             nowMillis = now
@@ -144,10 +135,7 @@ class Stage8FreshnessAttributionTest {
         val eur = MarketPriceMapper.mapFiatAsset(
             spec = MarketPriceMapper.SUPPORTED_FIATS.first { it.id == "EUR" },
             usdToman = 71_000.0,
-            usdChangePct = 0.0,
             tgjuQuote = MarketPriceMapper.TgjuQuote(77_000.0, null, changeToman = 0.0, changePct = 0.0, timestampMillis = staleFiatTs),
-            fxPerUsd = null,
-            usdtSpark = emptyList(),
             nowMillis = now
         )!!
         assertEquals(staleFiatTs, eur.sourceTimestampMillis)
@@ -159,25 +147,6 @@ class Stage8FreshnessAttributionTest {
     fun `recently fetched cached or daily snapshot response is never automatically classified as LIVE`() = runTest {
         // 2025-03-04 14:00:00 UTC (1,741,096,800,000 ms)
         val now = 1_741_096_800_000L
-
-        // CurrencyAPI daily snapshot dated same UTC day (2025-03-04) has hourUtc=0 -> 14h old -> DELAYED, not LIVE
-        val dailyTs = FinancialApiService.parseDailyUtcTimestampMillis("2025-03-04", hourUtc = 0, nowMillis = now)
-        assertEquals(1_741_046_400_000L, dailyTs)
-        assertEquals(
-            DataFreshness.DELAYED,
-            MarketPriceMapper.deriveFreshness(
-                category = AssetCategory.FIAT,
-                fetchedThisRefresh = true,
-                hasUsableValue = true,
-                isCachedSource = false,
-                sourceTimestampMillis = dailyTs,
-                nowMillis = now
-            )
-        )
-
-        // Blank or future date never returns nowMillis
-        assertEquals(0L, FinancialApiService.parseDailyUtcTimestampMillis("", hourUtc = 0, nowMillis = now))
-        assertEquals(0L, FinancialApiService.parseDailyUtcTimestampMillis("2025-03-20", hourUtc = 0, nowMillis = now))
 
         // Cached anchor USD fetched right now remains CACHED with original cached source timestamp
         val oldCachedTs = now - 60_000L
@@ -229,7 +198,6 @@ class Stage8FreshnessAttributionTest {
             usdtChangePct = 0.0,
             wallex = MarketPriceMapper.ExchangeQuote(70_000.0, 1.0, 0.1, timestampMillis = now),
             bitpin = MarketPriceMapper.ExchangeQuote(70_400.0, 1.0, 0.1, timestampMillis = now),
-            binance = null,
             nobitexUsdtToman = null,
             sparkInput = emptyList(),
             nowMillis = now
@@ -244,11 +212,11 @@ class Stage8FreshnessAttributionTest {
             usdtChangePct = 0.0,
             wallex = MarketPriceMapper.ExchangeQuote(6_300_000_000.0, 90_000.0, 1.0, timestampMillis = now),
             bitpin = MarketPriceMapper.ExchangeQuote(6_320_000_000.0, 90_200.0, 1.0, timestampMillis = now),
-            binance = MarketPriceMapper.ExchangeQuote(null, 90_100.0, 1.0, timestampMillis = now), // 6_307_000_000
             nobitexUsdtToman = null,
             sparkInput = emptyList(),
             nowMillis = now,
-            usdtSourceTimestampMillis = now
+            usdtSourceTimestampMillis = now,
+            nobitex = MarketPriceMapper.ExchangeQuote(6_307_000_000.0, 90_100.0, 1.0, timestampMillis = now)
         )!!
         assertTrue(btcMedian.isCalculatedPrice)
         assertTrue(btcMedian.sourceLabel.startsWith("Calculated Median ("))
@@ -267,28 +235,6 @@ class Stage8FreshnessAttributionTest {
         assertTrue(spreadConsensus.disputed)
         assertEquals(70_000.0, spreadConsensus.price, 0.01)
         assertEquals("Wallex", spreadConsensus.sourceAttributionLabel)
-
-        // Gold fallback calculated from multiple XAU spot sources must never attribute a synthetic median to one provider
-        val golds = MarketPriceMapper.mapGoldAssets(
-            tgju = emptyMap(),
-            usdToman = 70_000.0,
-            usdChangePct = 0.0,
-            usdBasisFreshness = DataFreshness.LIVE,
-            usdSourceTimestampMillis = now,
-            goldSpotCandidates = listOf(
-                MarketPriceMapper.PriceCandidate("GoldAPI", 2_800.0, isPrimary = true, timestampMillis = now),
-                MarketPriceMapper.PriceCandidate("CurrencyAPI", 2_810.0, isPrimary = false, timestampMillis = now)
-            ),
-            paxgQuote = null,
-            tgjuGoldRecent = emptyList(),
-            goldSpark = emptyList(),
-            usdtSpark = emptyList(),
-            cachedAssetsById = emptyMap(),
-            nowMillis = now
-        )
-        val gold18 = golds.first { it.id == "GOLD_18K" }
-        assertTrue(gold18.isCalculatedPrice)
-        assertEquals("Calculated Avg (GoldAPI+CurrencyAPI) + USD", gold18.sourceLabel)
     }
 
     @Test

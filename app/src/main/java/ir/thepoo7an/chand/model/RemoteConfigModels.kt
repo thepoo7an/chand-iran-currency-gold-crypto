@@ -19,17 +19,8 @@ data class RemoteEndpointsConfig(
     val nobitexStatsUrl: String = "",
     /** Bitpin `/api/v1/mkt/candles/`; `{symbol}`, `{resolution}`, `{from}`, `{to}`. Optional. */
     val bitpinCandlesUrlTemplate: String = "",
-    val binanceTickerUrl: String = "",
-    val binanceKlinesUrlTemplate: String = "",
-    val coinGeckoHistoryUrlTemplate: String = "",
-    val frankfurterLatestUrls: List<String> = emptyList(),
-    val frankfurterSeriesUrlTemplates: List<String> = emptyList(),
-    val openErLatestUrl: String = "",
-    val goldSpotXauUrl: String = "",
-    val currencyCdnUrlTemplates: List<String> = emptyList(),
-    val oilYahooChartUrlTemplates: List<String> = emptyList(),
-    val oilCnbcQuotesUrl: String = "",
-    val oilEiaSpotUrl: String = "",
+    /** TGJU intraday ticks (`today-table-data`); may carry `{slug}` / `{ts}`. Optional, blank = built-in. */
+    val tgjuTodayUrlTemplate: String = "",
     /**
      * Extra places the **next** live config may be fetched from (for example a copy on an Iranian host),
      * tried after the user's own URL and before jsDelivr / raw.githubusercontent.com. A mirror is only ever
@@ -80,8 +71,7 @@ data class RemoteAssetOverride(
     val badgeText: String? = null,
     val accentHex: Long? = null,
     val tgjuKey: String? = null,
-    val fxCode: String? = null,
-    val coinGeckoId: String? = null
+    val fxCode: String? = null
 )
 
 /**
@@ -97,8 +87,7 @@ data class RemoteExtraAsset(
     val badgeText: String = "🪙",
     val accentHex: Long = 0xFF6366F1,
     val tgjuKey: String? = null,
-    val fxCode: String? = null,
-    val coinGeckoId: String? = null
+    val fxCode: String? = null
 )
 
 /**

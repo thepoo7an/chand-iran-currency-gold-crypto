@@ -7,6 +7,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+- **Iranian-only price sources**: every price now comes from TGJU, Wallex, Bitpin or Nobitex. The foreign sources were removed: Binance (quotes, klines, PAXG shape), CoinGecko (crypto history), `FinancialApiService` (Frankfurter/ECB, open.er-api, currency-api, gold-api) and the foreign oil feeds (Yahoo Finance, CNBC, U.S. EIA); `OilApiService` keeps only TGJU's Brent (`oil_brent`). Other currencies are priced by TGJU alone (no foreign FX cross rate); the ounce comes from TGJU `ons` with PAXG on Nobitex/Bitpin as the gold-token fallback. The `EIA_API_KEY` build property is gone. A unit test fails the build if a foreign price host appears in the app sources (GitHub/jsDelivr stay, for the signed live config and the updater only).
+- **Catalog**: Toncoin (`TON`, no Iranian exchange trades it) and WTI (no Iranian live price) were removed; 31 assets in total. The crypto widget defaults are now BTC, ETH, USDT and SOL.
+- **Accurate 24H charts**: currencies, gold, coins and Brent are drawn from every tick TGJU recorded today (`api.tgju.org/v1/market/indicator/today-table-data/{slug}`) at its Tehran time, thinned to the first, lowest, highest and last real tick per 5 minutes so the day's extremes survive; rows later than now are dropped, never guessed into another day. The ounce in Toman is each `ons` tick × the TGJU dollar in effect at that time. Crypto charts use Wallex candles, else Nobitex, each stamped at its bar's close (the open bar at the fetch time). No fake "now" point is appended and nothing is interpolated.
+- **Real high / low**: a chart's high and low are the highest and lowest prices the source recorded (TGJU daily highs/lows, candle highs/lows), not the highest and lowest close.
+- **Median wording**: a calculated median is labelled «میانه» / `Median`, never «میانگین» (average), and the ECB variants of the label are gone with Frankfurter.
+- **Chart labels on the Tehran clock and Jalali calendar** (`ChartDateFormat`): `۱۴ آذر ۱۴۰۵، ۱۱:۰۵`, whatever the device's time zone; daily points show only the date.
+- The yellow delay box was removed from the market feed (the per-card freshness indicator stays).
+
+### Fixed
+- **Charts disappearing after the app was in the background**: an empty, failed or cancelled reload no longer replaces a chart that was showing. The repository returns the last good cached series whatever its age (a request cancelled underneath by another waiter counts as a failure), empty series are never cached, `LiveExtrasMemo` keeps the last non-empty sparkline/table for up to 6 hours instead of remembering an empty answer, the ViewModel keeps the last good series per asset and range and shows it at once when the sheet reopens, and the open chart reloads when the app returns to the foreground and after a market refresh once its data is a minute old.
+- **Sparklines without a source series**: each live refresh records the prices it published (source time, one per 5 minutes, 26 hours, on the device: `PriceSampleStore`); rows without a same-instrument series draw their recorded 24h line, a row whose series could not be fetched keeps the line it showed, and 24H charts fill the hours the source does not cover from these samples (labelled «ثبت‌شده در دستگاه» / `This device`).
+
 ## [1.2.0] - 2026-12-04
 
 Includes the widget redesign (#45), price accuracy and lower update latency (#46), and the Afghan afghani + 15-minute background refresh (#47).

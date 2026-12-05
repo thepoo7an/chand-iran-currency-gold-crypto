@@ -7,7 +7,7 @@ import kotlin.math.abs
 
 /**
  * Shared history normalization pipeline applied uniformly across all remote and cached series
- * (TGJU, Wallex, Nobitex, Binance, CoinGecko, Frankfurter, CurrencyAPI):
+ * (TGJU, Wallex, Nobitex, Bitpin):
  * 1. Filters invalid points (non-positive timestamps, non-positive or non-finite prices).
  * 2. Deduplicates timestamps deterministically (latest valid entry wins) and sorts ascending.
  * 3. Removes isolated single-tick reverting spikes (> [spikeThresholdPct]% jump that immediately reverts),

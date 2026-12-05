@@ -64,6 +64,7 @@ import ir.thepoo7an.chand.model.TimeRange
 import ir.thepoo7an.chand.network.HistoryNormalizer
 import ir.thepoo7an.chand.network.HistoryNormalizer.ChartDisplayMode
 import ir.thepoo7an.chand.ui.strings.ChandStrings
+import ir.thepoo7an.chand.ui.strings.ChartDateFormat
 import ir.thepoo7an.chand.ui.strings.NumberFormatters
 import ir.thepoo7an.chand.ui.strings.ProviderLabels
 import ir.thepoo7an.chand.ui.strings.SpreadStrings
@@ -77,6 +78,12 @@ fun AssetDetailSheet(
     isPinned: Boolean,
     historyPoints: List<AssetHistoryPoint>,
     historySourceLabel: String,
+    /** The points are daily closes: their clock time is a stamping convention and is not shown. */
+    historyDailyPoints: Boolean = false,
+    /** Highest price the source recorded over the shown period (its bars'/days' highs), when published. */
+    historyRangeHigh: Double? = null,
+    /** Lowest price the source recorded over the shown period (its bars'/days' lows), when published. */
+    historyRangeLow: Double? = null,
     isHistoryLoading: Boolean,
     selectedRange: TimeRange,
     prefs: AppPreferences,
@@ -136,6 +143,10 @@ fun AssetDetailSheet(
     val hasChangeBool = hasDisplayChange as Boolean
     val isPeriodDelta = isPeriodChange as Boolean
 
+    // Highest / lowest *recorded* price of the shown period (never an average): the real maximum and minimum
+    // of the drawn points, widened by the source's own recorded extremes of the same period - the day's
+    // high/low for 24H (TGJU `h`/`l`, an exchange's 24h high/low) and the bars'/days' highs and lows for longer
+    // ranges (UDF `h`/`l`, TGJU daily table high/low columns).
     val (rangeHigh, rangeLow) = remember(
         preparedSeries,
         selectedRange,
@@ -143,6 +154,8 @@ fun AssetDetailSheet(
         asset.low24hToman,
         asset.high24hUsd,
         asset.low24hUsd,
+        historyRangeHigh,
+        historyRangeLow,
         isOilUsd
     ) {
         val assetHigh = if (isOilUsd) asset.high24hUsd else asset.high24hToman
@@ -151,10 +164,11 @@ fun AssetDetailSheet(
             val maxHist = preparedSeries.maxPrice
             val minHist = preparedSeries.minPrice
             if (selectedRange == TimeRange.H24) {
-                listOfNotNull(maxHist, assetHigh).maxOrNull() to
-                    listOfNotNull(minHist, assetLow).minOrNull()
+                listOfNotNull(maxHist, assetHigh, historyRangeHigh).maxOrNull() to
+                    listOfNotNull(minHist, assetLow, historyRangeLow).minOrNull()
             } else {
-                maxHist to minHist
+                listOfNotNull(maxHist, historyRangeHigh).maxOrNull() to
+                    listOfNotNull(minHist, historyRangeLow).minOrNull()
             }
         } else {
             assetHigh to assetLow
@@ -272,10 +286,12 @@ fun AssetDetailSheet(
                         }
                     }
                     val subtitleText = when {
-                        activePoint != null -> NumberFormatters.formatChartJalaliDate(
+                        // The scrubbed point's own date and Tehran time (Jalali), e.g. "۱۴ آذر ۱۴۰۵، ۱۱:۰۵".
+                        activePoint != null -> ChartDateFormat.formatPoint(
                             timestampSec = activePoint.timestampSec,
+                            isFa = isFa,
                             usePersianDigits = prefs.usePersianDigits,
-                            includeTime = selectedRange == TimeRange.H24 || selectedRange == TimeRange.D7,
+                            includeTime = !historyDailyPoints,
                             includeYear = true
                         )
                         isOilUsd && asset.priceToman > 0.0 ->
@@ -498,7 +514,7 @@ fun AssetDetailSheet(
                         val lastPt = preparedSeries.points.last()
                         val midTs = (firstPt.timestampSec + lastPt.timestampSec) / 2L
                         val showYear = selectedRange == TimeRange.Y1 || selectedRange == TimeRange.M1
-                        val showTime = selectedRange == TimeRange.H24
+                        val showTime = selectedRange == TimeRange.H24 && !historyDailyPoints
 
                         CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
                             Row(
@@ -509,30 +525,33 @@ fun AssetDetailSheet(
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 Text(
-                                    text = NumberFormatters.formatChartJalaliDate(
+                                    text = ChartDateFormat.formatAxis(
                                         firstPt.timestampSec,
-                                        prefs.usePersianDigits,
-                                        includeTime = showTime,
+                                        isFa = isFa,
+                                        usePersianDigits = prefs.usePersianDigits,
+                                        timeOnly = showTime,
                                         includeYear = showYear
                                     ),
                                     style = MaterialTheme.typography.labelSmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
                                 Text(
-                                    text = NumberFormatters.formatChartJalaliDate(
+                                    text = ChartDateFormat.formatAxis(
                                         midTs,
-                                        prefs.usePersianDigits,
-                                        includeTime = showTime,
+                                        isFa = isFa,
+                                        usePersianDigits = prefs.usePersianDigits,
+                                        timeOnly = showTime,
                                         includeYear = showYear
                                     ),
                                     style = MaterialTheme.typography.labelSmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.75f)
                                 )
                                 Text(
-                                    text = NumberFormatters.formatChartJalaliDate(
+                                    text = ChartDateFormat.formatAxis(
                                         lastPt.timestampSec,
-                                        prefs.usePersianDigits,
-                                        includeTime = showTime,
+                                        isFa = isFa,
+                                        usePersianDigits = prefs.usePersianDigits,
+                                        timeOnly = showTime,
                                         includeYear = showYear
                                     ),
                                     style = MaterialTheme.typography.labelSmall,
@@ -594,7 +613,7 @@ fun AssetDetailSheet(
                 if (asset.disputed) add(strings.disputedLabel)
                 else if (asset.singleSource && historySourceLabel.isEmpty()) add(strings.singleSourceLabel)
             }
-            // The provider label is generated dynamically ("Calculated Median (Frankfurter + …)"), so it is
+            // The provider label is generated dynamically ("Calculated Median (Wallex+Bitpin)"), so it is
             // mapped to a fixed short label here; a status note next to it would only make the pill
             // narrower than the text it has to hold. The notes are already shown as badges above.
             val baseSource = ProviderLabels.short(

@@ -141,16 +141,16 @@ The screenshots below were taken in the black **AMOLED** theme:
 <a id="features"></a>
 ## ✨ Features
 
-### 📊 1. 33 assets in 4 categories
+### 📊 1. 31 assets in 4 categories
 | Category | Count | Assets (symbol) | Unit and source |
 | :--- | :---: | :--- | :--- |
-| **Currencies** | **14** | US dollar (`USD`), euro (`EUR`), UAE dirham (`AED`), British pound (`GBP`), Kuwaiti dinar (`KWD`), Turkish lira (`TRY`), Canadian dollar (`CAD`), Swiss franc (`CHF`), Chinese yuan (`CNY`), Australian dollar (`AUD`), Japanese yen (`JPY`), Saudi riyal (`SAR`), Iraqi dinar (`IQD`), Afghan afghani (`AFN`) | Toman • Free-market dollar from `TGJU` (and, if unavailable, the median Tether price on `Wallex`/`Bitpin`/`Nobitex`); other currencies from `TGJU` or a `Frankfurter (ECB)`/`Currency-API`/`Open-ER` cross rate × dollar |
-| **Gold and coins** | **9** | 18K gold (`GRAM`), 24K gold (`GRAM24`), mesghal (`MESGHAL`), Emami coin (`SEKE`), Bahar Azadi coin (`BAHAR`), half coin (`HALF`), quarter coin (`QUARTER`), gram coin (`GERAMI`), global ounce (`XAU`) | Toman • Ounce from `Gold-API`, `Binance` (PAXG), `Currency-API` and `TGJU`; gold and coins from `TGJU` (18K and 24K gold and mesghal, when it is unavailable, from ounce × dollar). Gold and coin prices are compared against an `XAU × USD` benchmark and get a "check unit" label above a 20% deviation |
-| **Crude oil** | **2** | Brent (`BRENT`) and West Texas Intermediate (`WTI`) | US dollars per barrel (`USD/bbl`) from `Yahoo Finance`, `CNBC` and, if a key is configured, `EIA`; an estimated Toman equivalent only when a valid dollar rate is available |
-| **Cryptocurrencies** | **8** | Tether (`USDT`, labelled `$1 peg`), Bitcoin (`BTC`), Ethereum (`ETH`), Toncoin (`TON`), Solana (`SOL`), `BNB`, XRP (`XRP`), Dogecoin (`DOGE`) | Toman • Tether from `Wallex`, `Bitpin` and `Nobitex`; the rest from `Wallex`, `Bitpin` and the `Binance` dollar price × Tether |
+| **Currencies** | **14** | US dollar (`USD`), euro (`EUR`), UAE dirham (`AED`), British pound (`GBP`), Kuwaiti dinar (`KWD`), Turkish lira (`TRY`), Canadian dollar (`CAD`), Swiss franc (`CHF`), Chinese yuan (`CNY`), Australian dollar (`AUD`), Japanese yen (`JPY`), Saudi riyal (`SAR`), Iraqi dinar (`IQD`), Afghan afghani (`AFN`) | Toman • Free-market dollar from `TGJU` (and, if unavailable, the median Tether price on `Wallex`/`Bitpin`/`Nobitex`); other currencies from `TGJU` only (no foreign FX cross rate) |
+| **Gold and coins** | **9** | 18K gold (`GRAM`), 24K gold (`GRAM24`), mesghal (`MESGHAL`), Emami coin (`SEKE`), Bahar Azadi coin (`BAHAR`), half coin (`HALF`), quarter coin (`QUARTER`), gram coin (`GERAMI`), global ounce (`XAU`) | Toman • Ounce from `TGJU` (`ons`, with `PAXG` on `Nobitex`/`Bitpin` as the gold-token fallback); gold and coins from `TGJU` (18K and 24K gold and mesghal, when it is unavailable, from ounce × dollar). Gold and coin prices are compared against an `XAU × USD` benchmark and get a "check unit" label above a 20% deviation |
+| **Crude oil** | **1** | Brent (`BRENT`) | US dollars per barrel (`USD/bbl`) from `TGJU` (`oil_brent`); an estimated Toman equivalent only when a valid dollar rate is available. WTI was removed: no Iranian source publishes a live WTI price |
+| **Cryptocurrencies** | **7** | Tether (`USDT`, labelled `$1 peg`), Bitcoin (`BTC`), Ethereum (`ETH`), Solana (`SOL`), `BNB`, XRP (`XRP`), Dogecoin (`DOGE`) | Toman • from `Wallex`, `Bitpin` and `Nobitex` (Toman pairs; dollar price from their USDT pairs). Toncoin was removed: no Iranian exchange trades it |
 
 ### 🔍 2. Sources, price spread and data freshness
-- **Sources:** `TGJU`, `Wallex`, `Bitpin`, `Nobitex`, `Binance`, `Frankfurter (ECB)`, `Currency-API`, `Open-ER`, `Gold-API`, `Yahoo Finance`, `CNBC`, `EIA` (optional) and `CoinGecko` (only for crypto history, when `Binance` data is not enough).
+- **Sources (Iranian only):** `TGJU`, `Wallex`, `Bitpin` and `Nobitex`. No foreign price host is contacted (no Binance, CoinGecko, Frankfurter, Currency-API, Open-ER, Gold-API, Yahoo Finance, CNBC or EIA); GitHub/jsDelivr are used only for the signed live config and the updater.
 - **Consensus between sources:** with three or more sources, the median price is shown and sources more than **3%** away from the median are dropped. If exactly **two** sources are active and they are more than 3% away from their mean, the primary source's rate is shown and the asset is labelled `disputed`; the same label is applied when, out of three or more sources, fewer than two remain in agreement. The 3% threshold for currencies and crypto can be changed from the live config.
 - **Comparison badge on the card:** for the dollar, Tether, euro and 18K gold (selectable in settings), the difference between two sources is shown in Toman (for example `Wallex +300 vs TGJU`), and the badge is highlighted when the difference is above `0.5%`. This badge is display-only and does not change the price.
 - **Per-asset source details:** the list of accepted and rejected sources, the **source's published time**, the **fetch time** and the rejection reason (stale, invalid, large deviation, no data, source error).
@@ -159,7 +159,11 @@ The screenshots below were taken in the black **AMOLED** theme:
 
 ### 📈 3. Charts and history
 - **4 ranges and 2 modes:** `24H`, `7D`, `1M` and `1Y`, as **line** or **bar**, with touch on data points showing **Jalali** date and time.
-- **Dollar, currencies and gold on the 24H range:** `TGJU` has no intraday dollar history, so the Toman base of these charts is the Tether/Toman candles from `Wallex` or `Nobitex`. The chart's source is honestly labelled "`USDT (Wallex)`" or "`USDT (Nobitex)`", and the live free-market dollar price is not appended to the end of this series. Multi-day ranges use the daily `TGJU` table.
+- **Currencies, gold, coins and Brent on the 24H range:** drawn from every tick `TGJU` recorded today (`today-table-data`), at the Tehran time it was recorded, thinned to at most four real ticks per 5 minutes (first, lowest, highest, last) so the day's extremes survive; the ounce in Toman is each `ons` tick × the `TGJU` dollar in effect at that time. Hours the source does not cover are filled from prices this phone itself saw on live refreshes (labelled "This device"). Nothing is interpolated and no fake "now" point is added. Multi-day ranges use the daily `TGJU` table.
+- **Crypto charts:** `Wallex` candles, else `Nobitex`, each stamped at its bar's **close** time (the open bar at the fetch time).
+- **High / low:** the range high and low are the highest and lowest prices the source actually recorded (daily or bar highs/lows), not the highest close.
+- **Reliable after the background:** a failed, empty or cancelled reload never replaces a chart that was showing; the last good series stays until a good one arrives, and the open chart reloads when the app returns to the foreground.
+- **Tehran clock and Jalali calendar:** every chart tooltip shows the Jalali date and Tehran time (`14 Azar 1405, 11:05`), whatever the phone's time zone.
 - **Cleanup (`HistoryNormalizer`):** only single-point spikes that immediately revert are removed, and sustained market jumps are kept; gap detection is not run on series with fewer than 5 points. If data is stale or insufficient, the sparkline and percentage change are hidden so a misleading `0.0%` is not shown.
 - **Free-market dollar vs. Tether spread:** the `USD` and `USDT` detail sheets have a section for the percentage spread between the free-market dollar and Tether. These samples are recorded **only on this phone**, from refreshes in which both rates were fresh, not `disputed`, and the dollar came directly from `TGJU`; until enough data has been collected, "Collecting data" is shown.
 
@@ -245,7 +249,6 @@ CERT_SHA256=<your_release_cert_sha256> \
 - **Before a user-facing release, bump `version.txt`** in a commit on `main`. A `v*` tag must match `version.txt` or the release job fails. Releases are titled `Nerkhnama v<versionName> (Build <versionCode>)`.
 
 ### Optional build properties
-- `EIA_API_KEY` / `-PeiaApiKey=...` — enables the U.S. EIA Brent/WTI source.
 - `LIVE_CONFIG_PUBLIC_KEYS` / `-PliveConfigPublicKeys=...` — overrides the `gradle/live-config-keys.properties` trust store for forks.
 
 ### Publish policy

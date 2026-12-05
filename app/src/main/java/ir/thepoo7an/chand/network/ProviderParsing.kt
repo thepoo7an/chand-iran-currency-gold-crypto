@@ -1,5 +1,7 @@
 package ir.thepoo7an.chand.network
 
+import ir.thepoo7an.chand.model.AssetHistoryPoint
+import ir.thepoo7an.chand.model.TimeRange
 import org.json.JSONObject
 import java.text.SimpleDateFormat
 import java.util.Locale
@@ -98,12 +100,108 @@ internal object ProviderParsing {
                         if (numeric != null && numeric > 0L) {
                             return if (numeric < 10_000_000_000L) numeric * 1000L else numeric
                         }
-                        FinancialApiService.parseIsoTimestampMillis(trimmed)?.let { return it }
+                        parseIsoTimestampMillis(trimmed)?.let { return it }
                         parseTgjuTimestampMillis(trimmed)?.let { return it }
                     }
                 }
             }
         }
         return 0L
+    }
+
+    /** An ISO-8601 instant (`2026-12-04T07:34:12Z`, offsets and fractions allowed) or `yyyy-MM-dd HH:mm:ss` UTC. */
+    fun parseIsoTimestampMillis(raw: String?): Long? {
+        if (raw.isNullOrBlank()) return null
+        val normalized = raw.trim()
+            .replace(Regex("\\.\\d+"), "")
+            .replace("Z", "+0000")
+            .replace(Regex("([+-]\\d{2}):(\\d{2})$"), "$1$2")
+        val patterns = listOf("yyyy-MM-dd'T'HH:mm:ssZ", "yyyy-MM-dd HH:mm:ss")
+        for (pattern in patterns) {
+            val sdf = SimpleDateFormat(pattern, Locale.US).apply { timeZone = TimeZone.getTimeZone("UTC") }
+            val parsed = runCatching { sdf.parse(normalized)?.time }.getOrNull()
+            if (parsed != null && parsed > 0L) return parsed
+        }
+        return null
+    }
+
+    /** Length of one UDF bar for a resolution string (`60`, `240`, `D`, `1D`), in seconds; 0 when unknown. */
+    fun udfBarSeconds(resolution: String): Long = when (resolution.trim().uppercase(Locale.US)) {
+        "1" -> 60L
+        "5" -> 300L
+        "15" -> 900L
+        "30" -> 1_800L
+        "60" -> 3_600L
+        "120" -> 7_200L
+        "180" -> 10_800L
+        "240" -> 14_400L
+        "D", "1D" -> 86_400L
+        "W", "1W" -> 604_800L
+        else -> 0L
+    }
+
+    /**
+     * Parses a UDF payload (`{"s":"ok","t":[…],"o":[…],"h":[…],"l":[…],"c":[…]}`) for a chart.
+     *
+     * Each close is stamped at the time it was observed: the end of its bar (`t` is the bar's **open** time),
+     * and the still-open last bar at [fetchedAtSec] (its close is the last trade up to that moment). The
+     * [UdfSeries.highestHigh] / [UdfSeries.lowestLow] are the real extremes of the bars (`h` / `l`), so a range
+     * high is the highest trade the exchange recorded, not the highest close. Prices are divided by [divisor].
+     */
+    fun parseUdfSeries(
+        raw: String,
+        divisor: Double,
+        barSeconds: Long,
+        fetchedAtSec: Long,
+        spikeThresholdPct: Double = MarketValidationConfig.HISTORY_SPIKE_THRESHOLD_PCT
+    ): UdfSeries = runCatching {
+        val obj = JSONObject(raw)
+        if (obj.optString("s") != "ok" || divisor <= 0.0) return UdfSeries.EMPTY
+        val tArr = obj.optJSONArray("t") ?: return UdfSeries.EMPTY
+        val cArr = obj.optJSONArray("c") ?: return UdfSeries.EMPTY
+        val hArr = obj.optJSONArray("h")
+        val lArr = obj.optJSONArray("l")
+        val count = minOf(tArr.length(), cArr.length())
+        val points = ArrayList<AssetHistoryPoint>(count)
+        var highest: Double? = null
+        var lowest: Double? = null
+        for (i in 0 until count) {
+            val openSec = tArr.optLong(i)
+            val close = parseNumeric(cArr.optString(i)) ?: cArr.optDouble(i, -1.0)
+            if (openSec <= 0L || !close.isFinite() || close <= 0.0) continue
+            val closeSec = if (barSeconds > 0L && fetchedAtSec > 0L) {
+                minOf(openSec + barSeconds, fetchedAtSec).coerceAtLeast(openSec)
+            } else {
+                openSec
+            }
+            points.add(AssetHistoryPoint(closeSec, close / divisor))
+            val h = hArr?.let { parseNumeric(it.optString(i)) ?: it.optDouble(i, -1.0) }
+            if (h != null && h.isFinite() && h > 0.0) highest = maxOf(highest ?: h, h)
+            val l = lArr?.let { parseNumeric(it.optString(i)) ?: it.optDouble(i, -1.0) }
+            if (l != null && l.isFinite() && l > 0.0) lowest = minOf(lowest ?: l, l)
+        }
+        val normalized = HistoryNormalizer.normalize(points, spikeThresholdPct = spikeThresholdPct)
+        if (normalized.isEmpty()) return UdfSeries.EMPTY
+        val closeMax = normalized.maxOf { it.priceToman }
+        val closeMin = normalized.minOf { it.priceToman }
+        UdfSeries(
+            points = normalized,
+            highestHigh = maxOf(closeMax, (highest ?: closeMax * divisor) / divisor),
+            lowestLow = minOf(closeMin, (lowest ?: closeMin * divisor) / divisor)
+        )
+    }.getOrDefault(UdfSeries.EMPTY)
+
+    /** The UDF resolution a [TimeRange] asks for on Wallex / Nobitex. */
+    fun udfResolutionFor(range: TimeRange): String = range.nobitexResolution
+}
+
+/** A UDF chart series with the real bar extremes (see [ProviderParsing.parseUdfSeries]). */
+data class UdfSeries(
+    val points: List<AssetHistoryPoint>,
+    val highestHigh: Double?,
+    val lowestLow: Double?
+) {
+    companion object {
+        val EMPTY = UdfSeries(emptyList(), null, null)
     }
 }

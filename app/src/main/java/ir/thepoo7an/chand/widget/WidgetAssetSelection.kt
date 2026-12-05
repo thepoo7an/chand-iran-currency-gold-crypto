@@ -14,7 +14,7 @@ import ir.thepoo7an.chand.model.MarketAsset
 object WidgetAssetSelection {
 
     val GLANCE_DEFAULTS = listOf("USD", "USDT", "GOLD_18K", "COIN_EMAMI", "BTC", "EUR", "ETH", "COIN_HALF")
-    val CRYPTO_DEFAULTS = listOf("BTC", "ETH", "USDT", "TON", "SOL")
+    val CRYPTO_DEFAULTS = listOf("BTC", "ETH", "USDT", "SOL")
     val TICKER_DEFAULTS = listOf("USD", "USDT", "GOLD_18K")
 
     fun hero(assets: List<MarketAsset>, prefs: AppPreferences): MarketAsset? =

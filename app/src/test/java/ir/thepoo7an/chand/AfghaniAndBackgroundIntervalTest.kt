@@ -90,10 +90,7 @@ class AfghaniAndBackgroundIntervalTest {
         val afn = MarketPriceMapper.mapFiatAsset(
             spec = MarketPriceMapper.SUPPORTED_FIATS.first { it.id == "AFN" },
             usdToman = usdToman,
-            usdChangePct = 0.0,
             tgjuQuote = quotes.getValue("price_afn"),
-            fxPerUsd = OPEN_ER_AFN_PER_USD,
-            usdtSpark = emptyList(),
             nowMillis = CAPTURE_MILLIS
         )
         assertNotNull(afn)

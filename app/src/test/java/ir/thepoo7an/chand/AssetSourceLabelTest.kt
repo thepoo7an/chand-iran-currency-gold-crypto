@@ -30,8 +30,8 @@ import org.robolectric.annotation.Config
 
 /**
  * The provider attribution is generated dynamically by the network layer
- * (`"Calculated Median (Frankfurter + Currency-API)"`), so it used to be cut to
- * `"Calculated Median (Frank…"` inside the source pill. The pill must always show the fixed short
+ * (`"Calculated Median (Wallex+Bitpin+Nobitex)"`), so it used to be cut to
+ * `"Calculated Median (Wall…"` inside the source pill. The pill must always show the fixed short
  * label in full at 320dp, in both directions.
  */
 @RunWith(RobolectricTestRunner::class)
@@ -100,10 +100,10 @@ class AssetSourceLabelTest {
 
     @Test
     fun `the calculated median renders as the fixed short label in English`() {
-        render(AppLanguage.EN, euro("Calculated Median (Frankfurter + Currency-API)"))
+        render(AppLanguage.EN, euro("Calculated Median (Wallex+Bitpin+Nobitex)"))
 
         val tag = "stat_pill_value_${EnStrings.sourceLabel}"
-        assertEquals("Median (ECB)", textOf(tag))
+        assertEquals("Median", textOf(tag))
 
         val bounds = composeRule.onNodeWithTag(tag, useUnmergedTree = true).getUnclippedBoundsInRoot()
         assertTrue("the label must stay on screen at 320dp, was $bounds", bounds.right <= 320.dp)
@@ -112,10 +112,10 @@ class AssetSourceLabelTest {
 
     @Test
     fun `the calculated median renders as the fixed short label in Persian`() {
-        render(AppLanguage.FA, euro("Calculated Median (Frankfurter + Currency-API)"))
+        render(AppLanguage.FA, euro("Calculated Median (Wallex+Bitpin+Nobitex)"))
 
         val tag = "stat_pill_value_${FaStrings.sourceLabel}"
-        assertEquals("میانگین (ECB)", textOf(tag))
+        assertEquals("میانه", textOf(tag))
 
         val bounds = composeRule.onNodeWithTag(tag, useUnmergedTree = true).getUnclippedBoundsInRoot()
         assertTrue("the label must stay on screen at 320dp, was $bounds", bounds.right <= 320.dp)
@@ -123,7 +123,7 @@ class AssetSourceLabelTest {
     }
 
     @Test
-    fun `a non-ECB median keeps its own short label`() {
+    fun `a two-exchange median gets the same short label`() {
         render(AppLanguage.EN, euro("Calculated Median (Wallex + Nobitex)"))
 
         assertEquals("Median", textOf("stat_pill_value_${EnStrings.sourceLabel}"))

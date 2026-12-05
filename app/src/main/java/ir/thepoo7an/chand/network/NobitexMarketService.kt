@@ -155,6 +155,51 @@ class NobitexMarketService(
         }
     }
 
+    /**
+     * A chart series for [symbol] (Toman for a Rial pair): closes stamped at their bar's close time and the
+     * bars' real high/low (see [ProviderParsing.parseUdfSeries]).
+     */
+    suspend fun fetchUdfSeries(
+        symbol: String,
+        range: TimeRange,
+        fromSec: Long,
+        toSec: Long,
+        category: AssetCategory = AssetCategory.CRYPTO,
+        spikeThresholdPct: Double = MarketValidationConfig.spikeThresholdPct(category, range)
+    ): UdfSeries {
+        val resolution = range.nobitexResolution
+        val template = LiveConfigRegistry.currentConfig().endpoints.nobitexUdfUrlTemplate
+        val url = if (template.isNotBlank()) {
+            template.replace("{symbol}", symbol)
+                .replace("{resolution}", resolution)
+                .replace("{from}", fromSec.toString())
+                .replace("{to}", toSec.toString())
+        } else {
+            "$DEFAULT_UDF_URL?symbol=$symbol&resolution=$resolution&from=$fromSec&to=$toSec"
+        }
+        val raw = when (
+            val outcome = NetworkConfig.executeGetWithRetry(
+                client = client,
+                url = url,
+                profile = NetworkConfig.RequestProfile.HISTORY,
+                providerId = ProviderHealth.NOBITEX,
+                health = health
+            )
+        ) {
+            is NetworkOutcome.Success -> outcome.data
+            is NetworkOutcome.HttpError, is NetworkOutcome.Failure -> return UdfSeries.EMPTY
+        }
+        return ProviderParsing.parseUdfSeries(
+            raw = raw,
+            divisor = udfDivisorFor(symbol),
+            barSeconds = ProviderParsing.udfBarSeconds(resolution),
+            fetchedAtSec = System.currentTimeMillis() / 1000L,
+            spikeThresholdPct = spikeThresholdPct
+        ).also { series ->
+            health?.recordParsedPayload(ProviderHealth.NOBITEX, raw, usable = series.points.isNotEmpty())
+        }
+    }
+
     companion object {
         /** Documented v3 order book (`apidocs.nobitex.ir`), same host as stats and UDF history. */
         const val DEFAULT_ORDERBOOK_URL_PREFIX = "https://apiv2.nobitex.ir/v3/orderbook/"

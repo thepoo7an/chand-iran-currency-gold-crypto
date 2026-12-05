@@ -35,7 +35,11 @@ import ir.thepoo7an.chand.network.RemoteConfigService
 import ir.thepoo7an.chand.util.AppLog
 import ir.thepoo7an.chand.network.RemoteConfigSyncResult
 import ir.thepoo7an.chand.widget.WidgetSyncCoordinator
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
+import ir.thepoo7an.chand.model.AssetCategory
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.Flow
@@ -68,6 +72,12 @@ class MarketRepository(
     private val providerHealth: ProviderHealthRegistry? = ProviderHealth.registry,
     /** On-device USD/USDT pairs for the spread chart; written only from live refreshes. */
     val spreadStore: SpreadSampleStore = SpreadSampleStore { File(context.filesDir, "spread_samples.json") },
+    /**
+     * On-device record of the prices live refreshes published (source time + price per asset, last 26 hours):
+     * the row sparklines of assets without a same-instrument source series, and the part of a 24H chart the
+     * source's intraday data does not cover. Written only from live refreshes.
+     */
+    val priceSampleStore: PriceSampleStore = PriceSampleStore { File(context.filesDir, "price_samples.json") },
     /** Redraws every home-screen widget. Replaceable only so tests can observe when it runs. */
     private val widgetUpdater: suspend () -> Unit = { WidgetSyncCoordinator.updateAllWidgets(context) },
     /** Runs widget redraws the caller chose not to wait for; lives as long as the repository. */
@@ -139,8 +149,15 @@ class MarketRepository(
         if (result.isLive && result.assets.isNotEmpty()) {
             // Gold/coin quotes are cross-checked against the XAU/USD benchmark before anything is
             // published: a unit mix-up must be visible, never silently displayed as a real price.
-            val verifiedAssets = GoldUnitBenchmark.flagUnitMixups(result.assets)
+            val checkedAssets = GoldUnitBenchmark.flagUnitMixups(result.assets)
                 .map { it.copy(servedFromCacheAtMillis = 0L) }
+            // Record what this refresh observed, then give every row without a source series its own recorded
+            // 24h line. A row whose series could not be fetched keeps the line it showed (never blanked).
+            val nowSec = clockMillis() / 1000L
+            val samples = runCatching { priceSampleStore.record(checkedAssets, nowSec) }
+                .onFailure { AppLog.w("Could not record price samples", it) }
+                .getOrElse { priceSampleStore.cached().orEmpty() }
+            val verifiedAssets = PriceSamplePolicy.withSparklines(checkedAssets, samples, cachedAssetsById, nowSec)
             val snapshot = CachedMarketSnapshot(
                 assets = verifiedAssets,
                 updatedAtMillis = result.fetchedAtMillis,
@@ -224,6 +241,16 @@ class MarketRepository(
         )
     }
 
+    /**
+     * The chart series of [asset] over [range].
+     *
+     * Reliability rules (the "charts disappear after the app was in the background" bug):
+     * - a fresh series replaces the cached one only when it carries at least two real points;
+     * - when the fetch fails, comes back empty, or is cancelled underneath this caller (a shared in-flight
+     *   request another screen gave up on), the last good cached series is returned, whatever its age;
+     * - for 24H, this device's own recorded observations ([priceSampleStore]) fill the hours the source's
+     *   intraday data does not cover (crypto candles already cover the whole day and are used alone).
+     */
     suspend fun fetchHistory(
         asset: MarketAsset,
         range: TimeRange,
@@ -231,59 +258,73 @@ class MarketRepository(
     ): AssetHistoryResult = withContext(Dispatchers.IO) {
         val cacheFile = File(historyCacheDir, "${asset.id}_${range.name}.json")
         val ttlMillis = if (range == TimeRange.H24) HISTORY_H24_CACHE_TTL_MS else HISTORY_MULTI_DAY_CACHE_TTL_MS
-        val cached = readHistoryCache(cacheFile)
+        val cached = readHistoryCache(cacheFile)?.takeIf { it.isRealData }?.let { c ->
+            c.copy(points = HistoryNormalizer.normalize(points = c.points, category = asset.category, range = range))
+        }?.takeIf { it.points.size >= 2 }
 
-        if (!forceRefresh && cached != null && cached.isRealData) {
-            val normalizedCached = cached.copy(
-                points = HistoryNormalizer.normalize(
-                    points = cached.points,
-                    category = asset.category,
-                    range = range
-                )
-            )
-            if (normalizedCached.points.size >= 2) {
-                val age = clockMillis() - normalizedCached.cachedAtMillis
-                if (age in 0..ttlMillis) {
-                    return@withContext normalizedCached
-                }
+        if (!forceRefresh && cached != null) {
+            val age = clockMillis() - cached.cachedAtMillis
+            if (age in 0..ttlMillis) {
+                return@withContext withRecordedSamples(asset, range, cached)
             }
         }
 
         val dedupeKey = "${asset.id}|${range.name}"
-        historyDeduplicator.execute(dedupeKey) {
-            val freshRaw = remote.fetchAssetHistory(asset, range)
-            val fresh = if (freshRaw.isRealData) {
-                freshRaw.copy(
-                    points = HistoryNormalizer.normalize(
-                        points = freshRaw.points,
-                        category = asset.category,
-                        range = range
+        val fresh: AssetHistoryResult? = try {
+            historyDeduplicator.execute(dedupeKey) {
+                val freshRaw = remote.fetchAssetHistory(asset, range)
+                if (freshRaw.isRealData) {
+                    freshRaw.copy(
+                        points = HistoryNormalizer.normalize(
+                            points = freshRaw.points,
+                            category = asset.category,
+                            range = range
+                        )
                     )
-                )
-            } else {
-                freshRaw
-            }
-            if (fresh.isRealData && fresh.points.size >= 2) {
-                val toSave = fresh.copy(cachedAtMillis = clockMillis())
-                writeHistoryCache(cacheFile, toSave)
-                return@execute toSave
-            }
-
-            if (cached != null && cached.isRealData) {
-                val normalizedCached = cached.copy(
-                    points = HistoryNormalizer.normalize(
-                        points = cached.points,
-                        category = asset.category,
-                        range = range
-                    )
-                )
-                if (normalizedCached.points.size >= 2) {
-                    return@execute normalizedCached
+                } else {
+                    freshRaw
                 }
             }
-
-            fresh
+        } catch (ce: CancellationException) {
+            // Our own cancellation propagates; a shared request cancelled by its other waiter is a failure.
+            currentCoroutineContext().ensureActive()
+            AppLog.w("History request for ${asset.id} ${range.name} was cancelled underneath; using the last good series")
+            null
+        } catch (t: Throwable) {
+            AppLog.w("History request for ${asset.id} ${range.name} failed; using the last good series", t)
+            null
         }
+
+        if (fresh != null && fresh.isRealData && fresh.points.size >= 2) {
+            val toSave = fresh.copy(cachedAtMillis = clockMillis())
+            writeHistoryCache(cacheFile, toSave)
+            return@withContext withRecordedSamples(asset, range, toSave)
+        }
+        if (cached != null) {
+            return@withContext withRecordedSamples(asset, range, cached)
+        }
+        withRecordedSamples(asset, range, fresh ?: AssetHistoryResult(points = emptyList(), sourceLabel = "", isRealData = false))
+    }
+
+    /** Adds this device's recorded observations to a 24H series (see [fetchHistory]). */
+    private suspend fun withRecordedSamples(
+        asset: MarketAsset,
+        range: TimeRange,
+        result: AssetHistoryResult
+    ): AssetHistoryResult {
+        if (range != TimeRange.H24) return result
+        if (asset.category == AssetCategory.CRYPTO && result.points.size >= 2) return result
+        val nowSec = clockMillis() / 1000L
+        val samples = priceSampleStore.cached() ?: runCatching { priceSampleStore.load(nowSec) }.getOrDefault(emptyMap())
+        val recorded = PriceSamplePolicy.pointsFor(samples, asset.id, nowSec)
+        if (recorded.isEmpty()) return result
+        val merged = PriceSamplePolicy.mergeIntoHistory(result.points, recorded)
+        if (merged.size == result.points.size) return result
+        return result.copy(
+            points = merged,
+            sourceLabel = if (result.points.isEmpty()) DEVICE_SAMPLES_LABEL else result.sourceLabel,
+            isRealData = merged.isNotEmpty()
+        )
     }
 
     private fun readHistoryCache(file: File): AssetHistoryResult? = runCatching {
@@ -444,6 +485,9 @@ class MarketRepository(
 
     companion object {
         const val HISTORY_H24_CACHE_TTL_MS = 3L * 60L * 1000L
+
+        /** Source label of a 24H series made only of this device's recorded observations. */
+        const val DEVICE_SAMPLES_LABEL = "Device"
         const val HISTORY_MULTI_DAY_CACHE_TTL_MS = 20L * 60L * 1000L
     }
 }

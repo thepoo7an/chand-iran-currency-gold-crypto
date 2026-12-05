@@ -4,7 +4,6 @@ import ir.thepoo7an.chand.model.AssetCategory
 import ir.thepoo7an.chand.model.DataFreshness
 import ir.thepoo7an.chand.model.MarketAsset
 import ir.thepoo7an.chand.network.BitpinMarketService
-import ir.thepoo7an.chand.network.FinancialApiService
 import ir.thepoo7an.chand.network.MarketPriceMapper
 import ir.thepoo7an.chand.network.NobitexMarketService
 import ir.thepoo7an.chand.network.MarketRemoteDataSource
@@ -97,7 +96,7 @@ class Stage2MarketReliabilityTest {
     }
 
     @Test
-    fun `parseWallex Bitpin Binance and history parsers extract quotes and series cleanly`() {
+    fun `parseWallex Bitpin and history parsers extract quotes and series cleanly`() {
         val now = 1_741_000_000_000L
         val wallexJson = """
             {
@@ -132,22 +131,6 @@ class Stage2MarketReliabilityTest {
         """.trimIndent()
         val bitpin = BitpinMarketService.parseQuotesPayload(bitpinJson, now)
         assertEquals(71_300.0, bitpin["USDT"]?.priceToman ?: 0.0, 0.01)
-
-        val binanceJson = """
-            [
-              {
-                "symbol": "BTCUSDT",
-                "lastPrice": "91000.0",
-                "priceChangePercent": "1.8",
-                "highPrice": "92000.0",
-                "lowPrice": "89500.0",
-                "closeTime": ${now - 60_000L}
-              }
-            ]
-        """.trimIndent()
-        val binance = MarketRemoteDataSource.parseBinanceQuotesPayload(binanceJson, now)
-        assertEquals(91_000.0, binance["BTC"]?.priceUsd ?: 0.0, 0.01)
-        assertEquals(now - 60_000L, binance["BTC"]?.timestampMillis)
 
         val udfJson = """{"s":"ok","t":[100,200],"c":["710000","715000"]}"""
         val nobitexPts = NobitexMarketService.parseUdfPayload(udfJson)
@@ -211,7 +194,6 @@ class Stage2MarketReliabilityTest {
             usdtChangePct = 0.0,
             wallex = MarketPriceMapper.ExchangeQuote(priceToman = 6_400_000_000.0, priceUsd = 90_000.0, changePct = 1.0, timestampMillis = now),
             bitpin = MarketPriceMapper.ExchangeQuote(priceToman = 7_100_000_000.0, priceUsd = 90_000.0, changePct = 1.0, timestampMillis = now),
-            binance = null,
             nobitexUsdtToman = null,
             sparkInput = emptyList(),
             nowMillis = now
@@ -223,26 +205,24 @@ class Stage2MarketReliabilityTest {
         assertFalse(btcDisputed.singleSource)
         assertEquals("Wallex", btcDisputed.sourceLabel)
 
+        // Fiat currencies have a single Iranian source (TGJU); there is no foreign FX rate to dispute it.
         val eurSpec = MarketPriceMapper.SUPPORTED_FIATS.first { it.id == "EUR" }
-        val eurDisputed = MarketPriceMapper.mapFiatAsset(
+        val eur = MarketPriceMapper.mapFiatAsset(
             spec = eurSpec,
             usdToman = 70_000.0,
-            usdChangePct = 0.0,
             tgjuQuote = MarketPriceMapper.TgjuQuote(
-                priceToman = 82_000.0, // >3% spread vs 70000/0.92 = 76086.95
+                priceToman = 82_000.0,
                 openToman = null,
                 changeToman = 0.0,
                 changePct = 0.0,
                 timestampMillis = now
             ),
-            fxPerUsd = 0.92,
-            usdtSpark = emptyList(),
             nowMillis = now
         )
-        assertNotNull(eurDisputed)
-        assertEquals(82_000.0, eurDisputed!!.priceToman, 0.01)
-        assertTrue(eurDisputed.disputed)
-        assertFalse(eurDisputed.singleSource)
+        assertNotNull(eur)
+        assertEquals(82_000.0, eur!!.priceToman, 0.01)
+        assertFalse(eur.disputed)
+        assertTrue(eur.singleSource)
     }
 
     @Test
@@ -255,7 +235,6 @@ class Stage2MarketReliabilityTest {
             usdtChangePct = 0.0,
             wallex = MarketPriceMapper.ExchangeQuote(priceToman = 10_500_000.0, priceUsd = 150.0, changePct = 2.0, timestampMillis = now),
             bitpin = null,
-            binance = null,
             nobitexUsdtToman = null,
             sparkInput = emptyList(),
             nowMillis = now
@@ -318,29 +297,14 @@ class Stage2MarketReliabilityTest {
             usdtChangePct = resolved.usdtChangePct,
             wallex = null,
             bitpin = null,
-            binance = MarketPriceMapper.ExchangeQuote(priceToman = null, priceUsd = 90_000.0, changePct = 1.0, timestampMillis = now),
             nobitexUsdtToman = null,
             sparkInput = emptyList(),
             nowMillis = now,
             usdtBasisFreshness = resolved.usdtFreshness,
             usdtSourceTimestampMillis = resolved.usdtSourceTimestampMillis
         )
-        assertNotNull(btc)
-        // Binance quote is LIVE (now), but usdtToman is CACHED -> stalest input wins!
-        assertEquals(DataFreshness.CACHED, btc!!.freshness)
-
-        val eur = MarketPriceMapper.mapFiatAsset(
-            spec = MarketPriceMapper.SUPPORTED_FIATS.first { it.id == "EUR" },
-            usdToman = resolved.usdToman,
-            usdChangePct = resolved.usdChangePct,
-            tgjuQuote = null,
-            fxPerUsd = 0.92,
-            usdtSpark = emptyList(),
-            nowMillis = now,
-            usdBasisFreshness = resolved.usdFreshness,
-            usdSourceTimestampMillis = resolved.usdSourceTimestampMillis
-        )
-        assertEquals(DataFreshness.CACHED, eur!!.freshness)
+        // No Iranian exchange quoted BTC: there is no foreign quote to multiply by the cached USDT rate.
+        assertNull(btc)
     }
 
     @Test
@@ -379,6 +343,14 @@ class Stage2MarketReliabilityTest {
 
         val goldAssets = MarketPriceMapper.mapGoldAssets(
             tgju = mapOf(
+                // TGJU's ounce in USD (the ajax parser divides by 10).
+                "ons" to MarketPriceMapper.TgjuQuote(
+                    priceToman = onsUsd / 10.0,
+                    openToman = null,
+                    changeToman = 0.0,
+                    changePct = 0.0,
+                    timestampMillis = now - 30_000L
+                ),
                 "sekee" to MarketPriceMapper.TgjuQuote(
                     priceToman = emamiMarket,
                     openToman = 74_000_000.0,
@@ -393,13 +365,8 @@ class Stage2MarketReliabilityTest {
             usdChangePct = 0.0,
             usdBasisFreshness = DataFreshness.LIVE,
             usdSourceTimestampMillis = now,
-            goldSpotCandidates = listOf(
-                MarketPriceMapper.PriceCandidate("GoldAPI", onsUsd, isPrimary = true, timestampMillis = now - 30_000L)
-            ),
             paxgQuote = null,
             tgjuGoldRecent = emptyList(),
-            goldSpark = emptyList(),
-            usdtSpark = emptyList(),
             cachedAssetsById = mapOf("COIN_HALF" to cachedHalf),
             nowMillis = now
         )
@@ -427,16 +394,5 @@ class Stage2MarketReliabilityTest {
         assertNull(quarter.bubbleToman)
         assertNotNull(quarter.intrinsicValueToman)
         assertTrue(abs((quarter.intrinsicValueToman ?: 0.0) - (2.033 * 0.900) * gram24) < 1.0)
-    }
-
-    @Test
-    fun `FinancialApiService timestamp parsers handle ISO-8601 and UTC date strings`() {
-        val isoTs = FinancialApiService.parseIsoTimestampMillis("2025-03-04T12:00:00Z")
-        assertNotNull(isoTs)
-        assertTrue(isoTs!! > 1_740_000_000_000L)
-
-        val now = 1_741_090_000_000L // 2025-03-04 UTC
-        val staleDateTs = FinancialApiService.parseDailyUtcTimestampMillis("2025-03-02", hourUtc = 15, nowMillis = now)
-        assertTrue(now - staleDateTs > MarketValidationConfig.FIAT_GOLD_LIVE_MAX_AGE_MILLIS)
     }
 }

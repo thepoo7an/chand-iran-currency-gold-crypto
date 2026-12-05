@@ -10,7 +10,7 @@ import ir.thepoo7an.chand.model.SourceCandidateRecord
 import kotlin.math.abs
 
 /**
- * Pure mapper & cross-source consensus engine for global crude oil benchmarks (`BRENT`, `WTI`).
+ * Pure mapper & cross-source consensus engine for the crude oil benchmark (`BRENT`, from TGJU).
  *
  * Design guarantees:
  * - Primary unit is ALWAYS `USD/barrel` (`PriceDisplayUnit.USD_PER_BARREL`).
@@ -41,16 +41,8 @@ object OilPriceMapper {
             badge = "BRENT",
             accentHex = 0xFF1F2937,
             isPrimaryBenchmark = true
-        ),
-        OilSpec(
-            id = "WTI",
-            symbol = "WTI",
-            nameFa = "نفت خام WTI",
-            nameEn = "WTI Crude",
-            badge = "WTI",
-            accentHex = 0xFF334155,
-            isPrimaryBenchmark = false
         )
+        // WTI was removed: no Iranian source publishes a live WTI price.
     )
 
     fun mapOilAssets(
