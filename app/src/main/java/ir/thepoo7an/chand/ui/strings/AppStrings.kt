@@ -3,6 +3,7 @@ package ir.thepoo7an.chand.ui.strings
 import ir.thepoo7an.chand.model.AppLanguage
 import ir.thepoo7an.chand.model.AssetCategory
 import ir.thepoo7an.chand.network.ProviderFailureKind
+import ir.thepoo7an.chand.network.ProviderParsing
 import ir.thepoo7an.chand.network.UpdateErrorReason
 import java.text.DecimalFormat
 import java.text.DecimalFormatSymbols
@@ -10,6 +11,7 @@ import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Date
 import java.util.Locale
+import java.util.TimeZone
 import kotlin.math.abs
 
 data class ChandStrings(
@@ -1132,6 +1134,20 @@ object NumberFormatters {
     }
 
     /**
+     * The market header names the day on Iran's wall clock, not the device's: the prices are Tehran
+     * market prices, so a phone set to another zone must still flip the date at Tehran midnight.
+     * Iran has had no daylight saving since 2022, so this is the same fixed UTC+03:30 offset TGJU
+     * timestamps are parsed with ([ProviderParsing.TEHRAN_FIXED_OFFSET]).
+     */
+    private val tehranTimeZone: TimeZone = TimeZone.getTimeZone(ProviderParsing.TEHRAN_FIXED_OFFSET)
+
+    private fun tehranCalendar(millis: Long): Calendar =
+        Calendar.getInstance(tehranTimeZone, Locale.US).apply { timeInMillis = millis }
+
+    private fun tehranDateFormat(pattern: String): SimpleDateFormat =
+        SimpleDateFormat(pattern, Locale.US).apply { timeZone = tehranTimeZone }
+
+    /**
      * Primary daily calendar date for the top market header, e.g. `"۱۴ آذر"` in Persian
      * or `"Dec 5"` in English.
      */
@@ -1142,14 +1158,14 @@ object NumberFormatters {
     ): String {
         val safeMillis = if (millis > 0L) millis else System.currentTimeMillis()
         val raw = if (language == AppLanguage.FA) {
-            val cal = Calendar.getInstance().apply { timeInMillis = safeMillis }
+            val cal = tehranCalendar(safeMillis)
             val gy = cal.get(Calendar.YEAR)
             val gm = cal.get(Calendar.MONTH) + 1
             val gd = cal.get(Calendar.DAY_OF_MONTH)
             val (_, jm, jd) = gregorianToJalali(gy, gm, gd)
             "$jd ${persianMonthName(jm)}"
         } else {
-            SimpleDateFormat("MMM d", Locale.US).format(Date(safeMillis))
+            tehranDateFormat("MMM d").format(Date(safeMillis))
         }
         return applyDigits(raw, usePersianDigits)
     }
@@ -1165,7 +1181,7 @@ object NumberFormatters {
     ): String {
         val safeMillis = if (millis > 0L) millis else System.currentTimeMillis()
         val raw = if (language == AppLanguage.FA) {
-            val cal = Calendar.getInstance().apply { timeInMillis = safeMillis }
+            val cal = tehranCalendar(safeMillis)
             val gy = cal.get(Calendar.YEAR)
             val gm = cal.get(Calendar.MONTH) + 1
             val gd = cal.get(Calendar.DAY_OF_MONTH)
@@ -1173,7 +1189,7 @@ object NumberFormatters {
             val weekday = persianWeekdayName(cal.get(Calendar.DAY_OF_WEEK))
             if (weekday.isNotEmpty()) "$weekday، $jy" else jy.toString()
         } else {
-            SimpleDateFormat("EEEE, yyyy", Locale.US).format(Date(safeMillis))
+            tehranDateFormat("EEEE, yyyy").format(Date(safeMillis))
         }
         return applyDigits(raw, usePersianDigits)
     }

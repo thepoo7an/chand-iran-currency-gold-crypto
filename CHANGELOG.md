@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+- **Converter asset resolution**: when a saved converter side (`fromAssetId` / `toAssetId`) is no longer in the asset list or has no price, the screen used to show a fallback asset while `MarketViewModel` kept the old id, so swap, presets and the equivalents list acted on an id nobody could see. `ConverterAssetResolver` now makes that choice in one place: `MarketViewModel.converterAssetIds` is what the screen renders, swap / pick / equivalents start from it, and once the prices have settled (a `Ready` list with priced assets that is not mid-refresh) the resolved pair is written back to the saved ids. Loading, error and empty states keep the user's saved choice and the existing empty/error view.
+- **Market header date in Tehran time**: the daily header date and weekday subtitle (`formatDailyHeaderDate` / `formatDailyHeaderSubtitle`, Persian and English) are computed on Tehran's wall clock (fixed UTC+03:30, the same `ProviderParsing.TEHRAN_FIXED_OFFSET` TGJU timestamps use) instead of the device time zone, so the date flips at Tehran midnight on any phone (21:00 UTC on Dec 5 already reads «۱۵ آذر» / `Dec 6`, Sunday).
+
 ## [1.2.0] - 2026-12-04
 
 Includes the widget redesign (#45), price accuracy and lower update latency (#46), and the Afghan afghani + 15-minute background refresh (#47).

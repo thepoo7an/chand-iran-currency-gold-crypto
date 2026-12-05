@@ -319,4 +319,58 @@ class MarketViewModelTest {
         testDispatcher.scheduler.runCurrent()
         delay(1)
     }
+
+    @Test
+    fun `converter keeps the saved ids while nothing usable is loaded`() = runTest(testDispatcher) {
+        val app = ApplicationProvider.getApplicationContext<Application>()
+        val remote = FakeRemoteDataSource().apply { gate = CompletableDeferred() }
+        val (prefsRepo, repo) = buildDeps(remote)
+        val vm = MarketViewModel(app, prefsRepo, repo, autoStart = false)
+
+        vm.setFromAsset("SAVED_FROM")
+        vm.refreshNow(silent = false)
+        awaitCondition { remote.liveCalls.get() == 1 }
+
+        assertTrue(vm.uiState.value is MarketUiState.Loading)
+        assertEquals("SAVED_FROM", vm.fromAssetId.value)
+        assertEquals(MarketViewModel.TOMAN_ASSET_ID, vm.toAssetId.value)
+        assertEquals("SAVED_FROM", vm.converterAssetIds.value.fromId)
+
+        remote.gate?.complete(Unit)
+        awaitCondition { vm.uiState.value !is MarketUiState.Loading }
+    }
+
+    @Test
+    fun `converter resolves and persists an unusable saved id once prices settle, and swap acts on it`() = runTest(testDispatcher) {
+        val app = ApplicationProvider.getApplicationContext<Application>()
+        val remote = FakeRemoteDataSource().apply {
+            nextResult = RemoteFetchResult(
+                assets = listOf(sampleAsset(price = 88_000.0, freshness = DataFreshness.LIVE)),
+                fetchedAtMillis = 1_750_000_200_000L,
+                sourceSummary = "TGJU",
+                freshness = DataFreshness.LIVE,
+                rateBasis = TomanRateBasis.TEHRAN_FREE_MARKET
+            )
+        }
+        val (prefsRepo, repo) = buildDeps(remote)
+        val vm = MarketViewModel(app, prefsRepo, repo, autoStart = false)
+
+        vm.setFromAsset("NOT_IN_LIST")
+        assertEquals("NOT_IN_LIST", vm.fromAssetId.value)
+
+        vm.refreshNow(silent = false)
+        awaitCondition {
+            val st = vm.uiState.value as? MarketUiState.Ready
+            st != null && !st.isRefreshing && vm.fromAssetId.value == "USD"
+        }
+
+        assertEquals("USD", vm.fromAssetId.value)
+        assertEquals(MarketViewModel.TOMAN_ASSET_ID, vm.toAssetId.value)
+        awaitCondition { vm.converterAssetIds.value.fromId == "USD" }
+        assertEquals("USD", vm.converterAssetIds.value.fromId)
+
+        vm.swapConverterAssets()
+        assertEquals(MarketViewModel.TOMAN_ASSET_ID, vm.fromAssetId.value)
+        assertEquals("USD", vm.toAssetId.value)
+    }
 }

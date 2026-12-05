@@ -80,6 +80,8 @@ import ir.thepoo7an.chand.ui.components.AssetBadge
 import ir.thepoo7an.chand.ui.strings.ChandStrings
 import ir.thepoo7an.chand.ui.strings.NumberFormatters
 import ir.thepoo7an.chand.ui.theme.LocalMarketColors
+import ir.thepoo7an.chand.ui.viewmodel.ConverterAssetIds
+import ir.thepoo7an.chand.ui.viewmodel.ConverterAssetResolver
 import ir.thepoo7an.chand.ui.viewmodel.MarketViewModel
 
 private enum class PickerTarget { FROM, TO }
@@ -127,12 +129,15 @@ fun ConverterScreen(
 
     val usableAssets = remember(assets) { assets.filter { it.priceToman > 0.0 } }
     val allChoices = remember(usableAssets, tomanVirtual) { listOf(tomanVirtual) + usableAssets }
-    val resolvedFrom = allChoices.firstOrNull { it.id == fromAssetId }
-        ?: usableAssets.firstOrNull { it.id != toAssetId }
-        ?: tomanVirtual
-    val resolvedTo = allChoices.firstOrNull { it.id == toAssetId }
-        ?: if (resolvedFrom.id != tomanVirtual.id) tomanVirtual
-        else usableAssets.firstOrNull { it.id != resolvedFrom.id } ?: tomanVirtual
+    // The ids arrive already resolved by MarketViewModel.converterAssetIds, so this lookup is a no-op
+    // in the app: running the same resolver here only guards direct callers (previews, tests) and can
+    // never pick a different asset than the one the view model swaps, presets and equivalents act on.
+    val shownIds = remember(fromAssetId, toAssetId, usableAssets) {
+        ConverterAssetResolver.resolve(fromAssetId, toAssetId, usableAssets.map { it.id })
+            ?: ConverterAssetIds(fromAssetId, toAssetId)
+    }
+    val resolvedFrom = allChoices.firstOrNull { it.id == shownIds.fromId } ?: tomanVirtual
+    val resolvedTo = allChoices.firstOrNull { it.id == shownIds.toId } ?: tomanVirtual
 
     val inputNumeric = inputAmountText.toDoubleOrNull() ?: 0.0
     val tomanValue = inputNumeric * resolvedFrom.priceToman
