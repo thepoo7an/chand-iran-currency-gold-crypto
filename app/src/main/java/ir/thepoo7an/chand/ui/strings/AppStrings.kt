@@ -1101,4 +1101,107 @@ object NumberFormatters {
         }
         return applyDigits(out, usePersianDigits)
     }
+
+    private val jalaliMonthNames = arrayOf(
+        "فروردین",
+        "اردیبهشت",
+        "خرداد",
+        "تیر",
+        "مرداد",
+        "شهریور",
+        "مهر",
+        "آبان",
+        "آذر",
+        "دی",
+        "بهمن",
+        "اسفند"
+    )
+
+    private fun persianMonthName(monthOneBased: Int): String =
+        jalaliMonthNames.getOrElse(monthOneBased - 1) { "" }
+
+    private fun persianWeekdayName(dayOfWeek: Int): String = when (dayOfWeek) {
+        Calendar.SATURDAY -> "شنبه"
+        Calendar.SUNDAY -> "یکشنبه"
+        Calendar.MONDAY -> "دوشنبه"
+        Calendar.TUESDAY -> "سه‌شنبه"
+        Calendar.WEDNESDAY -> "چهارشنبه"
+        Calendar.THURSDAY -> "پنج‌شنبه"
+        Calendar.FRIDAY -> "جمعه"
+        else -> ""
+    }
+
+    /**
+     * Primary daily calendar date for the top market header, e.g. `"۱۴ آذر"` in Persian
+     * or `"Dec 5"` in English.
+     */
+    fun formatDailyHeaderDate(
+        millis: Long,
+        language: AppLanguage,
+        usePersianDigits: Boolean
+    ): String {
+        val safeMillis = if (millis > 0L) millis else System.currentTimeMillis()
+        val raw = if (language == AppLanguage.FA) {
+            val cal = Calendar.getInstance().apply { timeInMillis = safeMillis }
+            val gy = cal.get(Calendar.YEAR)
+            val gm = cal.get(Calendar.MONTH) + 1
+            val gd = cal.get(Calendar.DAY_OF_MONTH)
+            val (_, jm, jd) = gregorianToJalali(gy, gm, gd)
+            "$jd ${persianMonthName(jm)}"
+        } else {
+            SimpleDateFormat("MMM d", Locale.US).format(Date(safeMillis))
+        }
+        return applyDigits(raw, usePersianDigits)
+    }
+
+    /**
+     * Secondary weekday + year subtitle shown beneath the daily date in the market header,
+     * e.g. `"شنبه، ۱۴۰۵"` in Persian or `"Saturday, 2026"` in English.
+     */
+    fun formatDailyHeaderSubtitle(
+        millis: Long,
+        language: AppLanguage,
+        usePersianDigits: Boolean
+    ): String {
+        val safeMillis = if (millis > 0L) millis else System.currentTimeMillis()
+        val raw = if (language == AppLanguage.FA) {
+            val cal = Calendar.getInstance().apply { timeInMillis = safeMillis }
+            val gy = cal.get(Calendar.YEAR)
+            val gm = cal.get(Calendar.MONTH) + 1
+            val gd = cal.get(Calendar.DAY_OF_MONTH)
+            val (jy, _, _) = gregorianToJalali(gy, gm, gd)
+            val weekday = persianWeekdayName(cal.get(Calendar.DAY_OF_WEEK))
+            if (weekday.isNotEmpty()) "$weekday، $jy" else jy.toString()
+        } else {
+            SimpleDateFormat("EEEE, yyyy", Locale.US).format(Date(safeMillis))
+        }
+        return applyDigits(raw, usePersianDigits)
+    }
+
+    /**
+     * Human-friendly label for converter preset chips, especially Toman magnitudes.
+     */
+    fun formatCompactPresetLabel(
+        rawPreset: String,
+        language: AppLanguage,
+        usePersianDigits: Boolean
+    ): String {
+        val value = rawPreset.toDoubleOrNull() ?: return applyDigits(rawPreset, usePersianDigits)
+        val raw = if (language == AppLanguage.FA) {
+            when {
+                value >= 1_000_000_000.0 -> "${twoDecimalFmt.format(value / 1_000_000_000.0)} میلیارد"
+                value >= 1_000_000.0 -> "${twoDecimalFmt.format(value / 1_000_000.0)} میلیون"
+                value >= 10_000.0 -> "${twoDecimalFmt.format(value / 1_000.0)} هزار"
+                else -> integerFmt.format(value)
+            }
+        } else {
+            when {
+                value >= 1_000_000_000.0 -> "${twoDecimalFmt.format(value / 1_000_000_000.0)}B"
+                value >= 1_000_000.0 -> "${twoDecimalFmt.format(value / 1_000_000.0)}M"
+                value >= 10_000.0 -> "${twoDecimalFmt.format(value / 1_000.0)}K"
+                else -> integerFmt.format(value)
+            }
+        }
+        return applyDigits(raw, usePersianDigits)
+    }
 }

@@ -1001,18 +1001,22 @@ class MarketViewModel(
             }
             "." -> {
                 if (!current.contains(".") && current.length < 15) {
-                    _converterInput.value = "$current."
+                    _converterInput.value = if (current.isEmpty()) "0." else "$current."
                 }
             }
             "000" -> {
-                if (current == "0") return
+                if (current.isEmpty() || current == "0") {
+                    _converterInput.value = "0"
+                    return
+                }
                 if (current.length + 3 <= 16) {
                     _converterInput.value = current + "000"
                 }
             }
             else -> {
+                if (key.length != 1 || !key[0].isDigit()) return
                 if (current.length >= 16) return
-                _converterInput.value = if (current == "0") key else current + key
+                _converterInput.value = if (current.isEmpty() || current == "0") key else current + key
             }
         }
     }

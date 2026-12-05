@@ -71,4 +71,66 @@ class NumberFormattingPolicyTest {
         assertEquals("0", NumberFormatters.formatPrice(Double.POSITIVE_INFINITY, usePersianDigits = false))
         assertEquals("0", NumberFormatters.formatCompactMagnitude(Double.NaN))
     }
+
+    @Test
+    fun `daily header formats Jalali month name and weekday cleanly`() {
+        // 2026-12-05T12:00:00Z -> Saturday, 14 Azar 1405
+        val dec5Millis = 1_796_472_000_000L
+        assertEquals(
+            "۱۴ آذر",
+            NumberFormatters.formatDailyHeaderDate(
+                millis = dec5Millis,
+                language = ir.thepoo7an.chand.model.AppLanguage.FA,
+                usePersianDigits = true
+            )
+        )
+        assertEquals(
+            "شنبه، ۱۴۰۵",
+            NumberFormatters.formatDailyHeaderSubtitle(
+                millis = dec5Millis,
+                language = ir.thepoo7an.chand.model.AppLanguage.FA,
+                usePersianDigits = true
+            )
+        )
+        assertEquals(
+            "Dec 5",
+            NumberFormatters.formatDailyHeaderDate(
+                millis = dec5Millis,
+                language = ir.thepoo7an.chand.model.AppLanguage.EN,
+                usePersianDigits = false
+            )
+        )
+        assertEquals(
+            "Saturday, 2026",
+            NumberFormatters.formatDailyHeaderSubtitle(
+                millis = dec5Millis,
+                language = ir.thepoo7an.chand.model.AppLanguage.EN,
+                usePersianDigits = false
+            )
+        )
+    }
+
+    @Test
+    fun `compact Toman presets and raw converter input handle edge cases`() {
+        assertEquals(
+            "۱۰۰ هزار",
+            NumberFormatters.formatCompactPresetLabel(
+                rawPreset = "100000",
+                language = ir.thepoo7an.chand.model.AppLanguage.FA,
+                usePersianDigits = true
+            )
+        )
+        assertEquals(
+            "10M",
+            NumberFormatters.formatCompactPresetLabel(
+                rawPreset = "10000000",
+                language = ir.thepoo7an.chand.model.AppLanguage.EN,
+                usePersianDigits = false
+            )
+        )
+        assertEquals("0", ir.thepoo7an.chand.ui.screens.formatRawInput(""))
+        assertEquals("0.5", ir.thepoo7an.chand.ui.screens.formatRawInput(".5"))
+        assertEquals("1,000,000", ir.thepoo7an.chand.ui.screens.formatRawInput("1000000"))
+        assertEquals("1,234.56", ir.thepoo7an.chand.ui.screens.formatRawInput("1234.56"))
+    }
 }

@@ -31,8 +31,8 @@ import androidx.compose.material.icons.filled.Calculate
 import androidx.compose.material.icons.filled.NotificationsActive
 import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.Calculate
-import androidx.compose.material.icons.outlined.MoreHoriz
 import androidx.compose.material.icons.outlined.NotificationsActive
+import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -47,6 +47,7 @@ import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -55,9 +56,12 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
@@ -190,6 +194,10 @@ fun ChandApp(
 
         BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
             val useRail = maxWidth >= 640.dp
+            val density = LocalDensity.current
+            var dockHeightPx by remember { mutableIntStateOf(0) }
+            val dockHeightDp = with(density) { dockHeightPx.toDp() }
+            val converterDockClearance = if (useRail) 0.dp else maxOf(88.dp, dockHeightDp + 8.dp)
 
             Scaffold(
                 containerColor = MaterialTheme.colorScheme.background,
@@ -282,7 +290,7 @@ fun ChandApp(
                                         .testTag("rail_settings_button")
                                 ) {
                                     Icon(
-                                        imageVector = Icons.Outlined.MoreHoriz,
+                                        imageVector = Icons.Outlined.Settings,
                                         contentDescription = strings.settingsTitle
                                     )
                                 }
@@ -321,7 +329,8 @@ fun ChandApp(
                                         onAlertsClick = {
                                             pendingAlertAssetId = null
                                             navigateTo(ChandRoute.Alerts)
-                                        }
+                                        },
+                                        onOpenSettings = { showSettingsSheet = true }
                                     )
                                 }
 
@@ -329,7 +338,7 @@ fun ChandApp(
                                     Box(
                                         modifier = Modifier
                                             .fillMaxSize()
-                                            .padding(bottom = if (useRail) 0.dp else 82.dp),
+                                            .padding(bottom = converterDockClearance),
                                         contentAlignment = Alignment.TopCenter
                                     ) {
                                         ConverterScreen(
@@ -364,6 +373,7 @@ fun ChandApp(
                                                 navigateTo(ChandRoute.Market)
                                             }
                                         },
+                                        onOpenSettings = { showSettingsSheet = true },
                                         onSaveAlert = viewModel::upsertPriceAlert,
                                         onToggleAlertEnabled = viewModel::togglePriceAlertEnabled,
                                         onRearmAlert = viewModel::rearmPriceAlert,
@@ -375,7 +385,7 @@ fun ChandApp(
                         }
                     }
 
-                    // Chand?! Floating Glassy Pill Dock on Phones
+                    // Floating Glassy Pill Dock on Phones (Scaffold already applies safeDrawing padding)
                     if (!useRail && !isAlertsSelected) {
                         FloatingChandDock(
                             isMarketSelected = isMarketSelected,
@@ -386,11 +396,11 @@ fun ChandApp(
                             onConverterClick = { navigateTo(ChandRoute.Converter) },
                             onAddWatchlistClick = { showWatchlistSheet = true },
                             onRefreshClick = { viewModel.refreshNow(silent = false) },
-                            onSettingsClick = { showSettingsSheet = true },
                             modifier = Modifier
                                 .align(Alignment.BottomCenter)
-                                .navigationBarsPadding()
-                                .padding(horizontal = 20.dp, vertical = 14.dp)
+                                .onSizeChanged { dockHeightPx = it.height }
+                                .padding(horizontal = 16.dp, vertical = 10.dp)
+                                .testTag("floating_chand_dock")
                         )
                     }
                 }
@@ -516,7 +526,6 @@ private fun FloatingChandDock(
     onConverterClick: () -> Unit,
     onAddWatchlistClick: () -> Unit,
     onRefreshClick: () -> Unit,
-    onSettingsClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val marketColors = LocalMarketColors.current
@@ -530,7 +539,7 @@ private fun FloatingChandDock(
 
     Surface(
         shape = RoundedCornerShape(32.dp),
-        color = MaterialTheme.colorScheme.surface.copy(alpha = 0.94f),
+        color = MaterialTheme.colorScheme.surface.copy(alpha = 0.96f),
         shadowElevation = if (marketColors.isAmoled) 0.dp else 10.dp,
         border = BorderStroke(1.dp, marketColors.hairline),
         modifier = modifier.fillMaxWidth()
@@ -542,7 +551,7 @@ private fun FloatingChandDock(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween
         ) {
-            // + Add/Manage Pinned Watchlist (mirroring left '+' of Chand?!)
+            // + Add/Manage Pinned Watchlist
             IconButton(
                 onClick = onAddWatchlistClick,
                 modifier = Modifier
@@ -556,10 +565,10 @@ private fun FloatingChandDock(
                 )
             }
 
-            // Center Segmented Markets / Converter + Live Refresh
+            // Center Segmented Markets / Converter
             Row(
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(4.dp)
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
             ) {
                 DockSegmentPill(
                     label = strings.marketTab,
@@ -569,28 +578,6 @@ private fun FloatingChandDock(
                     onClick = onMarketsClick,
                     modifier = Modifier.testTag("nav_markets")
                 )
-
-                Surface(
-                    shape = CircleShape,
-                    color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.7f),
-                    modifier = Modifier
-                        .size(38.dp)
-                        .clip(CircleShape)
-                        .clickable(onClick = onRefreshClick)
-                        .testTag("refresh_button")
-                ) {
-                    Box(contentAlignment = Alignment.Center) {
-                        Icon(
-                            imageVector = Icons.Rounded.Refresh,
-                            contentDescription = strings.retryLabel,
-                            tint = if (isRefreshing) MaterialTheme.colorScheme.primary
-                            else MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier
-                                .size(18.dp)
-                                .then(if (isRefreshing) Modifier.rotate(spinDeg) else Modifier)
-                        )
-                    }
-                }
 
                 DockSegmentPill(
                     label = strings.converterTab,
@@ -602,18 +589,30 @@ private fun FloatingChandDock(
                 )
             }
 
-            // ... Settings & Theme (mirroring right '...' of Chand?!)
+            // Live Refresh action
             IconButton(
-                onClick = onSettingsClick,
+                onClick = onRefreshClick,
                 modifier = Modifier
                     .minimumInteractiveComponentSize()
-                    .testTag("settings_button")
+                    .testTag("refresh_button")
             ) {
-                Icon(
-                    imageVector = Icons.Outlined.MoreHoriz,
-                    contentDescription = strings.settingsTitle,
-                    tint = MaterialTheme.colorScheme.onSurface
-                )
+                Surface(
+                    shape = CircleShape,
+                    color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.72f),
+                    modifier = Modifier.size(38.dp)
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Icon(
+                            imageVector = Icons.Rounded.Refresh,
+                            contentDescription = strings.retryLabel,
+                            tint = if (isRefreshing) MaterialTheme.colorScheme.primary
+                            else MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier
+                                .size(19.dp)
+                                .then(if (isRefreshing) Modifier.rotate(spinDeg) else Modifier)
+                        )
+                    }
+                }
             }
         }
     }
@@ -637,9 +636,9 @@ private fun DockSegmentPill(
             .clickable(onClick = onClick)
     ) {
         Row(
-            modifier = Modifier.padding(horizontal = 12.dp),
+            modifier = Modifier.padding(horizontal = 14.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(5.dp)
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
         ) {
             Icon(
                 imageVector = icon,
@@ -653,7 +652,10 @@ private fun DockSegmentPill(
                 style = MaterialTheme.typography.labelLarge,
                 fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
                 color = if (selected) MaterialTheme.colorScheme.background
-                else MaterialTheme.colorScheme.onSurfaceVariant
+                else MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                softWrap = false,
+                overflow = TextOverflow.Ellipsis
             )
         }
     }

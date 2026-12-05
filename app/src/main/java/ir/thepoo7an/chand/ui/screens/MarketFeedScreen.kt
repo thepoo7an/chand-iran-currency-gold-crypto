@@ -50,6 +50,7 @@ import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.NotificationsActive
 import androidx.compose.material.icons.outlined.PushPin
 import androidx.compose.material.icons.outlined.Search
+import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.outlined.ViewAgenda
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
@@ -141,6 +142,7 @@ fun MarketFeedScreen(
     onRefreshClick: () -> Unit,
     activeAlertCount: Int = 0,
     onAlertsClick: () -> Unit = {},
+    onOpenSettings: () -> Unit = {},
     referenceNowMillis: Long = System.currentTimeMillis(),
     modifier: Modifier = Modifier
 ) {
@@ -188,93 +190,79 @@ fun MarketFeedScreen(
                 .widthIn(max = 860.dp)
         ) {
             val screenWidthDp = LocalConfiguration.current.screenWidthDp
-            // Chand?! Hero Header
+            // Daily Date Hero Header + Standalone Top-Left Quick-Access Settings (in RTL)
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(start = 20.dp, end = 14.dp, top = 12.dp, bottom = 6.dp),
+                    .padding(start = 16.dp, end = 6.dp, top = 10.dp, bottom = 6.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    modifier = Modifier.weight(1f)
+                Column(
+                    modifier = Modifier.weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(1.dp)
                 ) {
-                    Text(
-                        text = strings.appTitle,
-                        fontFamily = if (isFa) VazirmatnFontFamily else InterFontFamily,
-                        fontSize = headerTitleFontSize(
-                            isFa = isFa,
-                            screenWidthDp = screenWidthDp
-                        ),
-                        fontWeight = FontWeight.ExtraBold,
-                        color = MaterialTheme.colorScheme.onBackground,
-                        letterSpacing = if (isFa) 0.sp else (-0.6).sp,
-                        // The brand word must never break mid-word ("Nerkhna / ma"): one line, no wrap.
-                        maxLines = 1,
-                        softWrap = false,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier
-                            .weight(1f, fill = false)
-                            .testTag("header_title")
-                    )
-                    val isLivePulse = readyState?.freshness == DataFreshness.LIVE
-                    val isDelayedPulse = readyState?.freshness == DataFreshness.DELAYED
-                    Box(
-                        modifier = Modifier
-                            .size(8.dp)
-                            .alpha(
-                                when {
-                                    isLivePulse -> pulseAlpha
-                                    isDelayedPulse -> 0.85f
-                                    else -> 0.55f
-                                }
-                            )
-                            .clip(CircleShape)
-                            .background(
-                                when {
-                                    isLivePulse -> marketColors.gain
-                                    isDelayedPulse -> marketColors.gold
-                                    else -> marketColors.loss
-                                }
-                            )
-                    )
-                }
-
-                // Calendar date only: the clock used to repeat the status-bar time and ate the width the
-                // title needed. On narrow screens the date column is dropped entirely and the functional
-                // "Last sync" time is shown in the meta row instead.
-                if (screenWidthDp >= 360) {
-                    Column(
-                        horizontalAlignment = Alignment.End,
-                        modifier = Modifier.testTag("header_date")
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        val timestampMillis = (readyState?.lastUpdatedMillis ?: 0L).takeIf { it > 0L }
-                            ?: System.currentTimeMillis()
-                        CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
-                            Text(
-                                text = NumberFormatters.formatChartJalaliDate(
-                                    timestampSec = timestampMillis / 1000L,
-                                    usePersianDigits = prefs.usePersianDigits,
-                                    includeTime = false,
-                                    includeYear = true
-                                ),
-                                style = MaterialTheme.typography.labelMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                maxLines = 1,
-                                modifier = Modifier.testTag("header_date_text")
-                            )
-                        }
-                        if (isRefreshing) {
-                            Text(
-                                text = strings.updating,
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.primary
-                            )
-                        }
+                        Text(
+                            text = NumberFormatters.formatDailyHeaderDate(
+                                millis = referenceNowMillis,
+                                language = prefs.language,
+                                usePersianDigits = prefs.usePersianDigits
+                            ),
+                            fontFamily = if (isFa) VazirmatnFontFamily else InterFontFamily,
+                            fontSize = headerTitleFontSize(
+                                isFa = isFa,
+                                screenWidthDp = screenWidthDp
+                            ),
+                            fontWeight = FontWeight.ExtraBold,
+                            color = MaterialTheme.colorScheme.onBackground,
+                            letterSpacing = if (isFa) 0.sp else (-0.6).sp,
+                            maxLines = 1,
+                            softWrap = false,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier
+                                .weight(1f, fill = false)
+                                .testTag("header_title")
+                        )
+                        val isLivePulse = readyState?.freshness == DataFreshness.LIVE
+                        val isDelayedPulse = readyState?.freshness == DataFreshness.DELAYED
+                        Box(
+                            modifier = Modifier
+                                .size(8.dp)
+                                .alpha(
+                                    when {
+                                        isLivePulse -> pulseAlpha
+                                        isDelayedPulse -> 0.85f
+                                        else -> 0.55f
+                                    }
+                                )
+                                .clip(CircleShape)
+                                .background(
+                                    when {
+                                        isLivePulse -> marketColors.gain
+                                        isDelayedPulse -> marketColors.gold
+                                        else -> marketColors.loss
+                                    }
+                                )
+                        )
                     }
 
-                    Spacer(modifier = Modifier.width(4.dp))
+                    val dailySubtitle = NumberFormatters.formatDailyHeaderSubtitle(
+                        millis = referenceNowMillis,
+                        language = prefs.language,
+                        usePersianDigits = prefs.usePersianDigits
+                    )
+                    Text(
+                        text = if (isRefreshing) "$dailySubtitle • ${strings.updating}" else dailySubtitle,
+                        style = MaterialTheme.typography.labelMedium,
+                        color = if (isRefreshing) MaterialTheme.colorScheme.primary
+                        else MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.testTag("header_date_text")
+                    )
                 }
 
                 IconButton(
@@ -328,6 +316,38 @@ fun MarketFeedScreen(
                         contentDescription = strings.layoutSection,
                         tint = MaterialTheme.colorScheme.onSurface
                     )
+                }
+
+                Box(
+                    modifier = Modifier
+                        .padding(horizontal = 2.dp)
+                        .width(1.dp)
+                        .height(20.dp)
+                        .background(marketColors.hairline)
+                )
+
+                // Standalone Quick Access Settings at outermost trailing edge (top-left in RTL)
+                IconButton(
+                    onClick = onOpenSettings,
+                    modifier = Modifier
+                        .minimumInteractiveComponentSize()
+                        .testTag("settings_button")
+                ) {
+                    Surface(
+                        shape = CircleShape,
+                        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.85f),
+                        border = BorderStroke(1.dp, marketColors.hairline),
+                        modifier = Modifier.size(38.dp)
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Icon(
+                                imageVector = Icons.Outlined.Settings,
+                                contentDescription = strings.settingsTitle,
+                                tint = MaterialTheme.colorScheme.onSurface,
+                                modifier = Modifier.size(20.dp)
+                            )
+                        }
+                    }
                 }
             }
 
@@ -569,12 +589,12 @@ fun MarketFeedScreen(
                     verticalAlignment = Alignment.CenterVertically,
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(start = 18.dp, end = 18.dp, top = 2.dp, bottom = 2.dp)
+                        .padding(start = 18.dp, end = 18.dp, top = 2.dp, bottom = 4.dp)
                 ) {
                     Text(
                         text = "${strings.lastSyncPrefix}: $syncTime",
                         style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.78f),
+                        color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.82f),
                         maxLines = 1,
                         modifier = Modifier.testTag("last_sync_label")
                     )
@@ -586,27 +606,35 @@ fun MarketFeedScreen(
                             maxLines = 1,
                             modifier = Modifier.testTag("rate_basis_summary")
                         )
-                        Text(
-                            // At most "Sources: N"; the provider list itself lives behind the info button.
-                            text = "${strings.sourcesLabel}: $providerCount",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.78f),
-                            maxLines = 1,
-                            modifier = Modifier.testTag("sources_count_label")
-                        )
-                        IconButton(
-                            onClick = { showSourcesSheet = true },
+                        Surface(
+                            shape = RoundedCornerShape(10.dp),
+                            color = MaterialTheme.colorScheme.surface.copy(alpha = 0.65f),
+                            border = BorderStroke(0.75.dp, marketColors.hairline),
                             modifier = Modifier
-                                .size(28.dp)
-                                .minimumInteractiveComponentSize()
+                                .clip(RoundedCornerShape(10.dp))
+                                .clickable { showSourcesSheet = true }
                                 .testTag("sources_info_button")
                         ) {
-                            Icon(
-                                imageVector = Icons.Outlined.Info,
-                                contentDescription = strings.sourcesInfoAction,
-                                tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.78f),
-                                modifier = Modifier.size(16.dp)
-                            )
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                            ) {
+                                Text(
+                                    // At most "Sources: N"; the provider list itself lives behind this chip.
+                                    text = "${strings.sourcesLabel}: $providerCount",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 1,
+                                    modifier = Modifier.testTag("sources_count_label")
+                                )
+                                Icon(
+                                    imageVector = Icons.Outlined.Info,
+                                    contentDescription = strings.sourcesInfoAction,
+                                    tint = MaterialTheme.colorScheme.primary.copy(alpha = 0.85f),
+                                    modifier = Modifier.size(14.dp)
+                                )
+                            }
                         }
                     }
                 }
@@ -841,12 +869,16 @@ private fun ChandBentoCard(
     Surface(
         shape = RoundedCornerShape(24.dp),
         color = MaterialTheme.colorScheme.surface,
-        shadowElevation = if (marketColors.isAmoled) 0.dp else 1.5.dp,
+        shadowElevation = if (marketColors.isAmoled) 0.dp else 2.dp,
         border = BorderStroke(
             width = 1.dp,
-            color = if (marketColors.isAmoled) marketColors.hairline
-            else if (isPinned) MaterialTheme.colorScheme.primary.copy(alpha = 0.14f)
-            else marketColors.hairline.copy(alpha = 0.7f)
+            color = if (marketColors.isAmoled) {
+                if (isPinned) MaterialTheme.colorScheme.primary.copy(alpha = 0.35f) else marketColors.hairline
+            } else if (isPinned) {
+                MaterialTheme.colorScheme.primary.copy(alpha = 0.28f)
+            } else {
+                marketColors.hairline.copy(alpha = 0.75f)
+            }
         ),
         modifier = Modifier
             .fillMaxWidth()

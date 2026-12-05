@@ -2,6 +2,13 @@ package ir.thepoo7an.chand
 
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
@@ -95,28 +102,30 @@ class MarketsChromeTest {
     }
 
     @Test
-    fun `the English brand title is one line wide enough at 320dp`() {
+    fun `the English daily date header is one line wide enough at 320dp`() {
         render(AppLanguage.EN)
 
         val title = composeRule.onNodeWithTag("header_title")
         title.assertIsDisplayed()
+        assertEquals("Nov 27", textOf("header_title"))
         val bounds = title.getUnclippedBoundsInRoot()
         assertTrue(
-            "The title must stay on a single line at 320dp, was $bounds",
+            "The daily date header must stay on a single line at 320dp, was $bounds",
             (bounds.bottom - bounds.top) < 48.dp
         )
         assertTrue("The title must not be clipped on the trailing edge, was $bounds", bounds.right <= 320.dp)
     }
 
     @Test
-    fun `the Persian brand title is one line at 320dp too`() {
+    fun `the Persian daily date header is one line at 320dp too`() {
         render(AppLanguage.FA)
 
         val title = composeRule.onNodeWithTag("header_title")
         title.assertIsDisplayed()
+        assertEquals("۶ آذر", textOf("header_title"))
         val bounds = title.getUnclippedBoundsInRoot()
         assertTrue(
-            "«نرخ‌نما» must stay on a single line at 320dp, was $bounds",
+            "«۶ آذر» must stay on a single line at 320dp, was $bounds",
             (bounds.bottom - bounds.top) < 48.dp
         )
         assertTrue("The title must not be clipped on the trailing edge, was $bounds", bounds.right <= 320.dp)
@@ -131,6 +140,18 @@ class MarketsChromeTest {
         assertEquals(29.sp, headerTitleFontSize(isFa = true, screenWidthDp = 412))
         assertEquals("Nerkhnama", EnStrings.appTitle)
         assertEquals("نرخ‌نما", FaStrings.appTitle)
+    }
+
+    @Test
+    fun `quick access settings sits on the top-left trailing edge in Persian RTL`() {
+        render(AppLanguage.FA)
+
+        val titleBounds = composeRule.onNodeWithTag("header_title").getUnclippedBoundsInRoot()
+        val settingsBounds = composeRule.onNodeWithTag("settings_button").getUnclippedBoundsInRoot()
+        assertTrue(
+            "Quick-access settings ($settingsBounds) must sit on the top-left edge to the left of title ($titleBounds)",
+            settingsBounds.left >= 0.dp && settingsBounds.right <= titleBounds.left + 200.dp && settingsBounds.left < titleBounds.left
+        )
     }
 
     @Test
@@ -188,24 +209,28 @@ class MarketsChromeTest {
     }
 
     @Test
-    fun `at 320dp the header has no date column and no clock at all`() {
+    fun `at 320dp the header subtitle shows weekday and year without any clock`() {
         render(AppLanguage.EN)
 
-        // Narrow screens give the whole width to the title; the date column is dropped instead of
-        // squeezing the brand word or duplicating the status-bar clock.
-        composeRule.onNodeWithTag("header_date").assertDoesNotExist()
+        val subtitle = textOf("header_date_text")
+        assertTrue("the header subtitle must exist at 320dp, was '$subtitle'", subtitle.isNotBlank())
+        assertTrue(
+            "the header must show a calendar date, not a clock, was '$subtitle'",
+            !subtitle.contains(":") && !subtitle.contains("AM") && !subtitle.contains("PM")
+        )
     }
 
     @Test
     @Config(qualifiers = "w420dp-h800dp")
-    fun `on a wide header the date is a calendar date, never a clock`() {
-        render(AppLanguage.EN)
+    fun `on a wide header the date subtitle is a Persian weekday and Jalali year without a clock`() {
+        render(AppLanguage.FA)
 
-        val date = textOf("header_date_text")
-        assertTrue("the header date must exist on a wide screen, was '$date'", date.isNotBlank())
+        val subtitle = textOf("header_date_text")
+        assertTrue("the header subtitle must exist on a wide screen, was '$subtitle'", subtitle.isNotBlank())
+        assertTrue("Expected Jalali year ۱۴۰۴ in '$subtitle'", subtitle.contains("۱۴۰۴"))
         assertTrue(
-            "the header must show a calendar date, not a clock, was '$date'",
-            !date.contains(":") && !date.contains("AM") && !date.contains("PM")
+            "the header must show a calendar date, not a clock, was '$subtitle'",
+            !subtitle.contains(":") && !subtitle.contains("AM") && !subtitle.contains("PM")
         )
     }
 
@@ -398,6 +423,75 @@ class MarketsChromeTest {
 
         composeRule.onNodeWithTag("peg_chip_BTC", useUnmergedTree = true).assertDoesNotExist()
         composeRule.onNodeWithText("\$65,432", substring = true, useUnmergedTree = true).assertExists()
+    }
+
+    @Test
+    @Config(qualifiers = "w320dp-h560dp")
+    fun `converter keypad zero and dot row stays strictly above bottom dock clearance on compact phones`() {
+        Locale.setDefault(Locale("fa", "IR"))
+        val prefs = AppPreferences(language = AppLanguage.FA, usePersianDigits = true)
+        val assets = listOf(
+            sampleAsset(id = "USD", price = 292_890.0),
+            sampleAsset(id = "BTC", price = 6_800_000_000.0).copy(symbol = "BTC")
+        )
+        composeRule.activityRule.scenario.onActivity { activity ->
+            activity.setContent {
+                ChandTheme(language = AppLanguage.FA) {
+                    Box(modifier = Modifier.fillMaxSize()) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .padding(bottom = 88.dp)
+                        ) {
+                            ir.thepoo7an.chand.ui.screens.ConverterScreen(
+                                uiState = MarketUiState.Ready(assets = assets, lastUpdatedMillis = NOW),
+                                fromAssetId = "TMN",
+                                toAssetId = "BTC",
+                                inputAmountText = "1000000",
+                                prefs = prefs,
+                                strings = FaStrings,
+                                onSetFromAsset = {},
+                                onSetToAsset = {},
+                                onSwapAssets = {},
+                                onPresetClick = {},
+                                onKeypadPress = {},
+                                onOpenSettings = {}
+                            )
+                        }
+                        Box(
+                            modifier = Modifier
+                                .align(Alignment.BottomCenter)
+                                .height(80.dp)
+                                .testTag("mock_dock")
+                        )
+                    }
+                }
+            }
+        }
+        composeRule.waitForIdle()
+
+        val zeroBounds = composeRule.onNodeWithTag("keypad_0").getUnclippedBoundsInRoot()
+        val dotBounds = composeRule.onNodeWithTag("keypad_.").getUnclippedBoundsInRoot()
+        val dockBounds = composeRule.onNodeWithTag("mock_dock").getUnclippedBoundsInRoot()
+        val settingsBounds = composeRule.onNodeWithTag("converter_settings_button").getUnclippedBoundsInRoot()
+
+        assertTrue(
+            "Zero key ($zeroBounds) must sit strictly above bottom dock ($dockBounds)",
+            zeroBounds.bottom <= dockBounds.top
+        )
+        assertTrue(
+            "Dot key ($dotBounds) must sit strictly above bottom dock ($dockBounds)",
+            dotBounds.bottom <= dockBounds.top
+        )
+        assertTrue(
+            "Converter settings button ($settingsBounds) must sit near top-left in RTL",
+            settingsBounds.left < 100.dp && settingsBounds.top < 100.dp
+        )
+        val crossRate = textOf("unit_cross_rate")
+        assertTrue(
+            "Tiny TMN->BTC cross-rate should invert instead of displaying 0, was '$crossRate'",
+            crossRate.contains("BTC") && !crossRate.endsWith("= ۰ BTC") && !crossRate.endsWith("= 0 BTC")
+        )
     }
 
     companion object {

@@ -67,18 +67,19 @@ class ChandAppRobolectricTest {
     @Test
     fun `cold start launches ChandApplication and MainActivity cleanly in Persian RTL by default`() {
         composeRule.waitForIdle()
-        composeRule.onNodeWithText(FaStrings.appTitle).assertExists()
+        composeRule.onNodeWithTag("header_title").assertExists()
         assertEquals("نرخ‌نما", FaStrings.appTitle)
         assertEquals("Nerkhnama", EnStrings.appTitle)
         composeRule.onNodeWithText(FaStrings.marketTab).assertExists()
         composeRule.onNodeWithText(FaStrings.converterTab).assertExists()
 
-        // In RTL, the leading watchlist '+' button sits to the right of the trailing settings '...' button
+        // Quick-access Settings sits at the top-left trailing edge in RTL, strictly above the bottom dock.
+        val titleBounds = composeRule.onNodeWithTag("header_title").getUnclippedBoundsInRoot()
         val watchlistBounds = composeRule.onNodeWithTag("dock_watchlist_button").getUnclippedBoundsInRoot()
         val settingsBounds = composeRule.onNodeWithTag("settings_button").getUnclippedBoundsInRoot()
         assertTrue(
-            "Expected RTL dock layout with watchlist ($watchlistBounds) to the right of settings ($settingsBounds)",
-            watchlistBounds.left > settingsBounds.left
+            "Expected top-left RTL settings ($settingsBounds) to the left of title ($titleBounds) and above dock ($watchlistBounds)",
+            settingsBounds.left < titleBounds.left && settingsBounds.top < watchlistBounds.top
         )
     }
 
