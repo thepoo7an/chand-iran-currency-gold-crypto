@@ -3,39 +3,42 @@ package ir.thepoo7an.chand.network
 import java.util.concurrent.ConcurrentHashMap
 
 /**
- * Short-lived memory of the slow-moving inputs of a live refresh (sparklines, daily tables, FX rates), so a
- * foreground refresh every 15-30 s re-fetches only the **quotes**.
+ * Short-lived memory of the slow-moving inputs of a live refresh (24h sparkline candles, TGJU daily tables),
+ * so a foreground refresh every 15-30 s re-fetches only the **quotes**.
  *
- * Why it is safe: none of these inputs is a price shown as live.
- * - The 24h sparklines are hourly candles that are rescaled to the current price before they are drawn
- *   ([MarketValidationHelpers.scaleSeriesToCurrent]); a candle closes once an hour.
- * - The TGJU tables (`price_dollar_rl`, `geram18`) are daily closes.
- * - The FX rates (Frankfurter = ECB reference, open.er-api, currency-api) are published once a day, and every
- *   candidate keeps its own source timestamp, so a remembered rate is never presented as newer than it is.
+ * Why it is safe: none of these inputs is a price shown as live. The 24h sparklines are hourly candles of the
+ * same instrument, and the TGJU tables are daily closes.
  *
- * Why it lowers latency: a refresh publishes only after its extras finish (or hit the extras budget), and
- * on an Iranian IP the foreign FX hosts can cost the whole foreign grace every cycle because they are not
- * tracked by the provider cooldown. An empty answer is remembered for [ttlEmptyMillis] for exactly that
- * reason - a filtered host is not asked again on every refresh - and a cancelled or failed call is not
- * remembered at all.
+ * Reliability (the background -> resume chart bug): an empty answer used to be remembered for two minutes and
+ * then *replaced* the series the screen was showing, so one failed refresh right after a resume (radio still
+ * waking up, a request cut by the refresh budget) wiped the charts until the next good fetch. Now:
+ * - a value is remembered only when it carries something ([ttlEmptyMillis] defaults to 0, so an empty or
+ *   failed answer is asked again next refresh);
+ * - when a fetch comes back empty, the last non-empty value of that key is returned instead while it is
+ *   younger than [keepLastGoodMillis]: a failure never replaces good data with nothing;
+ * - a cancelled call is not remembered at all.
  *
- * The memo lives in memory only (one per [MarketRemoteDataSource]); a new process starts empty.
+ * The memo lives in memory only (one per [MarketRemoteDataSource]); a new process starts empty, which is why
+ * the row sparklines are also rebuilt from the persisted on-device samples (see `PriceSampleStore`).
  */
 class LiveExtrasMemo(private val clock: () -> Long = { System.currentTimeMillis() }) {
 
     private class Entry(val value: Any?, val storedAtMillis: Long, val ttlMillis: Long)
 
     private val entries = ConcurrentHashMap<String, Entry>()
+    private val lastGood = ConcurrentHashMap<String, Entry>()
 
     /**
      * The remembered value of [key] while it is younger than its TTL; otherwise [fetch] runs and its result is
      * remembered for [ttlMillis] (or [ttlEmptyMillis] when [isEmpty] says it carries nothing). A TTL of 0 means
-     * "do not remember". Concurrent callers for the same key may both fetch; the later result wins.
+     * "do not remember". An empty result falls back to the last non-empty one younger than [keepLastGoodMillis].
+     * Concurrent callers for the same key may both fetch; the later result wins.
      */
     suspend fun <T> getOrFetch(
         key: String,
         ttlMillis: Long,
         ttlEmptyMillis: Long = 0L,
+        keepLastGoodMillis: Long = 0L,
         isEmpty: (T) -> Boolean,
         fetch: suspend () -> T
     ): T {
@@ -49,7 +52,19 @@ class LiveExtrasMemo(private val clock: () -> Long = { System.currentTimeMillis(
             entries.remove(key, entry)
         }
         val value = fetch()
-        val ttl = if (isEmpty(value)) ttlEmptyMillis else ttlMillis
+        val empty = isEmpty(value)
+        if (!empty) {
+            lastGood[key] = Entry(value, clock(), keepLastGoodMillis)
+        } else if (keepLastGoodMillis > 0L) {
+            lastGood[key]?.let { good ->
+                val age = clock() - good.storedAtMillis
+                if (age in 0L until keepLastGoodMillis) {
+                    @Suppress("UNCHECKED_CAST")
+                    return good.value as T
+                }
+            }
+        }
+        val ttl = if (empty) ttlEmptyMillis else ttlMillis
         if (ttl > 0L) {
             entries[key] = Entry(value, clock(), ttl)
         } else {
@@ -58,7 +73,10 @@ class LiveExtrasMemo(private val clock: () -> Long = { System.currentTimeMillis(
         return value
     }
 
-    fun clear() = entries.clear()
+    fun clear() {
+        entries.clear()
+        lastGood.clear()
+    }
 
     /** Keys currently remembered (expired entries included until they are next read); for tests. */
     internal fun keys(): Set<String> = entries.keys.toSet()
@@ -67,13 +85,7 @@ class LiveExtrasMemo(private val clock: () -> Long = { System.currentTimeMillis(
         /** Hourly 24h sparklines and TGJU daily tables. */
         const val SPARKLINE_TTL_MILLIS: Long = 5L * 60L * 1000L
 
-        /** Daily FX reference rates (and the currency-api XAU) of the live FX snapshot. */
-        const val FX_SNAPSHOT_TTL_MILLIS: Long = 10L * 60L * 1000L
-
-        /** Seven daily FX closes behind the fiat sparklines. */
-        const val FX_HISTORY_TTL_MILLIS: Long = 30L * 60L * 1000L
-
-        /** An empty answer (filtered or down host): asked again after this long, not on every refresh. */
-        const val EMPTY_TTL_MILLIS: Long = 2L * 60L * 1000L
+        /** How long the last non-empty sparkline/table stays usable while fresh fetches come back empty. */
+        const val KEEP_LAST_GOOD_MILLIS: Long = 6L * 60L * 60L * 1000L
     }
 }

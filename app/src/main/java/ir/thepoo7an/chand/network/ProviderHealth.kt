@@ -530,14 +530,9 @@ class ProviderHealthRegistry(
  */
 object ProviderHealth {
     const val TGJU = "TGJU"
-    const val BINANCE = "Binance"
     const val WALLEX = "Wallex"
     const val BITPIN = "Bitpin"
     const val NOBITEX = "Nobitex"
-    const val COINGECKO = "CoinGecko"
-    const val OIL_YAHOO = "YahooFinance"
-    const val OIL_CNBC = "CNBC"
-    const val OIL_EIA = "EIA"
 
     /**
      * The registry owned by the app's refresh pipeline. Instrumented/injected pipelines (and tests that

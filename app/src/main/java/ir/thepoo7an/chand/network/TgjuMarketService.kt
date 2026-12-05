@@ -28,7 +28,13 @@ import kotlin.math.abs
  * list, never to a zero price. A quote without its own `ts` reports `0L` (unknown) — the fetch time
  * is never used as proof of a market observation.
  *
- * Contract fixtures: `app/src/test/resources/fixtures/tgju/{ajax,summary_table}.json`.
+ * - Intraday: `https://api.tgju.org/v1/market/indicator/today-table-data/{slug}?lang=fa&start=0&length=5000`
+ *   (live config `tgjuTodayUrlTemplate`, accepting `{slug}` and `{ts}`): every tick TGJU recorded today,
+ *   newest first, as `[price, "HH:MM:SS", change, percent]`. Verified live 2026-12-05 (geram18: 2,119 ticks
+ *   from 11:00:08 to 16:01:37 Tehran; price_eur 1,537; ons 48; price_dollar_rl 1). The rows carry no date:
+ *   they are today's Tehran date, and a time later than now cannot be today's, so such a row is dropped.
+ *
+ * Contract fixtures: `app/src/test/resources/fixtures/tgju/{ajax,summary_table,today_table}.json`.
  */
 class TgjuMarketService(
     private val client: OkHttpClient = NetworkConfig.sharedClient,
@@ -84,6 +90,53 @@ class TgjuMarketService(
         }
     }
 
+    /**
+     * Daily rows for [slug], oldest first, with the source's real daily high and low (see [TgjuTableSeries]).
+     * Same request as [fetchTablePoints].
+     */
+    suspend fun fetchTableSeries(
+        slug: String,
+        length: Int,
+        category: AssetCategory = AssetCategory.FIAT,
+        range: TimeRange = TimeRange.M1,
+        spikeThresholdPct: Double = MarketValidationConfig.spikeThresholdPct(category, range),
+        nowMillis: Long = System.currentTimeMillis()
+    ): TgjuTableSeries {
+        val template = endpoints().tgjuTableUrlTemplate
+        val url = if (template.isNotBlank()) {
+            template.replace("{slug}", slug)
+                .replace("{length}", length.toString())
+                .replace("{ts}", nowMillis.toString())
+        } else {
+            "$DEFAULT_TABLE_URL/$slug?length=$length&t=$nowMillis"
+        }
+        val raw = get(url, NetworkConfig.RequestProfile.HISTORY) ?: return TgjuTableSeries.EMPTY
+        return parseTableSeries(raw, slug = slug, spikeThresholdPct = spikeThresholdPct).also { series ->
+            health?.recordParsedPayload(ProviderHealth.TGJU, raw, usable = series.points.isNotEmpty())
+        }
+    }
+
+    /**
+     * Today's intraday ticks for [slug] in the app's unit (Toman; USD for `ons` / `oil_brent`), oldest first,
+     * each at the Tehran time TGJU recorded it. Thinned to at most four real ticks (first, lowest, highest,
+     * last) per [INTRADAY_BUCKET_SEC] so the day's extremes survive; nothing is averaged or invented.
+     */
+    suspend fun fetchTodayTicks(
+        slug: String,
+        nowMillis: Long = System.currentTimeMillis()
+    ): List<AssetHistoryPoint> {
+        val template = endpoints().tgjuTodayUrlTemplate
+        val url = if (template.isNotBlank()) {
+            template.replace("{slug}", slug).replace("{ts}", nowMillis.toString())
+        } else {
+            "$DEFAULT_TODAY_URL/$slug?lang=fa&start=0&length=$TODAY_MAX_ROWS"
+        }
+        val raw = get(url, NetworkConfig.RequestProfile.HISTORY) ?: return emptyList()
+        return parseTodayPayload(raw, slug = slug, nowMillis = nowMillis).also { points ->
+            health?.recordParsedPayload(ProviderHealth.TGJU, raw, usable = points.isNotEmpty())
+        }
+    }
+
     private suspend fun get(url: String, profile: NetworkConfig.RequestProfile): String? =
         when (
             val outcome = NetworkConfig.executeGetWithRetry(
@@ -101,6 +154,16 @@ class TgjuMarketService(
     companion object {
         const val DEFAULT_AJAX_URL = "https://call5.tgju.org/ajax.json"
         const val DEFAULT_TABLE_URL = "https://api.tgju.org/v1/market/indicator/summary-table-data"
+        const val DEFAULT_TODAY_URL = "https://api.tgju.org/v1/market/indicator/today-table-data"
+
+        /** Rows asked for from the intraday table (a busy row has about 2,500 ticks by the close). */
+        const val TODAY_MAX_ROWS = 5000
+
+        /** Thinning bucket of the intraday ticks. */
+        const val INTRADAY_BUCKET_SEC = 300L
+
+        /** A tick time up to this far ahead of the device clock is still accepted as today's (clock skew). */
+        private const val TODAY_FUTURE_TOLERANCE_SEC = 300L
 
         /** Built-in app asset id → TGJU slug. Live config overrides and extra assets add to it. */
         val DEFAULT_SLUGS: Map<String, String> = mapOf(
@@ -141,6 +204,7 @@ class TgjuMarketService(
         fun tableScaleForSlug(slug: String): Double = when (slug.trim().lowercase(Locale.US)) {
             "price_jpy" -> 0.001   // TGJU quotes Rials per 100 JPY -> /1000 = Toman per 1 JPY
             "ons" -> 1.0           // Global ounce spot in USD
+            "oil_brent" -> 1.0     // Brent in USD per barrel
             else -> 0.1            // Standard TGJU Tehran quotes in Rials per 1 unit -> /10 = Toman
         }
 
@@ -222,6 +286,101 @@ class TgjuMarketService(
         }
 
         /**
+         * Parses a `today-table-data` object (rows `[price, "HH:MM:SS", change, percent]`) into today's ticks.
+         * The date is today's in Tehran (fixed GMT+03:30, see [ProviderParsing.parseTgjuTimestampMillis]); a
+         * row whose time lies after [nowMillis] cannot be today's and is dropped instead of being guessed
+         * into yesterday. See [fetchTodayTicks] for the thinning.
+         */
+        fun parseTodayPayload(
+            raw: String,
+            slug: String = "",
+            nowMillis: Long = System.currentTimeMillis()
+        ): List<AssetHistoryPoint> = runCatching {
+            val root = JSONObject(raw)
+            val dataArr = root.optJSONArray("data") ?: return emptyList()
+            val tehran = TimeZone.getTimeZone(ProviderParsing.TEHRAN_FIXED_OFFSET)
+            val dayFormat = SimpleDateFormat("yyyy-MM-dd", Locale.US).apply { timeZone = tehran }
+            val stampFormat = SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.US).apply { timeZone = tehran }
+            val today = dayFormat.format(java.util.Date(nowMillis))
+            val nowSec = nowMillis / 1000L
+            val unitScale = tableScaleForSlug(slug)
+            val ticks = ArrayList<AssetHistoryPoint>(dataArr.length())
+            for (i in 0 until dataArr.length()) {
+                val row = dataArr.optJSONArray(i) ?: continue
+                if (row.length() < 2) continue
+                val priceRaw = ProviderParsing.parseNumeric(row.optString(0)) ?: continue
+                if (!priceRaw.isFinite() || priceRaw <= 0.0) continue
+                val time = row.optString(1).trim()
+                if (!TIME_OF_DAY.matches(time)) continue
+                val millis = runCatching { stampFormat.parse("$today $time")?.time }.getOrNull() ?: continue
+                val tsSec = millis / 1000L
+                if (tsSec > nowSec + TODAY_FUTURE_TOLERANCE_SEC) continue
+                ticks.add(AssetHistoryPoint(tsSec, priceRaw * unitScale))
+            }
+            thinTicks(HistoryNormalizer.normalize(ticks, spikeThresholdPct = 0.0), INTRADAY_BUCKET_SEC)
+        }.getOrDefault(emptyList())
+
+        private val TIME_OF_DAY = Regex("""\d{1,2}:\d{2}(:\d{2})?""")
+
+        /**
+         * Keeps, per [bucketSec] window, the first, lowest, highest and last real tick (in time order). The
+         * series' true maximum and minimum are always kept.
+         */
+        fun thinTicks(sorted: List<AssetHistoryPoint>, bucketSec: Long): List<AssetHistoryPoint> {
+            if (sorted.size <= 4 || bucketSec <= 0L) return sorted
+            val kept = LinkedHashSet<AssetHistoryPoint>()
+            sorted.groupBy { Math.floorDiv(it.timestampSec, bucketSec) }.values.forEach { bucket ->
+                kept.add(bucket.first())
+                kept.add(bucket.minByOrNull { it.priceToman }!!)
+                kept.add(bucket.maxByOrNull { it.priceToman }!!)
+                kept.add(bucket.last())
+            }
+            return kept.sortedBy { it.timestampSec }
+        }
+
+        /**
+         * Parses a `summary-table-data` object like [parseTablePayload] and also keeps each day's real high
+         * and low (columns 2 and 1), so a range high is the highest price TGJU recorded, not the highest close.
+         */
+        fun parseTableSeries(
+            raw: String,
+            slug: String = "",
+            spikeThresholdPct: Double = MarketValidationConfig.HISTORY_SPIKE_THRESHOLD_PCT
+        ): TgjuTableSeries {
+            val points = parseTablePayload(raw, slug, spikeThresholdPct)
+            if (points.isEmpty()) return TgjuTableSeries.EMPTY
+            val unitScale = tableScaleForSlug(slug)
+            val firstSec = points.first().timestampSec - 86_400L
+            val lastSec = points.last().timestampSec + 86_400L
+            val rows = runCatching { JSONObject(raw).optJSONArray("data") }.getOrNull()
+            val highs = ArrayList<Double>()
+            val lows = ArrayList<Double>()
+            val sdf = SimpleDateFormat("yyyy/MM/dd", Locale.US).apply { timeZone = TimeZone.getTimeZone("Asia/Tehran") }
+            val sdfDash = SimpleDateFormat("yyyy-MM-dd", Locale.US).apply { timeZone = TimeZone.getTimeZone("Asia/Tehran") }
+            if (rows != null) {
+                for (i in 0 until rows.length()) {
+                    val row = rows.optJSONArray(i) ?: continue
+                    if (row.length() < 7) continue
+                    val dateStr = row.optString(6).trim().substringBefore(" ")
+                    val day = runCatching { if (dateStr.contains("/")) sdf.parse(dateStr) else sdfDash.parse(dateStr) }
+                        .getOrNull() ?: continue
+                    val tsSec = day.time / 1000L + 17L * 3600L
+                    if (tsSec !in firstSec..lastSec) continue
+                    if (points.none { it.timestampSec == tsSec }) continue
+                    ProviderParsing.parseNumeric(row.optString(2))?.takeIf { it > 0.0 }?.let { highs.add(it * unitScale) }
+                    ProviderParsing.parseNumeric(row.optString(1))?.takeIf { it > 0.0 }?.let { lows.add(it * unitScale) }
+                }
+            }
+            val closeMax = points.maxOf { it.priceToman }
+            val closeMin = points.minOf { it.priceToman }
+            return TgjuTableSeries(
+                points = points,
+                highestHigh = (highs + closeMax).maxOrNull(),
+                lowestLow = (lows + closeMin).minOrNull()
+            )
+        }
+
+        /**
          * Parses a `summary-table-data` object: rows `[open, low, high, close, change, percent,
          * gregorianDate, jalaliDate]`. The close (falling back to column 0) is scaled for [slug] and
          * stamped at 17:00 Tehran on the Gregorian date; rows with no usable close or date are dropped.
@@ -262,5 +421,19 @@ class TgjuMarketService(
 
             HistoryNormalizer.normalize(parsed, spikeThresholdPct = spikeThresholdPct)
         }.getOrDefault(emptyList())
+    }
+}
+
+/**
+ * TGJU daily closes plus the real extremes of the same days: [highestHigh] is the highest daily `high`
+ * TGJU recorded over [points] (never below the highest close), [lowestLow] the lowest daily `low`.
+ */
+data class TgjuTableSeries(
+    val points: List<AssetHistoryPoint>,
+    val highestHigh: Double?,
+    val lowestLow: Double?
+) {
+    companion object {
+        val EMPTY = TgjuTableSeries(emptyList(), null, null)
     }
 }

@@ -180,7 +180,16 @@ data class AssetHistoryResult(
     val points: List<AssetHistoryPoint>,
     val sourceLabel: String = "",
     val isRealData: Boolean = true,
-    val cachedAtMillis: Long = System.currentTimeMillis()
+    val cachedAtMillis: Long = System.currentTimeMillis(),
+    /**
+     * True when every point is a daily close (TGJU daily table, 1D candles): the point's clock time is a
+     * stamping convention, so the chart shows only its date.
+     */
+    val dailyPoints: Boolean = false,
+    /** Highest price the source recorded over the points' period (bar/day highs), `null` when not published. */
+    val rangeHigh: Double? = null,
+    /** Lowest price the source recorded over the points' period (bar/day lows), `null` when not published. */
+    val rangeLow: Double? = null
 )
 
 @Serializable

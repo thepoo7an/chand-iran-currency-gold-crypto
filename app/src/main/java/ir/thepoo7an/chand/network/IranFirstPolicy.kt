@@ -7,14 +7,14 @@ import java.util.concurrent.TimeUnit
 
 /**
  * "Iran first": the app must show current prices on an Iranian IP without a VPN, where many foreign hosts
- * are filtered (DNS poisoning, SNI resets, black-holed connections) or refuse Iranian IPs (Binance).
+ * are filtered (DNS poisoning, SNI resets, black-holed connections) or refuse Iranian IPs.
  *
  * This object is the single place that decides which hosts are domestic and how fast a foreign host is
  * given up on. It does not decide *what* a price is - it only keeps a filtered foreign host from holding
  * the domestic prices back:
  *
  * - [isDomesticHost]: Iranian market sources (`*.ir`, TGJU). Their requests keep the normal profile
- *   timeouts and are what a refresh waits for (see `LiveFetchBudget.foreignGraceMillis`).
+ *   timeouts; they are the only market sources.
  * - [foreignTimeoutInterceptor]: every other host, except the GitHub hosts the updater downloads APKs and
  *   release metadata from, gets a short connect ([FOREIGN_CONNECT_TIMEOUT_MILLIS]) and read
  *   ([FOREIGN_READ_TIMEOUT_MILLIS]) timeout. The read timeout also bounds the TLS handshake, which is where
@@ -47,14 +47,12 @@ object IranFirstPolicy {
         "github-releases.githubusercontent.com"
     )
 
-    /** Tracked market providers that live outside Iran. */
-    val FOREIGN_PROVIDER_IDS: Set<String> = setOf(
-        ProviderHealth.BINANCE,
-        ProviderHealth.COINGECKO,
-        ProviderHealth.OIL_YAHOO,
-        ProviderHealth.OIL_CNBC,
-        ProviderHealth.OIL_EIA
-    )
+    /**
+     * Tracked market providers that live outside Iran. Empty: every price, change, chart and cross-check now
+     * comes from Iranian sources (TGJU, Nobitex, Wallex, Bitpin). The fast-fail timeouts below still apply to
+     * the non-price foreign hosts the app keeps (the signed live config's jsDelivr / raw.githubusercontent.com).
+     */
+    val FOREIGN_PROVIDER_IDS: Set<String> = emptySet()
 
     fun isDomesticHost(host: String): Boolean {
         val h = host.trim().trimEnd('.').lowercase(Locale.US)

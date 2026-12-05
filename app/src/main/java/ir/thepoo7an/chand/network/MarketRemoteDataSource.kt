@@ -29,13 +29,9 @@ class MarketRemoteDataSource(
      * that another part of the process recorded.
      */
     private val health: ProviderHealthRegistry? = null,
-    private val financialApi: FinancialApiService = FinancialApiService(client),
-    private val oilApi: OilApiService = OilApiService(client, health = health),
     private val bitpinApi: BitpinMarketService = BitpinMarketService(client, health = health),
     private val wallexApi: WallexMarketService = WallexMarketService(client, health = health),
     private val nobitexApi: NobitexMarketService = NobitexMarketService(client, health = health),
-    private val binanceApi: BinanceMarketService = BinanceMarketService(client, health = health),
-    private val coinGeckoApi: CoinGeckoMarketService = CoinGeckoMarketService(client, health = health),
     private val tgjuApi: TgjuMarketService = TgjuMarketService(client, health = health),
     /** How long one live refresh may wait before it publishes what it already has. */
     private val liveBudget: LiveFetchBudget = LiveFetchBudget(),
@@ -45,11 +41,8 @@ class MarketRemoteDataSource(
 
     private val liveMarketDeduplicator = InFlightRequestDeduplicator<String, RemoteFetchResult>()
     private val assetHistoryDeduplicator = InFlightRequestDeduplicator<String, AssetHistoryResult>()
-    private val usdHistoryDeduplicator = InFlightRequestDeduplicator<String, Pair<List<AssetHistoryPoint>, String>>()
 
     private val tgjuSlugs = TgjuMarketService.DEFAULT_SLUGS
-
-    private val coinGeckoIds = CoinGeckoMarketService.DEFAULT_COIN_IDS
 
     private fun effectiveTgjuSlugs(): Map<String, String> {
         val cfg = LiveConfigRegistry.currentConfig()
@@ -59,18 +52,6 @@ class MarketRemoteDataSource(
         }
         cfg.extraAssets.forEach { extra ->
             if (!extra.tgjuKey.isNullOrBlank()) map[extra.id] = extra.tgjuKey
-        }
-        return map
-    }
-
-    private fun effectiveCoinGeckoIds(): Map<String, String> {
-        val cfg = LiveConfigRegistry.currentConfig()
-        val map = coinGeckoIds.toMutableMap()
-        cfg.assetOverrides.forEach { ov ->
-            if (!ov.coinGeckoId.isNullOrBlank()) map[ov.id] = ov.coinGeckoId
-        }
-        cfg.extraAssets.forEach { extra ->
-            if (!extra.coinGeckoId.isNullOrBlank()) map[extra.id] = extra.coinGeckoId
         }
         return map
     }
@@ -179,13 +160,8 @@ class MarketRemoteDataSource(
                         }
                 }
 
-                val extraBinanceSymbols = effectiveCryptos
-                    .filter { it.id != "USDT" }
-                    .map { "${it.id}USDT" }
-
-                // Iran first: the Iranian sources start first and are what the refresh waits for. The foreign
-                // ones run alongside, but once the Iranian prices are in they only get a short grace
-                // (LiveFetchBudget.foreignGraceMillis) - a filtered host must not hold the screen back.
+                // Iranian sources only (TGJU, Wallex, Bitpin, Nobitex): every price, change, sparkline and
+                // cross-check comes from them. No foreign rate host is contacted.
                 val tgjuDeferred = asyncWithinBudget { fetchTgjuQuotes(nowMillis) }
                 val wallexDeferred = asyncWithinBudget { fetchWallexQuotes(nowMillis) }
                 val bitpinDeferred = asyncWithinBudget { fetchBitpinQuotes(nowMillis) }
@@ -196,34 +172,14 @@ class MarketRemoteDataSource(
                 // /market/stats answered 200), which put the whole Nobitex provider - stats included - into the
                 // 30-minute block.
                 val nobitexStatsDeferred = asyncWithinBudget { nobitexApi.fetchMarketStats() }
-                val binanceDeferred = asyncWithinBudget { fetchBinanceQuotes(nowMillis, extraBinanceSymbols) }
                 // Slow-moving inputs are remembered between refreshes (LiveExtrasMemo): a 15-30 s foreground
-                // refresh then waits only for the quotes, and a filtered foreign FX host is not asked every cycle.
+                // refresh then waits only for the quotes. An empty answer never replaces the last good series.
                 val memoPrefix = "cfg${liveConfig.configVersion}|"
-                val fxSnapshotDeferred = asyncWithinBudget {
-                    extrasMemo.getOrFetch<FinancialApiService.SourcedFxSnapshot>(
-                        key = "${memoPrefix}fx-latest",
-                        ttlMillis = LiveExtrasMemo.FX_SNAPSHOT_TTL_MILLIS,
-                        ttlEmptyMillis = LiveExtrasMemo.EMPTY_TTL_MILLIS,
-                        isEmpty = { it.consensusRates.isEmpty() && it.goldSpotXauCandidates.isEmpty() }
-                    ) { financialApi.fetchLiveUsdRateSnapshot(nowMillis) }
-                }
-                // The live XAU spot is never remembered; only a failed lookup is, so a filtered host is skipped.
-                val goldSpotDeferred = asyncWithinBudget {
-                    extrasMemo.getOrFetch<MarketPriceMapper.PriceCandidate?>(
-                        key = "${memoPrefix}gold-spot",
-                        ttlMillis = 0L,
-                        ttlEmptyMillis = LiveExtrasMemo.EMPTY_TTL_MILLIS,
-                        isEmpty = { it == null }
-                    ) { financialApi.fetchLiveGoldSpotCandidate(nowMillis) }
-                }
-                val oilBatchDeferred = asyncWithinBudget { oilApi.fetchLiveOilQuotes(nowMillis) }
-
                 val usdtSparkDeferred = asyncWithinBudget {
                     extrasMemo.getOrFetch<List<AssetHistoryPoint>>(
                         key = "${memoPrefix}spark-USDT",
                         ttlMillis = LiveExtrasMemo.SPARKLINE_TTL_MILLIS,
-                        ttlEmptyMillis = LiveExtrasMemo.EMPTY_TTL_MILLIS,
+                        keepLastGoodMillis = LiveExtrasMemo.KEEP_LAST_GOOD_MILLIS,
                         isEmpty = { it.isEmpty() }
                     ) {
                         fetchWallexUdfHistory("USDTTMN", TimeRange.H24, from24hSec, nowSec, AssetCategory.CRYPTO)
@@ -234,64 +190,29 @@ class MarketRemoteDataSource(
                     extrasMemo.getOrFetch<List<AssetHistoryPoint>>(
                         key = "${memoPrefix}spark-BTC",
                         ttlMillis = LiveExtrasMemo.SPARKLINE_TTL_MILLIS,
-                        ttlEmptyMillis = LiveExtrasMemo.EMPTY_TTL_MILLIS,
+                        keepLastGoodMillis = LiveExtrasMemo.KEEP_LAST_GOOD_MILLIS,
                         isEmpty = { it.isEmpty() }
                     ) {
                         fetchWallexUdfHistory("BTCTMN", TimeRange.H24, from24hSec, nowSec, AssetCategory.CRYPTO)
                             .ifEmpty { fetchNobitexUdf("BTCIRT", TimeRange.H24, from24hSec, nowSec, AssetCategory.CRYPTO) }
-                            .ifEmpty { fetchBinanceKlines("BTCUSDT", TimeRange.H24, AssetCategory.CRYPTO) }
                     }
                 }
                 val ethSparkDeferred = asyncWithinBudget {
                     extrasMemo.getOrFetch<List<AssetHistoryPoint>>(
                         key = "${memoPrefix}spark-ETH",
                         ttlMillis = LiveExtrasMemo.SPARKLINE_TTL_MILLIS,
-                        ttlEmptyMillis = LiveExtrasMemo.EMPTY_TTL_MILLIS,
+                        keepLastGoodMillis = LiveExtrasMemo.KEEP_LAST_GOOD_MILLIS,
                         isEmpty = { it.isEmpty() }
                     ) {
                         fetchWallexUdfHistory("ETHTMN", TimeRange.H24, from24hSec, nowSec, AssetCategory.CRYPTO)
                             .ifEmpty { fetchNobitexUdf("ETHIRT", TimeRange.H24, from24hSec, nowSec, AssetCategory.CRYPTO) }
-                            .ifEmpty { fetchBinanceKlines("ETHUSDT", TimeRange.H24, AssetCategory.CRYPTO) }
-                    }
-                }
-                val from7dSec = nowSec - 7L * 24L * 3600L
-                val fxHistorySymbols = effectiveFiats.map { it.fxCode }
-                val multiFxHistoryDeferred = asyncWithinBudget {
-                    extrasMemo.getOrFetch<Map<String, List<Pair<Long, Double>>>>(
-                        key = "${memoPrefix}fx-history|${fxHistorySymbols.sorted().joinToString(",")}",
-                        ttlMillis = LiveExtrasMemo.FX_HISTORY_TTL_MILLIS,
-                        ttlEmptyMillis = LiveExtrasMemo.EMPTY_TTL_MILLIS,
-                        isEmpty = { it.isEmpty() }
-                    ) {
-                        financialApi.fetchMultiCurrencyRange(
-                            symbols = fxHistorySymbols,
-                            fromSec = from7dSec,
-                            toSec = nowSec,
-                            range = TimeRange.D7
-                        )
-                    }
-                }
-                // Gold-token (PAXG/USDT) 24h shape: Binance when it answers, otherwise Nobitex, then Bitpin.
-                val goldSparkDeferred = asyncWithinBudget {
-                    extrasMemo.getOrFetch<List<AssetHistoryPoint>>(
-                        key = "${memoPrefix}spark-GOLD",
-                        ttlMillis = LiveExtrasMemo.SPARKLINE_TTL_MILLIS,
-                        ttlEmptyMillis = LiveExtrasMemo.EMPTY_TTL_MILLIS,
-                        isEmpty = { it.isEmpty() }
-                    ) {
-                        fetchGoldTokenUsdHistory(
-                            TimeRange.H24,
-                            from24hSec,
-                            nowSec,
-                            MarketValidationConfig.spikeThresholdPct(AssetCategory.GOLD, TimeRange.H24)
-                        ).first
                     }
                 }
                 val tgjuUsdRecentDeferred = asyncWithinBudget {
                     extrasMemo.getOrFetch<List<AssetHistoryPoint>>(
                         key = "${memoPrefix}table-price_dollar_rl",
                         ttlMillis = LiveExtrasMemo.SPARKLINE_TTL_MILLIS,
-                        ttlEmptyMillis = LiveExtrasMemo.EMPTY_TTL_MILLIS,
+                        keepLastGoodMillis = LiveExtrasMemo.KEEP_LAST_GOOD_MILLIS,
                         isEmpty = { it.isEmpty() }
                     ) {
                         fetchTgjuTablePoints("price_dollar_rl", 7, AssetCategory.FIAT, TimeRange.D7)
@@ -301,7 +222,7 @@ class MarketRemoteDataSource(
                     extrasMemo.getOrFetch<List<AssetHistoryPoint>>(
                         key = "${memoPrefix}table-geram18",
                         ttlMillis = LiveExtrasMemo.SPARKLINE_TTL_MILLIS,
-                        ttlEmptyMillis = LiveExtrasMemo.EMPTY_TTL_MILLIS,
+                        keepLastGoodMillis = LiveExtrasMemo.KEEP_LAST_GOOD_MILLIS,
                         isEmpty = { it.isEmpty() }
                     ) {
                         fetchTgjuTablePoints("geram18", 3, AssetCategory.GOLD, TimeRange.D7)
@@ -317,46 +238,9 @@ class MarketRemoteDataSource(
                 val bitpin = bitpinDeferred.awaitBy(quotesDeadlineNanos, emptyMap(), "Bitpin quotes")
                 val nobitexStats = nobitexStatsDeferred.awaitBy(quotesDeadlineNanos, emptyMap(), "Nobitex stats")
                 val nobitexUsdt: Pair<Double, Long>? = nobitexUsdtFromStats(nobitexStats)
-                // The Iranian quotes are in (or out of time). When they already carry the essentials - the
-                // Tehran dollar and a USDT market - a foreign source still running gets only the grace;
-                // otherwise (Iranian hosts unreachable, e.g. abroad) it keeps the whole quotes budget.
-                val domesticDoneNanos = System.nanoTime()
-                val domesticReady = tgjuAjax.isNotEmpty() &&
-                    (wallex.isNotEmpty() || bitpin.isNotEmpty() || nobitexStats.isNotEmpty() || nobitexUsdt != null)
-                val foreignQuotesDeadlineNanos =
-                    liveBudget.foreignDeadlineNanos(quotesDeadlineNanos, domesticDoneNanos, domesticReady)
-                val foreignExtrasDeadlineNanos = liveBudget.foreignDeadlineNanos(
-                    extrasDeadlineNanos,
-                    domesticDoneNanos,
-                    domesticReady,
-                    extraGraceMillis = liveBudget.extrasMillis - liveBudget.quotesMillis
-                )
-                val binance = binanceDeferred.awaitBy(foreignQuotesDeadlineNanos, emptyMap(), "Binance quotes")
-                val fxSnapshot = fxSnapshotDeferred.awaitBy(
-                    foreignQuotesDeadlineNanos,
-                    FinancialApiService.SourcedFxSnapshot(
-                        candidatesBySymbol = emptyMap(),
-                        consensusRates = emptyMap(),
-                        goldSpotXauCandidates = emptyList()
-                    ),
-                    "FX rates"
-                )
-                val liveGoldSpotCandidate = goldSpotDeferred.awaitBy(foreignQuotesDeadlineNanos, null, "gold spot")
-                val foreignOilBatch = oilBatchDeferred.awaitBy(
-                    foreignQuotesDeadlineNanos,
-                    OilApiService.OilMarketBatch(
-                        quotesByProvider = emptyMap(),
-                        failedProviders = emptySet(),
-                        configuredProviders = emptyList()
-                    ),
-                    "oil quotes"
-                )
-
-                val multiFxHistory = multiFxHistoryDeferred.awaitBy(foreignExtrasDeadlineNanos, emptyMap(), "FX history")
                 val usdtSpark = usdtSparkDeferred.awaitBy(extrasDeadlineNanos, emptyList(), "USDT sparkline").map { it.priceToman }
                 val btcSpark = btcSparkDeferred.awaitBy(extrasDeadlineNanos, emptyList(), "BTC sparkline").map { it.priceToman }
                 val ethSpark = ethSparkDeferred.awaitBy(extrasDeadlineNanos, emptyList(), "ETH sparkline").map { it.priceToman }
-                val goldSpark = goldSparkDeferred.awaitBy(extrasDeadlineNanos, emptyList(), "gold sparkline").map { it.priceToman }
                 val tgjuUsdRecent = tgjuUsdRecentDeferred.awaitBy(extrasDeadlineNanos, emptyList(), "TGJU dollar table")
                 val tgjuGoldRecent = tgjuGoldRecentDeferred.awaitBy(extrasDeadlineNanos, emptyList(), "TGJU gold table")
 
@@ -384,20 +268,14 @@ class MarketRemoteDataSource(
                     emptyMap()
                 }
 
-                // TGJU's Brent (already in ajax.json) joins the foreign oil sources: on an Iranian IP it is
-                // often the only one that answers.
-                val oilBatch = OilApiService.withTgjuBrent(foreignOilBatch, tgju)
+                // Brent comes from TGJU's ajax.json (no extra request); it is the only oil source.
+                val oilBatch = OilApiService.withTgjuBrent(OilApiService.EMPTY_BATCH, tgju)
 
                 val activeSources = mutableListOf<String>()
                 if (tgju.isNotEmpty()) activeSources.add("TGJU")
                 if (wallex.isNotEmpty()) activeSources.add("Wallex")
                 if (bitpin.isNotEmpty()) activeSources.add("Bitpin")
                 if (nobitexUsdt != null || nobitexStats.isNotEmpty()) activeSources.add("Nobitex")
-                if (binance.isNotEmpty()) activeSources.add("Binance")
-                if (liveGoldSpotCandidate != null) activeSources.add("GoldAPI")
-                if (fxSnapshot.consensusRates.isNotEmpty() || fxSnapshot.goldSpotXauCandidates.isNotEmpty()) {
-                    activeSources.add("FinancialFX")
-                }
                 if (oilBatch.quotesByProvider.isNotEmpty()) {
                     activeSources.addAll(oilBatch.quotesByProvider.keys.filterNot { it in activeSources })
                 }
@@ -417,9 +295,6 @@ class MarketRemoteDataSource(
                 val bitpinFailed = bitpin.isEmpty()
                 val nobitexFailed = nobitexUsdt == null
                 val nobitexStatsFailed = nobitexStats.isEmpty()
-                val binanceFailed = binance.isEmpty()
-                val goldApiFailed = liveGoldSpotCandidate == null
-                val currencyApiFailed = "CurrencyAPI" in fxSnapshot.failedProviders
 
                 val fetchDoneMillis = System.currentTimeMillis()
                 val usdQuote = tgju["price_dollar_rl"]
@@ -454,11 +329,9 @@ class MarketRemoteDataSource(
                 val usdChangeToman = resolvedUsd.usdChangeToman
                 val usdtChangePct = resolvedUsd.usdtChangePct
 
-                val usdRealSpark = when {
-                    usdtSpark.size >= 4 -> MarketPriceMapper.scaleSeriesToCurrent(usdtSpark, usdToman)
-                    tgjuUsdRecent.size >= 2 -> tgjuUsdRecent.map { it.priceToman }
-                    else -> emptyList()
-                }
+                // The dollar row never borrows the USDT curve: its sparkline is filled from the dollar's own
+                // recorded observations (see PriceSampleStore) after this refresh.
+                val usdRealSpark = emptyList<Double>()
 
                 val assets = mutableListOf<MarketAsset>()
 
@@ -500,60 +373,31 @@ class MarketRemoteDataSource(
                 )
 
                 effectiveFiats.forEach { spec ->
-                    val fxSeries = multiFxHistory[spec.fxCode].orEmpty()
-                    val currencySpark = if (fxSeries.size >= 3) {
-                        fxSeries.map { (ts, fx) ->
-                            val usdAnchor = if (tgjuUsdRecent.size >= 2) {
-                                nearestValue(ts, tgjuUsdRecent)
-                            } else {
-                                usdToman
-                            }
-                            usdAnchor / fx.coerceAtLeast(0.0001)
-                        }
-                    } else {
-                        emptyList()
-                    }
-                    val fxConsensus = fxSnapshot.consensusRates[spec.fxCode]
-                    MarketPriceMapper.mapFiatAsset(
+                    val mapped = MarketPriceMapper.mapFiatAsset(
                         spec = spec,
                         usdToman = usdToman,
-                        usdChangePct = usdChangePct,
                         tgjuQuote = spec.tgjuKey.takeIf { it.isNotBlank() }?.let { tgju[it] },
-                        fxPerUsd = fxConsensus?.price,
-                        usdtSpark = usdtSpark,
-                        nowMillis = fetchDoneMillis,
-                        currencySpark = currencySpark,
-                        fxConsensus = fxConsensus,
-                        usdBasisFreshness = resolvedUsd.usdFreshness,
-                        usdSourceTimestampMillis = resolvedUsd.usdSourceTimestampMillis,
-                        tgjuFailed = tgjuFailed,
-                        fxFailedProviders = fxSnapshot.failedProviders
-                    )?.let { assets.add(it) }
+                        nowMillis = fetchDoneMillis
+                    ) ?: cachedAssetsById[spec.id]
+                        // No TGJU quote this refresh: keep the last real price, marked CACHED.
+                        ?.takeIf { it.category == AssetCategory.FIAT && it.priceToman > 0.0 && it.freshness != DataFreshness.UNAVAILABLE }
+                        ?.copy(freshness = DataFreshness.CACHED)
+                    mapped?.let { assets.add(it) }
                 }
 
-                val spotCandidates = mutableListOf<MarketPriceMapper.PriceCandidate>()
-                if (liveGoldSpotCandidate != null) spotCandidates.add(liveGoldSpotCandidate)
-                spotCandidates.addAll(fxSnapshot.goldSpotXauCandidates)
-
-                val goldToken = resolveGoldTokenQuote(binance, nobitexStats, bitpin)
+                val goldToken = resolveGoldTokenQuote(nobitexStats, bitpin)
                 val mappedGolds = MarketPriceMapper.mapGoldAssets(
                     tgju = tgju,
                     usdToman = usdToman,
                     usdChangePct = usdChangePct,
                     usdBasisFreshness = resolvedUsd.usdFreshness,
                     usdSourceTimestampMillis = resolvedUsd.usdSourceTimestampMillis,
-                    goldSpotCandidates = spotCandidates,
                     paxgQuote = goldToken.first,
                     tgjuGoldRecent = tgjuGoldRecent,
-                    goldSpark = goldSpark,
-                    usdtSpark = usdtSpark,
                     cachedAssetsById = cachedAssetsById,
                     nowMillis = fetchDoneMillis,
                     computeTableDelta = ::computeRecentTableDelta,
                     tgjuFailed = tgjuFailed,
-                    binanceFailed = binanceFailed,
-                    goldApiFailed = goldApiFailed,
-                    currencyApiFailed = currencyApiFailed,
                     paxgSourceName = goldToken.second
                 ).filterNot { isAssetDisabled(it.id, liveConfig) }
                     .map { applyAssetOverride(it, liveConfig) }
@@ -581,7 +425,7 @@ class MarketRemoteDataSource(
                                     change24hToman = q.changeToman,
                                     high24hToman = q.highToman,
                                     low24hToman = q.lowToman,
-                                    sparkline = MarketPriceMapper.scaleSeriesToCurrent(goldSpark, q.priceToman),
+                                    sparkline = emptyList(),
                                     sourceLabel = "TGJU",
                                     updatedAtMillis = fetchDoneMillis,
                                     freshness = MarketPriceMapper.deriveFreshness(
@@ -623,7 +467,6 @@ class MarketRemoteDataSource(
                     if (wallexFailed) add("Wallex")
                     if (bitpinFailed) add("Bitpin")
                     if (nobitexStatsFailed) add("Nobitex")
-                    if (binanceFailed) add("Binance")
                 }
 
                 effectiveCryptos.forEach { spec ->
@@ -639,7 +482,6 @@ class MarketRemoteDataSource(
                         usdtChangePct = usdtChangePct,
                         wallex = wallex[spec.id],
                         bitpin = bitpin[spec.id],
-                        binance = binance[spec.id],
                         nobitexUsdtToman = nobitexUsdt?.first,
                         sparkInput = sparkInput,
                         nowMillis = fetchDoneMillis,
@@ -648,7 +490,6 @@ class MarketRemoteDataSource(
                         nobitexTimestampMillis = nobitexUsdt?.second ?: 0L,
                         wallexFailed = wallexFailed,
                         bitpinFailed = bitpinFailed,
-                        binanceFailed = binanceFailed,
                         nobitexFailed = nobitexFailed,
                         usdtBasisSourceLabel = resolvedUsd.usdtSourceLabel,
                         usdtBasisIsCalculated = resolvedUsd.usdtIsCalculated,
@@ -657,8 +498,8 @@ class MarketRemoteDataSource(
                         nobitexStatsFailed = nobitexStatsFailed,
                         usdtTomanBySource = usdtTomanBySource
                     ) ?: CryptoPriceMapper.unavailableCryptoAsset(
-                        // No provider priced this asset (TON while Binance is unreachable): keep the row as
-                        // cached / unavailable instead of letting it vanish from the list.
+                        // No Iranian exchange priced this asset this refresh: keep the row as cached /
+                        // unavailable instead of letting it vanish from the list.
                         spec = spec,
                         cached = cachedAssetsById[spec.id],
                         nowMillis = fetchDoneMillis,
@@ -735,8 +576,16 @@ class MarketRemoteDataSource(
     private class Finished<T>(val value: T)
 
     /**
-     * Fetches 100% real historical data from TGJU, Wallex, Nobitex, Binance, CoinGecko, and Frankfurter.
-     * Never invents synthetic sine waves.
+     * Real price history from Iranian sources only, never invented:
+     * - Currencies, gold and coins: TGJU. 24H = today's intraday ticks (`today-table-data`) at the times TGJU
+     *   recorded them; 7D/1M/1Y = TGJU's daily table (closes, with the days' real highs/lows).
+     * - Gold ounce (`XAU_OZ`, shown in Toman): TGJU `ons` (USD) times TGJU's dollar at the same time - the same
+     *   way its live price is computed.
+     * - Brent: TGJU `oil_brent` in USD per barrel.
+     * - Crypto: Wallex UDF candles in Toman, else Nobitex. Each close is stamped at its bar's close time.
+     * The asset's latest price is appended only when it is a real observation with its own source time, newer
+     * than the last point. A series with too few points is returned as it is; the repository adds the
+     * device's own recorded observations for 24H.
      */
     override suspend fun fetchAssetHistory(
         asset: MarketAsset,
@@ -745,384 +594,198 @@ class MarketRemoteDataSource(
         val dedupeKey = "${asset.id}|${range.name}"
         assetHistoryDeduplicator.execute(dedupeKey) {
             try {
-                coroutineScope {
-                    val nowSec = System.currentTimeMillis() / 1000L
-                    val fromSec = nowSec - range.lookbackSeconds
-
-                val liveAppendPrice = if (asset.freshness != DataFreshness.UNAVAILABLE && asset.priceToman > 0.0) {
-                    asset.priceToman
-                } else {
-                    0.0
+                val nowMillis = System.currentTimeMillis()
+                when {
+                    asset.category == AssetCategory.OIL -> oilHistory(asset, range, nowMillis)
+                    asset.category == AssetCategory.CRYPTO -> cryptoHistory(asset, range, nowMillis)
+                    asset.id == "XAU_OZ" -> ounceHistory(asset, range, nowMillis)
+                    asset.category == AssetCategory.GOLD || asset.category == AssetCategory.FIAT -> {
+                        val slug = effectiveTgjuSlugs()[asset.id]
+                        if (slug == null) emptyHistory() else tgjuHistory(asset, slug, range, nowMillis)
+                    }
+                    else -> emptyHistory()
                 }
-
-                // 0. GLOBAL CRUDE OIL (Brent / WTI in USD/barrel)
-                if (asset.category == AssetCategory.OIL) {
-                    val (oilPts, oilSrc) = oilApi.fetchOilHistory(asset.id, range, System.currentTimeMillis())
-                    if (oilPts.size >= 3) {
-                        val liveUsd = if (asset.freshness != DataFreshness.UNAVAILABLE &&
-                            (asset.priceUsd ?: 0.0) > 0.0
-                        ) {
-                            asset.priceUsd!!
-                        } else {
-                            0.0
-                        }
-                        return@coroutineScope AssetHistoryResult(
-                            points = appendLivePointIfNewer(oilPts, nowSec, liveUsd, scaleToLast = false),
-                            sourceLabel = oilSrc,
-                            isRealData = true
-                        )
-                    }
-                    return@coroutineScope AssetHistoryResult(
-                        points = emptyList(),
-                        sourceLabel = "",
-                        isRealData = false
-                    )
-                }
-
-                // 1. CRYPTO ASSETS (Wallex TMN -> Nobitex IRT -> Binance USDT*USD -> CoinGecko*USD)
-                if (asset.category == AssetCategory.CRYPTO) {
-                    val wallexDeferred = async {
-                        fetchWallexUdfHistory("${asset.symbol}TMN", range, fromSec, nowSec, asset.category)
-                    }
-                    val nobitexDeferred = async {
-                        fetchNobitexUdf("${asset.symbol}IRT", range, fromSec, nowSec, asset.category)
-                    }
-
-                    val wallexPts = wallexDeferred.await()
-                    if (wallexPts.size >= 4) {
-                        return@coroutineScope AssetHistoryResult(
-                            points = appendLivePointIfNewer(wallexPts, nowSec, liveAppendPrice, scaleToLast = false),
-                            sourceLabel = "Wallex",
-                            isRealData = true
-                        )
-                    }
-                    val nobitexPts = nobitexDeferred.await()
-                    if (nobitexPts.size >= 4) {
-                        return@coroutineScope AssetHistoryResult(
-                            points = appendLivePointIfNewer(nobitexPts, nowSec, liveAppendPrice, scaleToLast = false),
-                            sourceLabel = "Nobitex",
-                            isRealData = true
-                        )
-                    }
-
-                    if (asset.symbol != "USDT") {
-                        val binanceDeferred = async {
-                            fetchBinanceKlines("${asset.symbol}USDT", range, asset.category)
-                        }
-                        val usdBaseDeferred = async { fetchUsdTomanHistory(range, fromSec, nowSec) }
-
-                        var usdCurve = binanceDeferred.await()
-                        var src = "Binance"
-                        if (usdCurve.size < 4) {
-                            val cgId = effectiveCoinGeckoIds()[asset.id]
-                            if (cgId != null) {
-                                usdCurve = fetchCoinGeckoHistory(cgId, range, asset.category)
-                                src = "CoinGecko"
-                            }
-                        }
-                        val (tmnCurve, tmnSrc) = usdBaseDeferred.await()
-                        if (usdCurve.size >= 4 && tmnCurve.isNotEmpty()) {
-                            val combined = combineUsdWithTomanHistory(
-                                usdSeries = usdCurve,
-                                tomanPerUsdSeries = tmnCurve,
-                                category = asset.category,
-                                range = range
-                            )
-                            if (combined.size >= 4) {
-                                return@coroutineScope AssetHistoryResult(
-                                    points = appendLivePointIfNewer(combined, nowSec, liveAppendPrice, scaleToLast = false),
-                                    sourceLabel = "$src + $tmnSrc",
-                                    isRealData = true
-                                )
-                            }
-                        }
-                    }
-                }
-
-                // 2. GOLD & COINS
-                if (asset.category == AssetCategory.GOLD) {
-                    if (asset.id == "XAU_OZ") {
-                        val paxgDeferred = async {
-                            fetchGoldTokenUsdHistory(range, fromSec, nowSec, spikeThresholdPct = 0.0)
-                        }
-                        val goldApiDeferred = async {
-                            if (range != TimeRange.H24) {
-                                financialApi.fetchGoldUsdHistory(fromSec, nowSec, range, spikeThresholdPct = 0.0)
-                            } else {
-                                emptyList()
-                            }
-                        }
-                        val usdBaseDeferred = async { fetchUsdTomanHistory(range, fromSec, nowSec) }
-
-                        val (paxgRaw, paxgLabel) = paxgDeferred.await()
-                        val goldCdnRaw = goldApiDeferred.await()
-                        val (usdPts, usdSrc) = usdBaseDeferred.await()
-                        val (primaryRaw, corroboratingRaw, goldSrc) = if (paxgRaw.size >= 4) {
-                            Triple(paxgRaw, goldCdnRaw, paxgLabel)
-                        } else {
-                            Triple(goldCdnRaw, paxgRaw, "GoldAPI")
-                        }
-                        val goldUsdPts = HistoryNormalizer.normalize(
-                            points = primaryRaw,
-                            category = AssetCategory.GOLD,
-                            range = range,
-                            corroborating = corroboratingRaw
-                        )
-
-                        if (goldUsdPts.size >= 3 && usdPts.isNotEmpty()) {
-                            val combined = combineUsdWithTomanHistory(
-                                usdSeries = goldUsdPts,
-                                tomanPerUsdSeries = usdPts,
-                                category = AssetCategory.GOLD,
-                                range = range,
-                                corroboratingUsdSeries = corroboratingRaw
-                            )
-                            if (combined.size >= 3) {
-                                return@coroutineScope AssetHistoryResult(
-                                    points = appendLiveUnlessUsdtBase(combined, nowSec, liveAppendPrice, usdSrc),
-                                    sourceLabel = "$goldSrc + ${usdBaseLabel(usdSrc)}",
-                                    isRealData = true
-                                )
-                            }
-                        }
-                    }
-
-                    // Multi-day ranges (7D, 1M, 1Y) -> TGJU official Tehran Gold & Coin history table
-                    val slug = effectiveTgjuSlugs()[asset.id]
-                    if (range != TimeRange.H24 && slug != null) {
-                        val tgjuPts = fetchTgjuTablePoints(slug, tgjuLengthFor(range), asset.category, range)
-                        if (tgjuPts.size >= 3) {
-                            return@coroutineScope AssetHistoryResult(
-                                points = appendLivePointIfNewer(tgjuPts, nowSec, liveAppendPrice, scaleToLast = false),
-                                sourceLabel = "TGJU",
-                                isRealData = true
-                            )
-                        }
-                    }
-
-                    // 24H Gold or fallback -> combine global gold (PAXG or GoldAPI XAU) with real USD/TMN history
-                    if (liveAppendPrice > 0.0 && asset.id in setOf("XAU_OZ", "GOLD_18K", "GOLD_24K", "GOLD_MESGHAL")) {
-                        val paxgDeferred = async {
-                            fetchGoldTokenUsdHistory(range, fromSec, nowSec, spikeThresholdPct = 0.0)
-                        }
-                        val goldApiDeferred = async {
-                            if (range != TimeRange.H24) {
-                                financialApi.fetchGoldUsdHistory(fromSec, nowSec, range, spikeThresholdPct = 0.0)
-                            } else {
-                                emptyList()
-                            }
-                        }
-                        val usdBaseDeferred = async { fetchUsdTomanHistory(range, fromSec, nowSec) }
-                        val (paxgRaw, paxgLabel) = paxgDeferred.await()
-                        val goldCdnRaw = goldApiDeferred.await()
-                        val (usdPts, usdSrc) = usdBaseDeferred.await()
-                        val (primaryRaw, corroboratingRaw, goldSrc) = if (paxgRaw.size >= 4) {
-                            Triple(paxgRaw, goldCdnRaw, paxgLabel)
-                        } else {
-                            Triple(goldCdnRaw, paxgRaw, "GoldAPI")
-                        }
-                        val goldUsdPts = HistoryNormalizer.normalize(
-                            points = primaryRaw,
-                            category = AssetCategory.GOLD,
-                            range = range,
-                            corroborating = corroboratingRaw
-                        )
-
-                        if (goldUsdPts.size >= 3 && usdPts.isNotEmpty()) {
-                            val combined = combineUsdWithTomanHistory(
-                                usdSeries = goldUsdPts,
-                                tomanPerUsdSeries = usdPts,
-                                category = AssetCategory.GOLD,
-                                range = range,
-                                corroboratingUsdSeries = corroboratingRaw
-                            )
-                            if (combined.size >= 3) {
-                                val unitFactorVsXau = when (asset.id) {
-                                    "GOLD_18K" -> (1.0 / MarketValidationConfig.TROY_OUNCE_GRAMS) *
-                                        (MarketValidationConfig.GOLD_18K_FINENESS_PER_MILLE / 1000.0)
-                                    "GOLD_24K" -> 1.0 / MarketValidationConfig.TROY_OUNCE_GRAMS
-                                    "GOLD_MESGHAL" -> (MarketValidationConfig.MESGHAL_18K_EQUIVALENT_GRAMS /
-                                        MarketValidationConfig.TROY_OUNCE_GRAMS) *
-                                        (MarketValidationConfig.GOLD_18K_FINENESS_PER_MILLE / 1000.0)
-                                    else -> 1.0
-                                }
-                                val unitConverted = if (unitFactorVsXau == 1.0) {
-                                    combined
-                                } else {
-                                    combined.map { it.copy(priceToman = it.priceToman * unitFactorVsXau) }
-                                }
-                                return@coroutineScope AssetHistoryResult(
-                                    points = appendLiveUnlessUsdtBase(unitConverted, nowSec, liveAppendPrice, usdSrc),
-                                    sourceLabel = "$goldSrc + ${usdBaseLabel(usdSrc)}",
-                                    isRealData = true
-                                )
-                            }
-                        }
-                    }
-
-                    // Final real fallback for Gold on 24H -> last daily points from TGJU if available
-                    if (slug != null) {
-                        val tgjuPts = fetchTgjuTablePoints(slug, 7, asset.category, TimeRange.D7)
-                        if (tgjuPts.size >= 2) {
-                            return@coroutineScope AssetHistoryResult(
-                                points = appendLivePointIfNewer(tgjuPts, nowSec, liveAppendPrice, scaleToLast = false),
-                                sourceLabel = "TGJU Daily",
-                                isRealData = true
-                            )
-                        }
-                    }
-                }
-
-                // 3. FIAT CURRENCIES (USD, EUR, AED, GBP, KWD, TRY, SAR, IQD, ...)
-                if (asset.category == AssetCategory.FIAT) {
-                    val slug = effectiveTgjuSlugs()[asset.id]
-
-                    // Multi-day ranges (7D, 1M, 1Y) -> TGJU official daily table first
-                    if (range != TimeRange.H24 && slug != null) {
-                        val tgjuPts = fetchTgjuTablePoints(slug, tgjuLengthFor(range), asset.category, range)
-                        if (tgjuPts.size >= 3) {
-                            return@coroutineScope AssetHistoryResult(
-                                points = appendLivePointIfNewer(tgjuPts, nowSec, liveAppendPrice, scaleToLast = false),
-                                sourceLabel = "TGJU",
-                                isRealData = true
-                            )
-                        }
-                    }
-
-                    // Multi-provider FinancialApiService FX timeseries (Frankfurter ECB + CurrencyAPI for AED/KWD/SAR/IQD)
-                    if (asset.symbol != "USD") {
-                        val fxDeferred = async {
-                            financialApi.fetchUsdToCurrencyHistory(asset.symbol, fromSec, nowSec, range)
-                        }
-                        val usdBaseDeferred = async { fetchUsdTomanHistory(range, fromSec, nowSec) }
-                        val (fxPts, fxSrc) = fxDeferred.await()
-                        val (usdPts, usdSrc) = usdBaseDeferred.await()
-                        if (fxPts.isNotEmpty() && usdPts.size >= 3) {
-                            val combined = combineTomanWithInverseFx(
-                                usdTomanSeries = usdPts,
-                                fxPerUsdSeries = fxPts,
-                                category = asset.category,
-                                range = range
-                            )
-                            if (combined.size >= 3) {
-                                return@coroutineScope AssetHistoryResult(
-                                    points = appendLiveUnlessUsdtBase(combined, nowSec, liveAppendPrice, usdSrc),
-                                    sourceLabel = "$fxSrc + ${usdBaseLabel(usdSrc)}",
-                                    isRealData = true
-                                )
-                            }
-                        }
-                    } else {
-                        // 24H / fallback USD. TGJU has no intraday dollar series, so on 24H (or when the
-                        // TGJU table fails) the only real candles are USDT/Toman from Wallex or Nobitex.
-                        // Those are a different instrument: shown as they are, labelled as USDT, and
-                        // never joined to the live free-market dollar price, which used to add a final
-                        // jump the size of the USD/USDT spread to the chart.
-                        val (usdPts, usdSrc) = fetchUsdTomanHistory(range, fromSec, nowSec)
-                        if (usdPts.size >= 4) {
-                            val usdtProxy = isUsdtProxySource(usdSrc)
-                            return@coroutineScope AssetHistoryResult(
-                                points = if (usdtProxy) {
-                                    usdPts
-                                } else {
-                                    appendLivePointIfNewer(usdPts, nowSec, liveAppendPrice, scaleToLast = false)
-                                },
-                                sourceLabel = if (usdtProxy) usdtProxyLabel(usdSrc) else usdSrc,
-                                isRealData = true
-                            )
-                        }
-                    }
-
-                    if (slug != null) {
-                        val tgjuPts = fetchTgjuTablePoints(slug, 7, asset.category, TimeRange.D7)
-                        if (tgjuPts.size >= 2) {
-                            return@coroutineScope AssetHistoryResult(
-                                points = appendLivePointIfNewer(tgjuPts, nowSec, liveAppendPrice, scaleToLast = false),
-                                sourceLabel = "TGJU Daily",
-                                isRealData = true
-                            )
-                        }
-                    }
-                }
-
-                AssetHistoryResult(
-                    points = emptyList(),
-                    sourceLabel = "",
-                    isRealData = false
-                )
+            } catch (ce: CancellationException) {
+                throw ce
+            } catch (t: Throwable) {
+                AppLog.e("Asset history fetch failed for ${asset.id} (${range.name})", t)
+                emptyHistory()
             }
-        } catch (ce: CancellationException) {
-            throw ce
-        } catch (t: Throwable) {
-            AppLog.e("Asset history fetch failed for ${asset.id} (${range.name})", t)
-            AssetHistoryResult(
-                points = emptyList(),
-                sourceLabel = "",
-                isRealData = false
-            )
-        }
         }
     }
 
-    private suspend fun fetchUsdTomanHistory(
+    private fun emptyHistory() = AssetHistoryResult(points = emptyList(), sourceLabel = "", isRealData = false)
+
+    /** TGJU history of one slug (currencies, gold, coins); see [fetchAssetHistory]. */
+    private suspend fun tgjuHistory(
+        asset: MarketAsset,
+        slug: String,
         range: TimeRange,
-        fromSec: Long,
-        nowSec: Long
-    ): Pair<List<AssetHistoryPoint>, String> {
-        val bucketKey = "${range.name}|${nowSec / 60L}"
-        return usdHistoryDeduplicator.execute(bucketKey) {
-            coroutineScope {
-                if (range != TimeRange.H24) {
-                    val tgjuPts = fetchTgjuTablePoints(
-                        slug = "price_dollar_rl",
-                        length = tgjuLengthFor(range),
-                        category = AssetCategory.FIAT,
-                        range = range
-                    )
-                    if (tgjuPts.size >= 3) {
-                        return@coroutineScope tgjuPts to "TGJU"
-                    }
-                }
-                val wallexPts = fetchWallexUdfHistory("USDTTMN", range, fromSec, nowSec, AssetCategory.FIAT)
-                if (wallexPts.size >= 4) {
-                    return@coroutineScope wallexPts to "Wallex"
-                }
-                val nobitexPts = fetchNobitexUdf("USDTIRT", range, fromSec, nowSec, AssetCategory.FIAT)
-                if (nobitexPts.size >= 4) {
-                    return@coroutineScope nobitexPts to "Nobitex"
-                }
-                emptyList<AssetHistoryPoint>() to ""
-            }
+        nowMillis: Long
+    ): AssetHistoryResult {
+        val nowSec = nowMillis / 1000L
+        val latest = latestTgjuObservation(asset)
+        if (range == TimeRange.H24) {
+            val ticks = sessionTicks(slug, latest, nowMillis)
+            val windowed = ticks.filter { it.timestampSec >= nowSec - range.lookbackSeconds }
+            val points = appendObservation(windowed, latest)
+            return AssetHistoryResult(points = points, sourceLabel = "TGJU", isRealData = points.isNotEmpty())
         }
+        val series = tgjuApi.fetchTableSeries(slug, tgjuLengthFor(range), asset.category, range)
+        if (series.points.isEmpty()) return emptyHistory()
+        val points = appendObservation(series.points, latest, minGapSec = 3_600L)
+        val appended = if (points.size > series.points.size) points.last().priceToman else null
+        return AssetHistoryResult(
+            points = points,
+            sourceLabel = "TGJU",
+            isRealData = true,
+            dailyPoints = true,
+            rangeHigh = listOfNotNull(series.highestHigh, appended).maxOrNull(),
+            rangeLow = listOfNotNull(series.lowestLow, appended).minOrNull()
+        )
     }
 
-    /** True when [fetchUsdTomanHistory] answered with USDT/Toman candles rather than the dollar itself. */
-    private fun isUsdtProxySource(source: String): Boolean =
-        source == "Wallex" || source == "Nobitex"
-
-    /** "Wallex" -> "Wallex USDT": the chart says which instrument it actually draws. */
-    private fun usdtProxyLabel(source: String): String = "$source USDT"
-
-    /** Label for the Toman/USD base of a combined series: says "USDT" when the base is tether. */
-    private fun usdBaseLabel(source: String): String =
-        if (isUsdtProxySource(source)) usdtProxyLabel(source) else source
+    /** Brent (USD per barrel) from TGJU `oil_brent`. */
+    private suspend fun oilHistory(asset: MarketAsset, range: TimeRange, nowMillis: Long): AssetHistoryResult {
+        if (asset.id !in OilApiService.TGJU_OIL_ASSET_IDS) return emptyHistory()
+        val nowSec = nowMillis / 1000L
+        val latest = latestTgjuObservation(asset, valueOf = { it.priceUsd })
+        if (range == TimeRange.H24) {
+            val ticks = sessionTicks(OilApiService.TGJU_BRENT_SLUG, latest, nowMillis)
+            val points = appendObservation(ticks.filter { it.timestampSec >= nowSec - range.lookbackSeconds }, latest)
+            return AssetHistoryResult(points = points, sourceLabel = "TGJU", isRealData = points.isNotEmpty())
+        }
+        val series = tgjuApi.fetchTableSeries(OilApiService.TGJU_BRENT_SLUG, tgjuLengthFor(range), AssetCategory.OIL, range)
+        if (series.points.isEmpty()) return emptyHistory()
+        return AssetHistoryResult(
+            points = appendObservation(series.points, latest, minGapSec = 3_600L),
+            sourceLabel = "TGJU",
+            isRealData = true,
+            dailyPoints = true,
+            rangeHigh = series.highestHigh,
+            rangeLow = series.lowestLow
+        )
+    }
 
     /**
-     * A series converted to Toman over a USDT base is a different instrument from the asset's live
-     * price (free-market dollar or Tehran market gold), so the live price is not joined to its end:
-     * that join drew a final jump the size of the USDT spread. TGJU-based series still get it.
+     * The ounce in Toman: each TGJU `ons` point (USD) times the TGJU dollar in effect at that time (the last
+     * dollar observation at or before it). Daily ranges join the two daily tables on the same date.
      */
-    private fun appendLiveUnlessUsdtBase(
-        points: List<AssetHistoryPoint>,
-        nowSec: Long,
-        livePrice: Double,
-        usdBaseSource: String
-    ): List<AssetHistoryPoint> =
-        if (isUsdtProxySource(usdBaseSource)) {
-            points
-        } else {
-            appendLivePointIfNewer(points, nowSec, livePrice, scaleToLast = false)
+    private suspend fun ounceHistory(asset: MarketAsset, range: TimeRange, nowMillis: Long) = coroutineScope {
+        val nowSec = nowMillis / 1000L
+        val onsSlug = effectiveTgjuSlugs()[asset.id] ?: "ons"
+        if (range == TimeRange.H24) {
+            val onsLatest = asset.candidates.firstOrNull { it.sourceName == "TGJU" && (it.rawPrice ?: 0.0) > 0.0 }
+            val onsObservation = onsLatest?.let { rec ->
+                val ts = rec.sourceTimestampMillis / 1000L
+                if (ts > 0L) AssetHistoryPoint(ts, rec.rawPrice!!) else null
+            }
+            val onsDeferred = async { sessionTicks(onsSlug, onsObservation, nowMillis) }
+            val usdTicksDeferred = async { tgjuApi.fetchTodayTicks("price_dollar_rl", nowMillis) }
+            val usdDailyDeferred = async { tgjuApi.fetchTablePoints("price_dollar_rl", 7, AssetCategory.FIAT, TimeRange.D7) }
+            val ons = onsDeferred.await().filter { it.timestampSec >= nowSec - range.lookbackSeconds }
+            val usd = (usdDailyDeferred.await() + usdTicksDeferred.await()).sortedBy { it.timestampSec }
+            val points = ons.mapNotNull { pt ->
+                val usdAt = usd.lastOrNull { it.timestampSec <= pt.timestampSec }?.priceToman ?: return@mapNotNull null
+                AssetHistoryPoint(pt.timestampSec, pt.priceToman * usdAt)
+            }
+            return@coroutineScope AssetHistoryResult(points = points, sourceLabel = "TGJU ons × USD", isRealData = points.isNotEmpty())
         }
+        val length = tgjuLengthFor(range)
+        val onsDeferred = async { tgjuApi.fetchTableSeries(onsSlug, length, AssetCategory.GOLD, range) }
+        val usdDeferred = async { tgjuApi.fetchTablePoints("price_dollar_rl", length, AssetCategory.FIAT, range) }
+        val ons = onsDeferred.await()
+        val usdByTs = usdDeferred.await().associate { it.timestampSec to it.priceToman }
+        val points = ons.points.mapNotNull { pt -> usdByTs[pt.timestampSec]?.let { AssetHistoryPoint(pt.timestampSec, pt.priceToman * it) } }
+        if (points.isEmpty()) return@coroutineScope emptyHistory()
+        AssetHistoryResult(points = points, sourceLabel = "TGJU ons × USD", isRealData = true, dailyPoints = true)
+    }
+
+    /** Crypto candles in Toman: Wallex, else Nobitex (Iranian exchanges only). */
+    private suspend fun cryptoHistory(asset: MarketAsset, range: TimeRange, nowMillis: Long) = coroutineScope {
+        val nowSec = nowMillis / 1000L
+        val fromSec = nowSec - range.lookbackSeconds
+        val wallexDeferred = async { wallexApi.fetchUdfSeries("${asset.symbol}TMN", range, fromSec, nowSec, asset.category) }
+        val nobitexDeferred = async { nobitexApi.fetchUdfSeries("${asset.symbol}IRT", range, fromSec, nowSec, asset.category) }
+        val wallex = wallexDeferred.await()
+        val (series, label) = if (wallex.points.size >= 2) {
+            nobitexDeferred.cancel()
+            wallex to "Wallex"
+        } else {
+            nobitexDeferred.await() to "Nobitex"
+        }
+        if (series.points.isEmpty()) return@coroutineScope emptyHistory()
+        AssetHistoryResult(
+            points = series.points,
+            sourceLabel = label,
+            isRealData = true,
+            dailyPoints = range == TimeRange.M1 || range == TimeRange.Y1,
+            rangeHigh = series.highestHigh,
+            rangeLow = series.lowestLow
+        )
+    }
+
+    /**
+     * The latest TGJU observation of [asset] as a chart point: TGJU's price with TGJU's own time. `null` when
+     * the price did not come from TGJU this refresh or its time is unknown (a date-only weekend row).
+     */
+    private fun latestTgjuObservation(
+        asset: MarketAsset,
+        valueOf: (MarketAsset) -> Double? = { it.priceToman }
+    ): AssetHistoryPoint? {
+        if (asset.freshness == DataFreshness.UNAVAILABLE || asset.servedFromCacheAtMillis > 0L) return null
+        val primary = asset.candidates.firstOrNull { it.isPrimary && it.status == ir.thepoo7an.chand.model.CandidateStatus.INCLUDED }
+        if (primary != null && !primary.sourceName.equals("TGJU", ignoreCase = true)) return null
+        val tsSec = asset.sourceTimestampMillis / 1000L
+        val value = valueOf(asset)?.takeIf { it.isFinite() && it > 0.0 } ?: return null
+        return if (tsSec > 0L) AssetHistoryPoint(tsSec, value) else null
+    }
+
+    /**
+     * TGJU's intraday ticks for [slug], dated on the trading day they belong to. The rows carry only a clock
+     * time; they are taken as today's unless the asset's latest TGJU observation is from an earlier day, and
+     * they are dropped when the newest tick does not match that observation's price (then their date cannot
+     * be known). Nothing is shifted, interpolated or guessed.
+     */
+    private suspend fun sessionTicks(
+        slug: String,
+        latest: AssetHistoryPoint?,
+        nowMillis: Long
+    ): List<AssetHistoryPoint> {
+        val ticks = tgjuApi.fetchTodayTicks(slug, nowMillis)
+        if (ticks.isEmpty()) return ticks
+        val newest = ticks.last()
+        if (latest == null) return ticks
+        val diffPct = abs(newest.priceToman - latest.priceToman) / latest.priceToman * 100.0
+        if (diffPct > TICK_MATCH_TOLERANCE_PCT) {
+            AppLog.w("TGJU $slug intraday ticks do not end at the current quote; not drawn (date unknown)")
+            return emptyList()
+        }
+        // The newest tick is the current quote; when that quote is from an earlier day the ticks are that day's.
+        val shiftSec = sessionShiftSec(newest.timestampSec, latest.timestampSec)
+        return if (shiftSec == 0L) ticks else ticks.map { it.copy(timestampSec = it.timestampSec - shiftSec) }
+    }
+
+    /**
+     * Whole days between the date the ticks were stamped with (today) and the date of the matching quote:
+     * the clock times are kept and only the calendar day is corrected. 0 when the quote is from today.
+     */
+    private fun sessionShiftSec(newestTickSec: Long, quoteSec: Long): Long {
+        if (quoteSec <= 0L || quoteSec >= newestTickSec - 60L) return 0L
+        val days = (newestTickSec - quoteSec + 60L) / 86_400L
+        return days * 86_400L
+    }
+
+    /** [points] plus [observation] when that observation is newer than the last point by [minGapSec]. */
+    private fun appendObservation(
+        points: List<AssetHistoryPoint>,
+        observation: AssetHistoryPoint?,
+        minGapSec: Long = 1L
+    ): List<AssetHistoryPoint> {
+        if (observation == null) return points
+        val lastTs = points.lastOrNull()?.timestampSec ?: 0L
+        return if (observation.timestampSec >= lastTs + minGapSec) points + observation else points
+    }
 
     private fun tgjuLengthFor(range: TimeRange): Int = TgjuMarketService.tableLengthFor(range)
 
@@ -1165,96 +828,15 @@ class MarketRemoteDataSource(
     private suspend fun fetchBitpinQuotes(nowMillis: Long): Map<String, ExchangeQuote> =
         bitpinApi.fetchQuotes(nowMillis)
 
-    private suspend fun fetchBinanceQuotes(
-        nowMillis: Long,
-        extraSymbols: List<String> = emptyList()
-    ): Map<String, ExchangeQuote> = binanceApi.fetchQuotes(nowMillis, extraSymbols)
-
-    private suspend fun fetchBinanceKlines(
-        symbol: String,
-        range: TimeRange,
-        category: AssetCategory = AssetCategory.CRYPTO,
-        spikeThresholdPct: Double = MarketValidationConfig.spikeThresholdPct(category, range)
-    ): List<AssetHistoryPoint> = binanceApi.fetchKlines(
-        symbol = symbol,
-        range = range,
-        category = category,
-        spikeThresholdPct = spikeThresholdPct
-    )
-
-    private suspend fun fetchCoinGeckoHistory(
-        coinId: String,
-        range: TimeRange,
-        category: AssetCategory = AssetCategory.CRYPTO,
-        spikeThresholdPct: Double = MarketValidationConfig.spikeThresholdPct(category, range)
-    ): List<AssetHistoryPoint> = coinGeckoApi.fetchHistory(
-        coinId = coinId,
-        range = range,
-        category = category,
-        spikeThresholdPct = spikeThresholdPct
-    )
-
     /**
-     * The 24h/7D/… shape of the PAXG gold token in USD, as `(points, label)`.
-     *
-     * Binance `PAXGUSDT` is preferred when it has already answered; Nobitex `PAXGUSDT` UDF is requested at
-     * the same time so a filtered Binance never holds the series back, and Bitpin `PAXG_USDT` candles are the
-     * last resort. The label names the token and the exchange (`PAXG`, `PAXG (Nobitex)`, `PAXG (Bitpin)`):
-     * a token tracks gold closely but is not spot gold. An empty list means no gold-shaped series exists;
-     * callers must then show nothing rather than another market's curve.
-     */
-    private suspend fun fetchGoldTokenUsdHistory(
-        range: TimeRange,
-        fromSec: Long,
-        toSec: Long,
-        spikeThresholdPct: Double
-    ): Pair<List<AssetHistoryPoint>, String> = coroutineScope {
-        val binanceDeferred = async {
-            fetchBinanceKlines("PAXGUSDT", range, AssetCategory.GOLD, spikeThresholdPct = spikeThresholdPct)
-        }
-        val nobitexDeferred = async {
-            fetchNobitexUdf("PAXGUSDT", range, fromSec, toSec, AssetCategory.GOLD, spikeThresholdPct = spikeThresholdPct)
-        }
-        val nobitexPts = nobitexDeferred.await()
-        if (nobitexPts.size >= 4) {
-            // Use Binance only if it already finished; never wait on a possibly filtered host.
-            if (binanceDeferred.isCompleted) {
-                val binancePts = binanceDeferred.await()
-                if (binancePts.size >= 4) return@coroutineScope binancePts to GOLD_TOKEN_BINANCE_LABEL
-            } else {
-                binanceDeferred.cancel()
-            }
-            return@coroutineScope nobitexPts to GoldPriceMapper.domesticTokenSourceName("PAXG", "Nobitex")
-        }
-        val binancePts = binanceDeferred.await()
-        if (binancePts.size >= 4) return@coroutineScope binancePts to GOLD_TOKEN_BINANCE_LABEL
-        val bitpinPts = bitpinApi.fetchCandles(
-            symbol = "PAXG_USDT",
-            range = range,
-            fromSec = fromSec,
-            toSec = toSec,
-            category = AssetCategory.GOLD,
-            spikeThresholdPct = spikeThresholdPct
-        )
-        if (bitpinPts.size >= 4) return@coroutineScope bitpinPts to GoldPriceMapper.domesticTokenSourceName("PAXG", "Bitpin")
-        emptyList<AssetHistoryPoint>() to ""
-    }
-
-    /**
-     * The gold-token quote used for the ounce's 24h change, high/low and as a spot candidate, with its
-     * attribution: Binance `PAXG` when it answered; otherwise the first of Bitpin `PAXG`, Nobitex `PAXG`,
-     * Bitpin `XAUT`, Nobitex `XAUT` with a USDT price in the plausible ounce range. A domestic quote is
-     * reduced to its USDT side so no Toman-side change can leak into the gold change.
+     * The gold-token quote that corroborates TGJU's ounce, with its attribution: the first of Bitpin `PAXG`,
+     * Nobitex `PAXG`, Bitpin `XAUT`, Nobitex `XAUT` (Iranian exchanges) with a USDT price in the plausible ounce
+     * range. A quote is reduced to its USDT side so no Toman-side change can leak into the gold change.
      */
     private fun resolveGoldTokenQuote(
-        binance: Map<String, ExchangeQuote>,
         nobitexStats: Map<String, ExchangeQuote>,
         bitpin: Map<String, ExchangeQuote>
     ): Pair<ExchangeQuote?, String> {
-        val binancePaxg = binance["PAXG"]
-        if (binancePaxg?.priceUsd?.let { it.isFinite() && it in 1000.0..10_000.0 } == true) {
-            return binancePaxg to GoldPriceMapper.BINANCE_PAXG_SOURCE
-        }
         val domestic = listOf(
             Triple("PAXG", "Bitpin", bitpin["PAXG"]),
             Triple("PAXG", "Nobitex", nobitexStats["PAXG"]),
@@ -1274,8 +856,7 @@ class MarketRemoteDataSource(
                 usdChangePct = quote.usdChangePct
             ) to GoldPriceMapper.domesticTokenSourceName(token, exchange)
         }
-        // Nothing usable: keep the Binance slot so the breakdown shows why the token is missing.
-        return binancePaxg to GoldPriceMapper.BINANCE_PAXG_SOURCE
+        return null to ""
     }
 
 
@@ -1295,123 +876,6 @@ class MarketRemoteDataSource(
         spikeThresholdPct = spikeThresholdPct
     )
 
-    private fun combineUsdWithTomanHistory(
-        usdSeries: List<AssetHistoryPoint>,
-        tomanPerUsdSeries: List<AssetHistoryPoint>,
-        category: AssetCategory = AssetCategory.CRYPTO,
-        range: TimeRange = TimeRange.M1,
-        corroboratingUsdSeries: List<AssetHistoryPoint> = emptyList()
-    ): List<AssetHistoryPoint> {
-        val cleanUsd = HistoryNormalizer.normalize(
-            points = usdSeries,
-            category = category,
-            range = range,
-            corroborating = corroboratingUsdSeries
-        )
-        val cleanToman = HistoryNormalizer.normalize(
-            points = tomanPerUsdSeries,
-            category = AssetCategory.FIAT,
-            range = range
-        )
-        if (cleanUsd.isEmpty() || cleanToman.isEmpty()) return emptyList()
-        val combined = cleanUsd.map { pt ->
-            val usdTmn = nearestValue(pt.timestampSec, cleanToman)
-            AssetHistoryPoint(pt.timestampSec, pt.priceToman * usdTmn)
-        }
-        val cleanCorroboratingUsd = HistoryNormalizer.normalize(corroboratingUsdSeries, spikeThresholdPct = 0.0)
-        val corroboratingCombined = cleanCorroboratingUsd.map { pt ->
-            val usdTmn = nearestValue(pt.timestampSec, cleanToman)
-            AssetHistoryPoint(pt.timestampSec, pt.priceToman * usdTmn)
-        }
-        return HistoryNormalizer.normalize(
-            points = combined,
-            category = category,
-            range = range,
-            corroborating = corroboratingCombined
-        )
-    }
-
-    private fun combineTomanWithInverseFx(
-        usdTomanSeries: List<AssetHistoryPoint>,
-        fxPerUsdSeries: List<Pair<Long, Double>>,
-        category: AssetCategory = AssetCategory.FIAT,
-        range: TimeRange = TimeRange.M1
-    ): List<AssetHistoryPoint> {
-        val cleanUsd = HistoryNormalizer.normalize(
-            points = usdTomanSeries,
-            category = AssetCategory.FIAT,
-            range = range
-        )
-        val fxPoints = HistoryNormalizer.normalize(
-            points = fxPerUsdSeries.map { AssetHistoryPoint(it.first, it.second) },
-            category = AssetCategory.FIAT,
-            range = range
-        )
-        if (cleanUsd.isEmpty() || fxPoints.isEmpty()) return emptyList()
-        val combined = cleanUsd.map { pt ->
-            val fx = nearestValue(pt.timestampSec, fxPoints).coerceAtLeast(0.0001)
-            AssetHistoryPoint(pt.timestampSec, pt.priceToman / fx)
-        }
-        return HistoryNormalizer.normalize(
-            points = combined,
-            category = category,
-            range = range
-        )
-    }
-
-    private fun nearestValue(targetSec: Long, series: List<AssetHistoryPoint>): Double {
-        // Callers already guard against empty series; returning 0.0 keeps this total instead of
-        // throwing from a forced unwrap deep inside a price calculation.
-        if (series.isEmpty()) return 0.0
-        if (series.size == 1) return series.first().priceToman
-        var lo = 0
-        var hi = series.lastIndex
-        while (lo <= hi) {
-            val mid = (lo + hi) ushr 1
-            val ts = series[mid].timestampSec
-            when {
-                ts == targetSec -> return series[mid].priceToman
-                ts < targetSec -> lo = mid + 1
-                else -> hi = mid - 1
-            }
-        }
-        val left = series.getOrNull(hi)
-        val right = series.getOrNull(lo)
-        return when {
-            left == null -> right?.priceToman ?: series.first().priceToman
-            right == null -> left.priceToman
-            abs(targetSec - left.timestampSec) <= abs(right.timestampSec - targetSec) -> left.priceToman
-            else -> right.priceToman
-        }
-    }
-
-    private fun appendLivePointIfNewer(
-        points: List<AssetHistoryPoint>,
-        nowSec: Long,
-        currentPrice: Double,
-        scaleToLast: Boolean
-    ): List<AssetHistoryPoint> {
-        if (points.isEmpty() || currentPrice <= 0.0) return points
-        val base = if (scaleToLast) scalePointsToCurrent(points, currentPrice) else points
-        val lastTs = base.last().timestampSec
-        return when {
-            nowSec - lastTs > 600L -> base + AssetHistoryPoint(nowSec, currentPrice)
-            scaleToLast -> base.dropLast(1) + AssetHistoryPoint(lastTs, currentPrice)
-            else -> base
-        }
-    }
-
-    private fun scalePointsToCurrent(
-        points: List<AssetHistoryPoint>,
-        targetCurrent: Double
-    ): List<AssetHistoryPoint> {
-        if (points.isEmpty() || targetCurrent <= 0.0) return points
-        val lastPrice = points.last().priceToman
-        if (lastPrice <= 0.0) return points
-        val factor = targetCurrent / lastPrice
-        return points.map { it.copy(priceToman = it.priceToman * factor) }
-    }
-
     private fun computeRecentTableDelta(
         points: List<AssetHistoryPoint>,
         currentPrice: Double
@@ -1428,8 +892,8 @@ class MarketRemoteDataSource(
     }
 
     companion object {
-        /** History label of the Binance PAXG series (kept short: it is combined with the USD base label). */
-        const val GOLD_TOKEN_BINANCE_LABEL = "PAXG"
+        /** Largest gap (percent) between TGJU's newest intraday tick and its current quote for the ticks to be dated. */
+        const val TICK_MATCH_TOLERANCE_PCT = 1.0
 
         /** Delegating shim; the parser lives in [TgjuMarketService.parseQuotesPayload]. */
         internal fun parseTgjuQuotesPayload(
@@ -1450,26 +914,8 @@ class MarketRemoteDataSource(
             spikeThresholdPct: Double = MarketValidationConfig.HISTORY_SPIKE_THRESHOLD_PCT
         ): List<AssetHistoryPoint> = TgjuMarketService.parseTablePayload(raw, slug, spikeThresholdPct)
 
-        /** Delegating shim; the parser lives in [BinanceMarketService.parseQuotesPayload]. */
-        internal fun parseBinanceQuotesPayload(
-            raw: String,
-            nowMillis: Long = System.currentTimeMillis()
-        ): Map<String, ExchangeQuote> = BinanceMarketService.parseQuotesPayload(raw, nowMillis)
-
         private fun parseQuoteTimestampMillis(vararg objects: JSONObject?): Long =
             ProviderParsing.parseQuoteTimestampMillis(*objects)
-
-        /** Delegating shim; the parser lives in [BinanceMarketService.parseKlinesPayload]. */
-        internal fun parseBinanceKlinesPayload(
-            raw: String,
-            spikeThresholdPct: Double = MarketValidationConfig.HISTORY_SPIKE_THRESHOLD_PCT
-        ): List<AssetHistoryPoint> = BinanceMarketService.parseKlinesPayload(raw, spikeThresholdPct)
-
-        /** Delegating shim; the parser lives in [CoinGeckoMarketService.parseHistoryPayload]. */
-        internal fun parseCoinGeckoHistoryPayload(
-            raw: String,
-            spikeThresholdPct: Double = MarketValidationConfig.HISTORY_SPIKE_THRESHOLD_PCT
-        ): List<AssetHistoryPoint> = CoinGeckoMarketService.parseHistoryPayload(raw, spikeThresholdPct)
 
         internal fun parseNumeric(raw: String?): Double? = ProviderParsing.parseNumeric(raw)
 
@@ -1493,39 +939,14 @@ class MarketRemoteDataSource(
  */
 data class LiveFetchBudget(
     val quotesMillis: Long = DEFAULT_QUOTES_MILLIS,
-    val extrasMillis: Long = DEFAULT_EXTRAS_MILLIS,
-    /**
-     * How long a foreign source may still run once the Iranian quotes are in and already carry the
-     * essentials (see [foreignDeadlineNanos]). Longer than [IranFirstPolicy.FOREIGN_CONNECT_TIMEOUT_MILLIS],
-     * so a filtered host usually fails on its own (an UNREACHABLE strike that leads to its cooldown) before
-     * the grace runs out; a reachable foreign API answers well within it.
-     */
-    val foreignGraceMillis: Long = DEFAULT_FOREIGN_GRACE_MILLIS
+    val extrasMillis: Long = DEFAULT_EXTRAS_MILLIS
 ) {
     init {
         require(quotesMillis > 0L && extrasMillis >= quotesMillis) { "extras budget must not end before quotes" }
-        require(foreignGraceMillis >= 0L) { "foreign grace must not be negative" }
-    }
-
-    /**
-     * Deadline (a [System.nanoTime] instant) for a foreign source whose normal deadline is [deadlineNanos].
-     * When [domesticReady] (the Iranian quotes finished at [domesticDoneNanos] with the essentials), it is
-     * at most [foreignGraceMillis] + [extraGraceMillis] after that; never later than [deadlineNanos].
-     */
-    fun foreignDeadlineNanos(
-        deadlineNanos: Long,
-        domesticDoneNanos: Long,
-        domesticReady: Boolean,
-        extraGraceMillis: Long = 0L
-    ): Long {
-        if (!domesticReady) return deadlineNanos
-        val graceNanos = (foreignGraceMillis + extraGraceMillis.coerceAtLeast(0L)) * 1_000_000L
-        return minOf(deadlineNanos, domesticDoneNanos + graceNanos)
     }
 
     companion object {
         const val DEFAULT_QUOTES_MILLIS = 12_000L
         const val DEFAULT_EXTRAS_MILLIS = 15_000L
-        const val DEFAULT_FOREIGN_GRACE_MILLIS = 3_500L
     }
 }

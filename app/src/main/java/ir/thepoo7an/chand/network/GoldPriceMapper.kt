@@ -14,9 +14,6 @@ import kotlin.math.abs
  */
 internal object GoldPriceMapper {
 
-    /** Attribution of the Binance PAXG/USDT gold-token quote. */
-    const val BINANCE_PAXG_SOURCE = "Binance PAXG"
-
     /** Attribution of a domestic gold-token quote, e.g. `PAXG (Nobitex)`; a token, not spot gold. */
     fun domesticTokenSourceName(token: String, exchange: String): String = "$token ($exchange)"
 
@@ -38,56 +35,21 @@ internal object GoldPriceMapper {
         usdChangePct: Double,
         usdBasisFreshness: DataFreshness,
         usdSourceTimestampMillis: Long,
-        goldSpotCandidates: List<MarketPriceMapper.PriceCandidate>,
         paxgQuote: MarketPriceMapper.ExchangeQuote?,
         tgjuGoldRecent: List<AssetHistoryPoint>,
-        goldSpark: List<Double>,
-        usdtSpark: List<Double>,
         cachedAssetsById: Map<String, MarketAsset>,
         nowMillis: Long,
         computeTableDelta: (List<AssetHistoryPoint>, Double) -> Pair<Double, Double>? = { _, _ -> null },
         tgjuFailed: Boolean = false,
-        binanceFailed: Boolean = false,
-        goldApiFailed: Boolean = false,
-        currencyApiFailed: Boolean = false,
         /**
-         * Attribution of [paxgQuote]: `Binance PAXG`, or a domestic gold token such as `PAXG (Nobitex)`
-         * when Binance is unreachable. A token tracks gold but is not spot, so the label always says so.
+         * Attribution of [paxgQuote], a gold token traded on an Iranian exchange such as `PAXG (Nobitex)`.
+         * A token tracks gold but is not spot, so it only corroborates TGJU's ounce and the label says so.
          */
-        paxgSourceName: String = BINANCE_PAXG_SOURCE
+        paxgSourceName: String = ""
     ): List<MarketAsset> {
         val onsRaw = tgju["ons"]
         val allSpotCandidates = mutableListOf<MarketPriceMapper.PriceCandidate>()
 
-        goldSpotCandidates.forEach { cand ->
-            when {
-                cand.unavailabilityReason != null -> allSpotCandidates.add(cand)
-                cand.price.isFinite() && cand.price in 1000.0..10_000.0 -> allSpotCandidates.add(cand)
-                else -> allSpotCandidates.add(
-                    cand.copy(unavailabilityReason = CandidateExclusionReason.INVALID)
-                )
-            }
-        }
-        if (allSpotCandidates.none { it.sourceName == "GoldAPI" } && goldApiFailed) {
-            allSpotCandidates.add(
-                MarketPriceMapper.PriceCandidate(
-                    sourceName = "GoldAPI",
-                    price = 0.0,
-                    unavailabilityReason = CandidateExclusionReason.PROVIDER_FAILURE
-                )
-            )
-        }
-        if (allSpotCandidates.none { it.sourceName == "CurrencyAPI" } && currencyApiFailed) {
-            allSpotCandidates.add(
-                MarketPriceMapper.PriceCandidate(
-                    sourceName = "CurrencyAPI",
-                    price = 0.0,
-                    unavailabilityReason = CandidateExclusionReason.PROVIDER_FAILURE
-                )
-            )
-        }
-
-        val hasPrimarySpot = allSpotCandidates.any { it.unavailabilityReason == null && it.isPrimary }
         val paxgValid = paxgQuote?.priceUsd?.takeIf { it.isFinite() && it in 1000.0..10_000.0 }
         // 24h change of the gold token itself (USDT pair). Never replaced by the USD/Toman change: that is a
         // different market, so with no token and no TGJU ons change the change is reported as unavailable.
@@ -99,7 +61,7 @@ internal object GoldPriceMapper {
                 MarketPriceMapper.PriceCandidate(
                     sourceName = paxgSourceName,
                     price = paxgValid,
-                    isPrimary = !hasPrimarySpot,
+                    isPrimary = false,
                     timestampMillis = paxgQuote.timestampMillis.coerceAtLeast(0L),
                     changePct = paxgChangePct ?: 0.0,
                     highToman = paxgQuote.highUsd?.let { it * usdToman },
@@ -120,23 +82,18 @@ internal object GoldPriceMapper {
                     sourceName = paxgSourceName,
                     price = 0.0,
                     isPrimary = false,
-                    unavailabilityReason = if (binanceFailed) {
-                        CandidateExclusionReason.PROVIDER_FAILURE
-                    } else {
-                        CandidateExclusionReason.MISSING_DATA
-                    }
+                    unavailabilityReason = CandidateExclusionReason.MISSING_DATA
                 )
             )
         }
 
         val tgjuOnsUsd = (onsRaw?.priceToman ?: 0.0) * 10.0
-        val hasActiveSpotAfterPaxg = allSpotCandidates.any { it.unavailabilityReason == null && it.isPrimary }
         when {
             onsRaw != null && tgjuOnsUsd.isFinite() && tgjuOnsUsd in 1000.0..10_000.0 -> allSpotCandidates.add(
                 MarketPriceMapper.PriceCandidate(
                     sourceName = "TGJU",
                     price = tgjuOnsUsd,
-                    isPrimary = !hasActiveSpotAfterPaxg,
+                    isPrimary = true,
                     timestampMillis = onsRaw.timestampMillis.coerceAtLeast(0L),
                     changePct = onsRaw.changePct
                 )
@@ -197,19 +154,20 @@ internal object GoldPriceMapper {
 
             if (spec.id == "XAU_OZ") {
                 val xauPrice = onsUsd * usdToman
-                val xauChangePct = paxgChangePct ?: onsRaw?.changePct
+                // TGJU's own ounce change first; the Iranian-exchange gold token's change only without it.
+                val tgjuOnsValid = onsRaw != null && tgjuOnsUsd.isFinite() && tgjuOnsUsd in 1000.0..10_000.0
+                val xauChangePct = onsRaw?.changePct?.takeIf { tgjuOnsValid && it.isFinite() } ?: paxgChangePct
                 val changePct = xauChangePct ?: 0.0
                 val changeToman = xauPrice * changePct / 100.0
                 val xauSource = onsConsensus?.sourceAttributionLabel?.let { "$it + USD" }
                     ?: "Offline Reference"
-                val xauHigh = paxgQuote?.highUsd?.takeIf { it > 0.0 && paxgValid != null }?.let { it * usdToman }
-                val xauLow = paxgQuote?.lowUsd?.takeIf { it > 0.0 && paxgValid != null }?.let { it * usdToman }
-                // Only a gold-shaped series may be drawn as gold; the USDT curve is not a fallback.
-                val spark = if (goldSpark.size >= 4) {
-                    MarketValidationHelpers.scaleSeriesToCurrent(goldSpark, xauPrice)
-                } else {
-                    emptyList()
-                }
+                // The day's real high/low of TGJU's ounce (ajax.json h/l, USD; the parser divided by 10) in Toman.
+                val onsHighUsd = onsRaw?.highToman?.times(10.0)?.takeIf { tgjuOnsValid && it > 0.0 }
+                val onsLowUsd = onsRaw?.lowToman?.times(10.0)?.takeIf { tgjuOnsValid && it > 0.0 }
+                val xauHigh = onsHighUsd?.let { maxOf(it, onsUsd) * usdToman }
+                val xauLow = onsLowUsd?.let { minOf(it, onsUsd) * usdToman }
+                // No borrowed shape: the row sparkline comes from this asset's own recorded observations.
+                val spark = emptyList<Double>()
                 val xauCandidateRecords = onsConsensus?.candidateRecords?.map { rec ->
                     rec.copy(
                         priceToman = rec.rawPrice?.let { it * usdToman },
@@ -284,11 +242,7 @@ internal object GoldPriceMapper {
                         sourceTimestampMillis = ts,
                         nowMillis = nowMillis
                     )
-                    val spark = if (goldSpark.size >= 4) {
-                        MarketValidationHelpers.scaleSeriesToCurrent(goldSpark, price)
-                    } else {
-                        emptyList()
-                    }
+                    val spark = emptyList<Double>()
                     result.add(
                         MarketAsset(
                             id = spec.id,
@@ -433,11 +387,7 @@ internal object GoldPriceMapper {
                     sourceTimestampMillis = ts,
                     nowMillis = nowMillis
                 )
-                val spark = if (goldSpark.size >= 4) {
-                    MarketValidationHelpers.scaleSeriesToCurrent(goldSpark, price)
-                } else {
-                    emptyList()
-                }
+                val spark = emptyList<Double>()
                 val goldCandidates = buildList {
                     add(
                         SourceCandidateRecord(
@@ -499,14 +449,12 @@ internal object GoldPriceMapper {
                 )
             } else if (hasRealOns && usdToman > 1_000.0) {
                 val price = fallbackTheoretical
-                // A price derived from XAU × USD/Toman: its change is the gold token's, or unavailable.
-                val changePct = paxgChangePct ?: 0.0
+                // A price derived from XAU × USD/Toman: its change is the ounce's, or unavailable.
+                val derivedChangePct = (onsRaw?.changePct?.takeIf { it.isFinite() && tgjuOnsUsd in 1000.0..10_000.0 })
+                    ?: paxgChangePct
+                val changePct = derivedChangePct ?: 0.0
                 val changeToman = price * changePct / 100.0
-                val spark = if (goldSpark.size >= 4) {
-                    MarketValidationHelpers.scaleSeriesToCurrent(goldSpark, price)
-                } else {
-                    emptyList()
-                }
+                val spark = emptyList<Double>()
                 val spotLabel = onsConsensus!!.sourceAttributionLabel
                 val fallbackCandidates = buildList {
                     add(
@@ -561,7 +509,7 @@ internal object GoldPriceMapper {
                         singleSource = onsConsensus.singleSource,
                         isCalculatedPrice = true,
                         candidates = fallbackCandidates,
-                        isChange24hAvailable = paxgChangePct != null
+                        isChange24hAvailable = derivedChangePct != null
                     )
                 )
             } else {

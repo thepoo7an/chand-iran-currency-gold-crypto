@@ -42,12 +42,8 @@ class Stage3HistoryAndSparklineTest {
         val eur = MarketPriceMapper.mapFiatAsset(
             spec = MarketPriceMapper.SUPPORTED_FIATS.first { it.id == "EUR" },
             usdToman = 71_000.0,
-            usdChangePct = 2.4,
-            tgjuQuote = null,
-            fxPerUsd = 0.92,
-            usdtSpark = emptyList(),
-            nowMillis = now,
-            currencySpark = emptyList()
+            tgjuQuote = MarketPriceMapper.TgjuQuote(priceToman = 82_000.0, openToman = null, changeToman = 0.0, changePct = 0.0, timestampMillis = now),
+            nowMillis = now
         )
         assertNotNull(eur)
         assertTrue("Expected empty sparkline when no real history exists", eur!!.sparkline.isEmpty())
@@ -58,7 +54,6 @@ class Stage3HistoryAndSparklineTest {
             usdtChangePct = 1.0,
             wallex = MarketPriceMapper.ExchangeQuote(priceToman = 11_000_000.0, priceUsd = 155.0, changePct = 4.5, timestampMillis = now),
             bitpin = null,
-            binance = null,
             nobitexUsdtToman = null,
             sparkInput = emptyList(),
             nowMillis = now
@@ -80,11 +75,8 @@ class Stage3HistoryAndSparklineTest {
             usdChangePct = 0.0,
             usdBasisFreshness = DataFreshness.LIVE,
             usdSourceTimestampMillis = now,
-            goldSpotCandidates = emptyList(),
             paxgQuote = null,
             tgjuGoldRecent = emptyList(),
-            goldSpark = emptyList(),
-            usdtSpark = emptyList(),
             cachedAssetsById = emptyMap(),
             nowMillis = now
         )
@@ -188,7 +180,7 @@ class Stage3HistoryAndSparklineTest {
     }
 
     @Test
-    fun `Wallex, Nobitex, Binance, and CoinGecko history parsers all sort, deduplicate, and strip over 15 pct spikes`() {
+    fun `Wallex and Nobitex history parsers all sort, deduplicate, and strip over 15 pct spikes`() {
         // Wallex UDF unsorted + duplicate + upward glitch
         val wallexUdf = """
             {"s":"ok","t":[300,100,200,100],"c":["70500","69000","95000","70000"]}
@@ -204,30 +196,6 @@ class Stage3HistoryAndSparklineTest {
         val nobitexPts = NobitexMarketService.parseUdfPayload(nobitexUdf)
         assertEquals(listOf(100L, 300L), nobitexPts.map { it.timestampSec })
         assertEquals(listOf(70_000.0, 70_400.0), nobitexPts.map { it.priceToman })
-
-        // Binance klines unsorted + duplicate + >15% glitch
-        val binanceKlines = """
-            [
-              [0,"90000","91000","89000","90200","10",300000],
-              [0,"90000","91000","89000","90000","10",100000],
-              [0,"90000","120000","89000","115000","10",200000],
-              [0,"90000","91000","89000","90500","10",300000]
-            ]
-        """.trimIndent()
-        val binancePts = MarketRemoteDataSource.parseBinanceKlinesPayload(binanceKlines)
-        assertEquals(listOf(100L, 300L), binancePts.map { it.timestampSec })
-        assertEquals(listOf(90_000.0, 90_500.0), binancePts.map { it.priceToman })
-
-        // CoinGecko downsampling preserves chronological order & strips glitches before sampling
-        val pricesJson = (1..250).joinToString(",") { i ->
-            val p = if (i == 125) 180.0 else 100.0 + (i * 0.05)
-            "[${i * 1000L}, $p]"
-        }
-        val cgJson = """{"prices":[$pricesJson]}"""
-        val cgPts = MarketRemoteDataSource.parseCoinGeckoHistoryPayload(cgJson)
-        assertTrue(cgPts.size in 100..125)
-        assertTrue("Expected spike 180.0 stripped before downsampling", cgPts.none { it.priceToman > 130.0 })
-        assertEquals(250L, cgPts.last().timestampSec)
     }
 
     // -------------------------------------------------------------------------
@@ -403,10 +371,11 @@ class Stage3HistoryAndSparklineTest {
     @Test
     fun `MarketRemoteDataSource fetchAssetHistory threads category and range to HistoryNormalizer`() = runTest {
         val nowSec = System.currentTimeMillis() / 1000L
-        val t0 = nowSec - 4 * 86_400L
-        val t1 = nowSec - 3 * 86_400L
-        val t2 = nowSec - 2 * 86_400L
-        val t3 = nowSec - 1 * 86_400L
+        // Bars stamped at their close: keep the closed bars' closes clear of the open bar's (now).
+        val t0 = nowSec - 4 * 86_400L - 7_200L
+        val t1 = nowSec - 3 * 86_400L - 7_200L
+        val t2 = nowSec - 2 * 86_400L - 7_200L
+        val t3 = nowSec - 1 * 86_400L - 7_200L
         val t4 = nowSec - 60L
 
         val wallexPayload = """

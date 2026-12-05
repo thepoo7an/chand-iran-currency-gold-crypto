@@ -401,17 +401,19 @@ fun MarketFeedScreen(
                 )
             }
 
-            // Offline / Delayed Banner
-            AnimatedVisibility(visible = readyState?.errorBanner != null) {
-                val isDelayed = readyState?.errorBanner == "delayed"
-                val bannerBg = if (isDelayed) marketColors.gold.copy(alpha = 0.14f) else marketColors.lossContainer
-                val bannerFg = if (isDelayed) marketColors.gold else marketColors.loss
+            // Offline banner. The yellow "delayed" box is gone: each row already shows its own freshness
+            // (the subtle per-row age / DELAYED badge), so only a real outage gets a screen-wide banner.
+            val outageBanner = readyState?.errorBanner?.takeIf { it != "delayed" }
+            AnimatedVisibility(visible = outageBanner != null) {
+                val bannerBg = marketColors.lossContainer
+                val bannerFg = marketColors.loss
                 Surface(
                     color = bannerBg,
                     shape = RoundedCornerShape(14.dp),
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(horizontal = 16.dp, vertical = 4.dp)
+                        .testTag("market_outage_banner")
                 ) {
                     Row(
                         modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
@@ -425,9 +427,8 @@ fun MarketFeedScreen(
                             modifier = Modifier.size(16.dp)
                         )
                         Text(
-                            text = when (readyState?.errorBanner) {
+                            text = when (outageBanner) {
                                 "offline_reference" -> strings.offlineReferenceBanner
-                                "delayed" -> strings.delayedBanner
                                 else -> strings.offlineCachedBanner
                             },
                             style = MaterialTheme.typography.labelMedium,

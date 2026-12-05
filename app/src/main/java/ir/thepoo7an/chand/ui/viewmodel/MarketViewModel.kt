@@ -17,6 +17,7 @@ import ir.thepoo7an.chand.model.AppLanguage
 import ir.thepoo7an.chand.model.AppPreferences
 import ir.thepoo7an.chand.model.AssetCategory
 import ir.thepoo7an.chand.model.AssetHistoryPoint
+import ir.thepoo7an.chand.model.AssetHistoryResult
 import ir.thepoo7an.chand.model.DataFreshness
 import ir.thepoo7an.chand.network.ProviderHealthRecord
 import ir.thepoo7an.chand.network.PriceEvidence
@@ -81,6 +82,9 @@ class MarketViewModel(
 
     companion object {
         const val TOMAN_ASSET_ID = "IRT"
+
+        /** An open 24H chart is reloaded after a market refresh once its data is this old. */
+        const val OPEN_CHART_RELOAD_MILLIS = 60_000L
 
         private fun createDefaultRepository(context: android.content.Context): MarketRepository {
             val prefsRepo = PreferencesRepository(context)
@@ -175,6 +179,17 @@ class MarketViewModel(
 
     private val _historySourceLabel = MutableStateFlow("")
     val historySourceLabel: StateFlow<String> = _historySourceLabel.asStateFlow()
+
+    /** How the shown history may be read: daily points (no clock time) and the source's real range extremes. */
+    private val _historyMeta = MutableStateFlow(HistoryMeta())
+    val historyMeta: StateFlow<HistoryMeta> = _historyMeta.asStateFlow()
+
+    /**
+     * The last good series per asset and range in this process, so a failed or empty reload (typically the
+     * first one after the app comes back from the background) never replaces a chart with nothing.
+     */
+    private val historyMemory = java.util.concurrent.ConcurrentHashMap<String, AssetHistoryResult>()
+    private var historyLoadedAtMillis: Long = 0L
 
     private val _isHistoryLoading = MutableStateFlow(false)
     val isHistoryLoading: StateFlow<Boolean> = _isHistoryLoading.asStateFlow()
@@ -450,6 +465,7 @@ class MarketViewModel(
                     _selectedAssetForSourceBreakdown.update { openAsset ->
                         openAsset?.let { asset -> sync.assets.firstOrNull { it.id == asset.id } ?: asset }
                     }
+                    reloadOpenHistoryIfStale()
                 } else {
                     _uiState.update { state ->
                         when (state) {
@@ -888,8 +904,7 @@ class MarketViewModel(
     fun openAssetDetail(asset: MarketAsset) {
         _selectedAssetForDetail.value = asset
         _selectedTimeRange.value = TimeRange.H24
-        _historyPoints.value = emptyList()
-        _historySourceLabel.value = ""
+        showRememberedHistory(asset.id, TimeRange.H24)
         loadHistoryFor(asset, TimeRange.H24, forceRefresh = false)
         if (isSpreadAsset(asset.id)) {
             // The widget worker records pairs in its own process; pick those up.
@@ -930,7 +945,35 @@ class MarketViewModel(
     fun selectTimeRange(range: TimeRange) {
         _selectedTimeRange.value = range
         val asset = _selectedAssetForDetail.value ?: return
+        showRememberedHistory(asset.id, range)
         loadHistoryFor(asset, range, forceRefresh = false)
+    }
+
+    /**
+     * Called when the app comes back to the foreground: the open chart is reloaded, keeping what it shows
+     * until a good series arrives. (Before, nothing reloaded it, and a reload that failed blanked it.)
+     */
+    fun onAppResumed() {
+        val asset = _selectedAssetForDetail.value ?: return
+        loadHistoryFor(asset, _selectedTimeRange.value, forceRefresh = false)
+    }
+
+    /** After a market refresh, an open 24H chart is reloaded once its data is a minute old. */
+    private fun reloadOpenHistoryIfStale() {
+        val asset = _selectedAssetForDetail.value ?: return
+        if (_selectedTimeRange.value != TimeRange.H24) return
+        if (historyJob?.isActive == true) return
+        if (clockMillis() - historyLoadedAtMillis < OPEN_CHART_RELOAD_MILLIS) return
+        loadHistoryFor(asset, TimeRange.H24, forceRefresh = false)
+    }
+
+    private fun historyKey(assetId: String, range: TimeRange) = "$assetId|${range.name}"
+
+    private fun showRememberedHistory(assetId: String, range: TimeRange) {
+        val remembered = historyMemory[historyKey(assetId, range)]
+        _historyPoints.value = remembered?.points.orEmpty()
+        _historySourceLabel.value = remembered?.sourceLabel.orEmpty()
+        _historyMeta.value = remembered?.let { HistoryMeta(it.dailyPoints, it.rangeHigh, it.rangeLow) } ?: HistoryMeta()
     }
 
     fun retryHistory() {
@@ -948,13 +991,25 @@ class MarketViewModel(
             _isHistoryLoading.value = true
             try {
                 val result = repository.fetchHistory(asset, range, forceRefresh = forceRefresh)
-                _historyPoints.value = result.points
-                _historySourceLabel.value = result.sourceLabel
+                // The sheet may have moved on (another asset or range) while this was loading.
+                if (_selectedAssetForDetail.value?.id != asset.id || _selectedTimeRange.value != range) return@launch
+                historyLoadedAtMillis = clockMillis()
+                if (result.points.size >= 2) {
+                    historyMemory[historyKey(asset.id, range)] = result
+                    _historyPoints.value = result.points
+                    _historySourceLabel.value = result.sourceLabel
+                    _historyMeta.value = HistoryMeta(result.dailyPoints, result.rangeHigh, result.rangeLow)
+                } else if (_historyPoints.value.size < 2) {
+                    // Nothing better is shown: show what exists (possibly a single real point, or nothing).
+                    _historyPoints.value = result.points
+                    _historySourceLabel.value = result.sourceLabel
+                    _historyMeta.value = HistoryMeta(result.dailyPoints, result.rangeHigh, result.rangeLow)
+                }
+                // else: keep the good series on screen; an empty reload never replaces it.
             } catch (ce: CancellationException) {
                 throw ce
-            } catch (_: Throwable) {
-                _historyPoints.value = emptyList()
-                _historySourceLabel.value = ""
+            } catch (t: Throwable) {
+                AppLog.w("History load failed for ${asset.id} ${range.name}; keeping what is shown", t)
             } finally {
                 _isHistoryLoading.value = false
             }
@@ -1021,3 +1076,10 @@ class MarketViewModel(
         }
     }
 }
+
+/** See [MarketViewModel.historyMeta]. */
+data class HistoryMeta(
+    val dailyPoints: Boolean = false,
+    val rangeHigh: Double? = null,
+    val rangeLow: Double? = null
+)

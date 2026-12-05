@@ -72,21 +72,21 @@ class MarketSourcesSummaryTest {
     @Test
     fun `long provider attributions use the short label and a stable tag key`() {
         val groups = MarketSourcesSummary.build(
-            listOf(asset("USD", provider = "Calculated Median (Frankfurter)")),
+            listOf(asset("USD", provider = "Calculated Median (Wallex+Bitpin+Nobitex)")),
             isFa = false,
             strings = EnStrings
         )
 
-        assertEquals("Median (ECB)", groups.single().label)
-        assertEquals("median_ecb", groups.single().key)
+        assertEquals("Median", groups.single().label)
+        assertEquals("median", groups.single().key)
 
         val faGroups = MarketSourcesSummary.build(
-            listOf(asset("USD", provider = "Calculated Median (Frankfurter)")),
+            listOf(asset("USD", provider = "Calculated Median (Wallex+Bitpin+Nobitex)")),
             isFa = true,
             strings = FaStrings
         )
-        assertEquals("میانگین (ECB)", faGroups.single().label)
-        assertEquals("the tag key must not depend on the locale", "median_ecb", faGroups.single().key)
+        assertEquals("میانه", faGroups.single().label)
+        assertEquals("the tag key must not depend on the locale", "median", faGroups.single().key)
     }
 
     @Test

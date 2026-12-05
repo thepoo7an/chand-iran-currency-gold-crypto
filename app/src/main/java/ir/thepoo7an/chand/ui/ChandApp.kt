@@ -112,6 +112,7 @@ fun ChandApp(
     val historyPoints by viewModel.historyPoints.collectAsStateWithLifecycle()
     val spreadSummary by viewModel.spreadSummary.collectAsStateWithLifecycle()
     val historySourceLabel by viewModel.historySourceLabel.collectAsStateWithLifecycle()
+    val historyMeta by viewModel.historyMeta.collectAsStateWithLifecycle()
     val isHistoryLoading by viewModel.isHistoryLoading.collectAsStateWithLifecycle()
     val updateState by viewModel.updateState.collectAsStateWithLifecycle()
     val updateBannerDismissed by viewModel.updateBannerDismissed.collectAsStateWithLifecycle()
@@ -158,6 +159,7 @@ fun ChandApp(
 
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
         viewModel.startAutoRefresh()
+        viewModel.onAppResumed()
         viewModel.handleResumeForPendingInstall()
     }
     LifecycleEventEffect(Lifecycle.Event.ON_PAUSE) {
@@ -413,6 +415,9 @@ fun ChandApp(
                 isPinned = detailAsset.id in prefs.pinnedIds,
                 historyPoints = historyPoints,
                 historySourceLabel = historySourceLabel,
+                historyDailyPoints = historyMeta.dailyPoints,
+                historyRangeHigh = historyMeta.rangeHigh,
+                historyRangeLow = historyMeta.rangeLow,
                 isHistoryLoading = isHistoryLoading,
                 selectedRange = selectedTimeRange,
                 prefs = prefs,

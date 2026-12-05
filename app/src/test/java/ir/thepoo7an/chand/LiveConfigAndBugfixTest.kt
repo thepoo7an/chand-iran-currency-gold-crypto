@@ -63,7 +63,8 @@ class LiveConfigAndBugfixTest {
             endpoints = RemoteEndpointsConfig(
                 tgjuAjaxUrl = "http://insecure.example.com/ajax.json",
                 wallexMarketsUrl = " https://mirror.example.com/v1/markets ",
-                frankfurterLatestUrls = listOf("http://bad.test/latest", "https://fx.example.com/latest")
+                tgjuTodayUrlTemplate = "http://bad.test/today/{slug}",
+                tgjuTableUrlTemplate = "https://tgju.example.com/table/{slug}"
             ),
             validation = RemoteValidationConfig(
                 cryptoDisagreementThresholdPct = 0.05, // below min 0.5 -> clamped to 0.5
@@ -87,7 +88,8 @@ class LiveConfigAndBugfixTest {
         // HTTP URLs rejected, HTTPS URLs trimmed & kept
         assertEquals("", active.endpoints.tgjuAjaxUrl)
         assertEquals("https://mirror.example.com/v1/markets", active.endpoints.wallexMarketsUrl)
-        assertEquals(listOf("https://fx.example.com/latest"), active.endpoints.frankfurterLatestUrls)
+        assertEquals("", active.endpoints.tgjuTodayUrlTemplate)
+        assertEquals("https://tgju.example.com/table/{slug}", active.endpoints.tgjuTableUrlTemplate)
 
         // Safe bounds clamping & validation wiring
         assertEquals(0.5, MarketValidationConfig.effectiveCryptoDisagreementThresholdPct(), 0.001)
@@ -246,7 +248,7 @@ class LiveConfigAndBugfixTest {
         LiveConfigRegistry.resetToDefault()
         val rehydrated = repo.hydrateLiveConfig()
         assertEquals(3, rehydrated.configVersion)
-        assertEquals("avalanche-2", rehydrated.extraAssets.firstOrNull()?.coinGeckoId)
+        assertEquals("AVAX", rehydrated.extraAssets.firstOrNull()?.id)
     }
 
     @Test

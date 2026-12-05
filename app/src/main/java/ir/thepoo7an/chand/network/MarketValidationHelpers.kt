@@ -470,29 +470,6 @@ internal object MarketValidationHelpers {
                 fetchedAtMillis = 0L,
                 primaryUnit = PriceDisplayUnit.USD_PER_BARREL,
                 isChange24hAvailable = false
-            ),
-            MarketAsset(
-                id = "WTI",
-                symbol = "WTI",
-                nameFa = "نفت خام WTI",
-                nameEn = "WTI Crude",
-                category = AssetCategory.OIL,
-                badgeText = "WTI",
-                accentHex = 0xFF334155,
-                priceToman = 0.0,
-                priceUsd = null,
-                change24hPercent = 0.0,
-                change24hToman = 0.0,
-                high24hToman = null,
-                low24hToman = null,
-                sparkline = emptyList(),
-                sourceLabel = TomanRateBasis.OFFLINE_REFERENCE.labelEn,
-                updatedAtMillis = 0L,
-                freshness = DataFreshness.UNAVAILABLE,
-                sourceTimestampMillis = 0L,
-                fetchedAtMillis = 0L,
-                primaryUnit = PriceDisplayUnit.USD_PER_BARREL,
-                isChange24hAvailable = false
             )
         )
 
