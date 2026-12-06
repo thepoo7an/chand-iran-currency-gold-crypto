@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Share-only FileProvider (ShareImageFileProvider): exposes nothing but the generated price-card
+  images under cache/share/. Separate from the github flavor's updater FileProvider (file_paths.xml),
+  so the store flavor can keep it while the updater provider is removed.
+-->
+<paths>
+    <cache-path
+        name="shared_price_cards"
+        path="share/" />
+</paths>
