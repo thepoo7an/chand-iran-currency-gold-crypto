@@ -291,11 +291,11 @@ class ForeignFxCrossRatesTest {
             val host = url.host
             val path = url.encodedPath
             val body = if (!iranian) null else when {
-                host == "api.wallex.ir" && path.startsWith("/v1/markets") -> fixture("wallex/markets_20261204.json")
+                host == "api.wallex.ir" && path.startsWith("/v1/markets") -> fixture("wallex/markets.json")
                 host == "api.wallex.ir" && path.startsWith("/v1/udf/history") -> fixture("wallex/udf_history.json")
                 host == "api.bitpin.ir" && "candles" in path -> fixture("bitpin/candles_paxg_usdt_1h.json")
-                host == "api.bitpin.ir" -> fixture("bitpin/tickers_20261204.json")
-                host == "apiv2.nobitex.ir" && path.startsWith("/market/stats") -> fixture("nobitex/market_stats_20261204.json")
+                host == "api.bitpin.ir" -> fixture("bitpin/tickers.json")
+                host == "apiv2.nobitex.ir" && path.startsWith("/market/stats") -> fixture("nobitex/market_stats.json")
                 host == "apiv2.nobitex.ir" -> fixture("nobitex/udf_history.json")
                 else -> null
             }
@@ -363,7 +363,7 @@ class ForeignFxCrossRatesTest {
         )
         val first = refresh(source)
         val usdAsset = first.assets.first { it.id == "USD" }
-        assertTrue("USD is untouched: Iranian USDT consensus", usdAsset.sourceLabel.contains("USDT") || usdAsset.sourceLabel.contains("Median"))
+        assertEquals("USD is untouched: Iranian USDT consensus (${usdAsset.sourceLabel})", TomanRateBasis.USDT_FREE_MARKET_MEDIAN, first.rateBasis)
         assertTrue("USD never carries a cross rate", usdAsset.candidates.none { it.detail.startsWith(FiatCrossRates.DETAIL_PREFIX) })
         val eur = first.assets.first { it.id == "EUR" }
         assertEquals(usdAsset.priceToman / 0.92359085, eur.priceToman, 1e-6)
