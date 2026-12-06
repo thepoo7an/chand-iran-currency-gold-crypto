@@ -101,14 +101,11 @@ fun AssetDetailSheet(
     onSourceBreakdownClick: () -> Unit = {},
     onSetAlertClick: () -> Unit = {},
     spread: SpreadSummary? = null,
-<<<<<<< HEAD
     /** The data saver held this long-range chart back (nothing cached); offer [onLoadDeferredHistory]. */
     isHistoryDeferred: Boolean = false,
     onLoadDeferredHistory: () -> Unit = onRetryHistory,
-=======
     /** Shares this asset's price as an image; `null` hides the button. */
     onShareClick: (() -> Unit)? = null,
->>>>>>> origin/main
     onDismiss: () -> Unit
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
