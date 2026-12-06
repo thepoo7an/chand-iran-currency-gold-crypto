@@ -326,5 +326,85 @@ internal object FiatPriceMapper {
             usdtCandidates = usdtConsensus?.candidateRecords.orEmpty()
         )
     }
-}
 
+    /**
+     * A fiat row derived from the dollar (owner exception 2026-12-06, see [ForeignFxCrossRateService]):
+     * `USD (Toman) / unitsPerUsd`, per one unit. `null` when the table has no usable rate for the
+     * currency (missing, broken, or an implausible day-over-day jump); the caller then keeps the cached row.
+     *
+     * - Freshness: the stalest of the dollar's and the cross rate's ([FiatCrossRates.MAX_FRESH_RATE_AGE_MILLIS]);
+     *   a dollar that is itself cached makes the row cached.
+     * - Timestamp: the dollar's (the moving part); the cross-rate candidate carries its published day.
+     * - Change: the dollar's change combined with the currency's move against the dollar.
+     * - Sparkline: the dollar's real free-market USDT curve scaled to this price (the cross rate is a daily value).
+     */
+    fun mapDerivedFiat(
+        spec: MarketPriceMapper.FiatSpec,
+        resolvedUsd: MarketPriceMapper.ResolvedUsdRate,
+        table: FxRateTable,
+        usdSpark: List<Double>,
+        nowMillis: Long,
+        /** When the dollar price was fetched (the cached anchor's own time when USD is cached). */
+        usdFetchedAtMillis: Long = nowMillis
+    ): MarketAsset? {
+        if (resolvedUsd.rateBasis == TomanRateBasis.OFFLINE_REFERENCE) return null
+        val code = spec.fxCode.ifBlank { spec.symbol }.uppercase(java.util.Locale.US)
+        val rate = table.unitsPerUsd[code] ?: return null
+        val prevRate = table.previous?.unitsPerUsd?.get(code)
+        if (!FiatCrossRates.isPlausibleMove(rate, prevRate)) return null
+        val units = FiatCrossRates.quoteUnitsFor(code)
+        val price = FiatCrossRates.derivedToman(resolvedUsd.usdToman, rate, units) ?: return null
+        val changePct = FiatCrossRates.combinedChangePct(resolvedUsd.usdChangePct, rate, prevRate)
+        val changeToman = price - price / (1.0 + changePct / 100.0)
+        val rateAge = nowMillis - table.dateMillis
+        val crossFreshness = if (table.dateMillis > 0L && rateAge <= FiatCrossRates.MAX_FRESH_RATE_AGE_MILLIS) {
+            DataFreshness.LIVE
+        } else {
+            DataFreshness.DELAYED
+        }
+        val freshness = DataFreshness.stalest(resolvedUsd.usdFreshness, crossFreshness)
+        val usdFetchMillis = usdFetchedAtMillis
+        val fxRecord = SourceCandidateRecord(
+            sourceName = table.providerId,
+            priceToman = price,
+            rawPrice = rate,
+            sourceTimestampMillis = table.dateMillis,
+            sourceTimestampRaw = table.date,
+            fetchedAtMillis = table.fetchedAtMillis,
+            isPrimary = true,
+            status = CandidateStatus.INCLUDED,
+            exclusionReason = null,
+            detail = FiatCrossRates.encodeDetail(rate, prevRate, table.previous?.date)
+        )
+        val spark = if (resolvedUsd.rateBasis == TomanRateBasis.USDT_FREE_MARKET_MEDIAN) {
+            MarketPriceMapper.scaleSeriesToCurrent(usdSpark, price)
+        } else {
+            emptyList()
+        }
+        return MarketAsset(
+            id = spec.id,
+            symbol = spec.symbol,
+            nameFa = spec.nameFa,
+            nameEn = spec.nameEn,
+            category = AssetCategory.FIAT,
+            badgeText = spec.badge,
+            accentHex = spec.accentHex,
+            priceToman = price,
+            priceUsd = units / rate,
+            change24hPercent = changePct,
+            change24hToman = changeToman,
+            high24hToman = null,
+            low24hToman = null,
+            sparkline = spark,
+            sourceLabel = FiatCrossRates.DERIVED_SOURCE_LABEL,
+            updatedAtMillis = usdFetchMillis,
+            freshness = freshness,
+            sourceTimestampMillis = resolvedUsd.usdSourceTimestampMillis,
+            fetchedAtMillis = usdFetchMillis,
+            disputed = resolvedUsd.usdDisputed,
+            singleSource = resolvedUsd.usdSingleSource,
+            isCalculatedPrice = true,
+            candidates = listOf(fxRecord)
+        )
+    }
+}

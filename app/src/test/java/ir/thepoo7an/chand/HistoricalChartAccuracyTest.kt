@@ -332,7 +332,7 @@ class HistoricalChartAccuracyTest {
         assertEquals("Bitpin (USDT)", fromBitpin.sourceLabel)
         assertEquals(4, fromBitpin.points.size)
 
-        // Non-USD fiats never borrow USDT candles
+        // Without reachable cross rates a non-USD fiat gets no chart (it is never drawn from bare USDT candles)
         val eur = sampleAsset(id = "EUR", symbol = "EUR", priceToman = 315_000.0)
         val eurEmpty = MarketRemoteDataSource(client = wallexClient).fetchAssetHistory(eur, TimeRange.H24)
         assertFalse(eurEmpty.isRealData)

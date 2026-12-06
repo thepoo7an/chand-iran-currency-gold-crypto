@@ -860,6 +860,28 @@ data class SpreadStrings(
     val collecting: String = "Collecting data"
 )
 
+/**
+ * Strings for fiat rows derived from the dollar and the daily global cross rate (owner exception
+ * 2026-12-06). Kept out of [ChandStrings] on purpose: its synthetic default-arguments constructor is at
+ * the JVM's 255-slot limit, so this group is chosen by language directly.
+ */
+data class DerivedFxStrings(
+    val label: String = "Derived: USD × global rate",
+    val explanation: String = "Calculated from the free-market dollar (USDT median of Wallex, Bitpin and Nobitex) " +
+        "and the daily global exchange rate. Tehran's cash market price for this currency may differ."
+) {
+    companion object {
+        val EN = DerivedFxStrings()
+        val FA = DerivedFxStrings(
+            label = "محاسبه‌شده از دلار و نرخ جهانی",
+            explanation = "محاسبه‌شده از دلار بازار آزاد (میانهٔ تتر والکس، بیت‌پین و نوبیتکس) و نرخ جهانی روزانهٔ ارز؛ " +
+                "قیمت بازار نقدی تهران برای این ارز ممکن است متفاوت باشد."
+        )
+
+        fun forLanguage(isFa: Boolean): DerivedFxStrings = if (isFa) FA else EN
+    }
+}
+
 fun stringsFor(language: AppLanguage): ChandStrings =
     if (language == AppLanguage.FA) FaStrings else EnStrings
 

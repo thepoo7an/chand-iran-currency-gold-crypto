@@ -14,7 +14,7 @@ import java.util.concurrent.TimeUnit
  * the domestic prices back:
  *
  * - [isDomesticHost]: Iranian market sources (`*.ir`). Their requests keep the normal profile
- *   timeouts; they are the only market sources.
+ *   timeouts; they are the only market sources, except the daily fiat cross rates ([isFiatCrossRateHost]).
  * - [foreignTimeoutInterceptor]: every other host, except the GitHub hosts the updater downloads APKs and
  *   release metadata from, gets a short connect ([FOREIGN_CONNECT_TIMEOUT_MILLIS]) and read
  *   ([FOREIGN_READ_TIMEOUT_MILLIS]) timeout. The read timeout also bounds the TLS handshake, which is where
@@ -48,11 +48,27 @@ object IranFirstPolicy {
     )
 
     /**
-     * Tracked market providers that live outside Iran. Empty: every price, change, chart and cross-check now
-     * comes from Iranian sources (Nobitex, Wallex, Bitpin). The fast-fail timeouts below still apply to
-     * the non-price foreign hosts the app keeps (the signed live config's jsDelivr / raw.githubusercontent.com).
+     * Tracked market providers that live outside Iran: only the two mirrors of the daily USD cross rates used
+     * to derive the fiats that have no Iranian source (owner exception 2026-12-06, see
+     * [ForeignFxCrossRateService]). USD, gold, coins, Brent and crypto come from Iranian sources only
+     * (Nobitex, Wallex, Bitpin). These providers keep every foreign rule: short timeouts, no retry when
+     * unreachable, the two-strike cooldown; a failure falls back to the other mirror, then to the cached rates.
      */
-    val FOREIGN_PROVIDER_IDS: Set<String> = emptySet()
+    val FOREIGN_PROVIDER_IDS: Set<String> = setOf(
+        ForeignFxCrossRateService.PROVIDER_PRIMARY,
+        ForeignFxCrossRateService.PROVIDER_FALLBACK
+    )
+
+    /**
+     * Whether [host] is one of the foreign hosts allowed to supply fiat cross rates: jsDelivr (primary) and
+     * the Cloudflare Pages mirror (fallback). No other foreign host may supply a price.
+     */
+    fun isFiatCrossRateHost(host: String): Boolean {
+        val h = host.trim().trimEnd('.').lowercase(Locale.US)
+        if (h == ForeignFxCrossRateService.PRIMARY_HOST) return true
+        val suffix = ForeignFxCrossRateService.FALLBACK_HOST_SUFFIX
+        return h == suffix || h.endsWith(".$suffix")
+    }
 
     fun isDomesticHost(host: String): Boolean {
         val h = host.trim().trimEnd('.').lowercase(Locale.US)

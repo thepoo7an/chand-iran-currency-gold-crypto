@@ -19,6 +19,10 @@ object ProviderLabels {
     /** Longest forms first; [short] walks the list in order and returns the first hit. */
     private val ALIASES: List<Alias> = listOf(
         Alias("Calculated Median", "Median", "میانه"),
+        // Fiats without an Iranian source, derived from the dollar and the daily global cross rate.
+        Alias(DERIVED_FX_LABEL, "Derived: USD × global rate", "محاسبه‌شده از دلار و نرخ جهانی"),
+        Alias("Global FX (jsDelivr)", "Global rate (jsDelivr)", "نرخ جهانی (jsDelivr)"),
+        Alias("Global FX (Cloudflare)", "Global rate (Cloudflare)", "نرخ جهانی (Cloudflare)"),
         Alias("Free Market (USDT 24/7)", "USDT 24/7", "تتر ۲۴/۷"),
         Alias("Wallex (USDT)", "USDT (Wallex)", "تتر (والکس)"),
         Alias("Bitpin (USDT)", "USDT (Bitpin)", "تتر (بیت‌پین)"),
@@ -75,6 +79,12 @@ object ProviderLabels {
             else -> short(trimmed, isFa)
         }
     }
+
+    /** Must match `FiatCrossRates.DERIVED_SOURCE_LABEL`: the source of every fiat derived from USD × cross rate. */
+    const val DERIVED_FX_LABEL = "USD × Global FX"
+
+    /** True for a fiat row (or chart) derived from the dollar and the daily global cross rate. */
+    fun isDerivedFx(raw: String): Boolean = raw.trim().equals(DERIVED_FX_LABEL, ignoreCase = true)
 
     /** Must match `CryptoPriceMapper.CALCULATED_USD_LABEL_PREFIX` (the network layer is internal). */
     const val CALCULATED_USD_PREFIX = "Calculated USD ("

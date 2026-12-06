@@ -1,6 +1,7 @@
 package ir.thepoo7an.chand
 
 import ir.thepoo7an.chand.model.DataFreshness
+import ir.thepoo7an.chand.network.ForeignFxCrossRateService
 import ir.thepoo7an.chand.network.IranFirstPolicy
 import ir.thepoo7an.chand.network.LiveConfigRegistry
 import ir.thepoo7an.chand.network.LiveFetchBudget
@@ -169,16 +170,26 @@ class IranFirstNetworkTest {
     }
 
     @Test
-    fun `there are no foreign market providers left - every provider is Iranian`() {
-        assertTrue(IranFirstPolicy.FOREIGN_PROVIDER_IDS.isEmpty())
+    fun `the only foreign providers are the two fiat cross-rate mirrors - every price provider is Iranian`() {
+        assertEquals(
+            setOf(ForeignFxCrossRateService.PROVIDER_PRIMARY, ForeignFxCrossRateService.PROVIDER_FALLBACK),
+            IranFirstPolicy.FOREIGN_PROVIDER_IDS
+        )
         listOf(ProviderHealth.WALLEX, ProviderHealth.BITPIN, ProviderHealth.NOBITEX).forEach { id ->
             assertFalse(IranFirstPolicy.isForeignProvider(id))
             assertEquals(3, ProviderCooldownPolicy.unreachableStrikesBeforeCooldown(id))
         }
+        IranFirstPolicy.FOREIGN_PROVIDER_IDS.forEach { id ->
+            assertTrue(IranFirstPolicy.isForeignProvider(id))
+            assertEquals(2, ProviderCooldownPolicy.unreachableStrikesBeforeCooldown(id))
+        }
     }
 
     /** Answers Iranian hosts from the recorded fixtures at once; every foreign host hangs like a black hole. */
-    private fun iranianNetworkClient(foreignRequests: AtomicInteger): OkHttpClient = OkHttpClient.Builder()
+    private fun iranianNetworkClient(
+        foreignRequests: AtomicInteger,
+        fxRequests: AtomicInteger = AtomicInteger(0)
+    ): OkHttpClient = OkHttpClient.Builder()
         .addInterceptor(Interceptor { chain ->
             val url = chain.request().url
             val host = url.host
@@ -195,7 +206,9 @@ class IranFirstNetworkTest {
                 else -> null
             }
             if (body == null) {
-                foreignRequests.incrementAndGet()
+                // The fiat cross-rate mirrors are the one allowed foreign price host; they black-hole here
+                // too, so the refresh must still publish on time without them.
+                if (IranFirstPolicy.isFiatCrossRateHost(host)) fxRequests.incrementAndGet() else foreignRequests.incrementAndGet()
                 release.await(60, TimeUnit.SECONDS)
                 throw IOException("released by the test")
             }
@@ -222,7 +235,7 @@ class IranFirstNetworkTest {
             withTimeout(30_000L) { source.fetchLiveMarket(lastKnownUsdToman = null, cachedAssetsById = emptyMap()) }
         }
 
-        assertEquals("no foreign host is ever asked", 0, foreign.get())
+        assertEquals("no foreign host other than the fiat cross-rate mirrors is ever asked", 0, foreign.get())
         assertTrue(result.freshness != DataFreshness.UNAVAILABLE)
         val usd = result.assets.firstOrNull { it.id == "USD" }
         assertNotNull("the Tehran dollar is there", usd)

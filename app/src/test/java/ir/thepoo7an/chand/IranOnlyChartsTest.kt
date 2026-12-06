@@ -1,6 +1,8 @@
 package ir.thepoo7an.chand
 
 import ir.thepoo7an.chand.network.BitpinMarketService
+import ir.thepoo7an.chand.network.ForeignFxCrossRateService
+import ir.thepoo7an.chand.network.IranFirstPolicy
 import ir.thepoo7an.chand.network.LiveExtrasMemo
 import ir.thepoo7an.chand.network.ProviderParsing
 import ir.thepoo7an.chand.ui.strings.ChartDateFormat
@@ -169,27 +171,53 @@ class IranOnlyChartsTest {
         val allowedHosts = listOf(
             // Iranian price sources
             "nobitex.ir", "wallex.ir", "bitpin.ir",
-            // live config and app updater only (no prices)
+            // live config and app updater (no prices), and the jsDelivr mirror of the fiat cross rates
             "github.com", "githubusercontent.com", "jsdelivr.net",
             // XML namespaces
             "schemas.android.com", "developer.android.com", "www.w3.org"
         )
+        // Owner exception 2026-12-06: the daily USD cross rates of the non-USD fiats may come from exactly these
+        // foreign hosts, and only from the one service file that fetches them.
+        val fiatCrossRateFile = "ForeignFxCrossRateService.kt"
+        val fiatCrossRateHosts = listOf("currency-api.pages.dev")
+        val fiatCrossRateOnlyMentions = listOf("currency-api", "fawazahmed0")
         val forbidden = listOf(
-            "tgju", "binance", "coingecko", "frankfurter", "er-api.com", "currency-api", "fawazahmed0",
-            "gold-api", "goldapi", "yahoo.com", "cnbc.com", "eia.gov", "exchangerate"
+            "tgju", "binance", "coingecko", "frankfurter", "er-api.com",
+            "gold-api", "goldapi", "yahoo.com", "cnbc.com", "eia.gov", "exchangerate", "floatrates"
         )
-        val hostRegex = Regex("""https?://([A-Za-z0-9.-]+)""")
+        val hostRegex = Regex("""https?://([A-Za-z0-9.{}-]+)""")
         val offenders = mutableListOf<String>()
         sources.forEach { file ->
             val text = file.readText()
+            val isFxFile = file.name == fiatCrossRateFile
             hostRegex.findAll(text).forEach { m ->
                 val host = m.groupValues[1].lowercase()
-                if (allowedHosts.none { host == it || host.endsWith(".$it") }) offenders += "${file.name}: $host"
+                val allowed = allowedHosts.any { host == it || host.endsWith(".$it") } ||
+                    (isFxFile && fiatCrossRateHosts.any { host == it || host.endsWith(".$it") })
+                if (!allowed) offenders += "${file.name}: $host"
             }
             val lower = text.lowercase()
             forbidden.filter { lower.contains(it) }.forEach { offenders += "${file.name}: mentions $it" }
+            if (!isFxFile) {
+                fiatCrossRateOnlyMentions.filter { lower.contains(it) }.forEach { offenders += "${file.name}: mentions $it" }
+            }
         }
         assertTrue("Foreign price hosts in app sources:\n" + offenders.joinToString("\n"), offenders.isEmpty())
         assertFalse(offenders.any())
+    }
+
+    @Test
+    fun `the only foreign price hosts are the two fiat cross-rate mirrors`() {
+        assertTrue(IranFirstPolicy.isFiatCrossRateHost("cdn.jsdelivr.net"))
+        assertTrue(IranFirstPolicy.isFiatCrossRateHost("latest.currency-api.pages.dev"))
+        assertTrue(IranFirstPolicy.isFiatCrossRateHost("2026-12-05.currency-api.pages.dev"))
+        assertFalse(IranFirstPolicy.isFiatCrossRateHost("open.er-api.com"))
+        assertFalse(IranFirstPolicy.isFiatCrossRateHost("api.frankfurter.app"))
+        assertFalse(IranFirstPolicy.isFiatCrossRateHost("evilcurrency-api.pages.dev"))
+        assertTrue(ForeignFxCrossRateService.PRIMARY_URL_TEMPLATE.startsWith("https://cdn.jsdelivr.net/npm/@fawazahmed0/currency-api@"))
+        assertTrue(ForeignFxCrossRateService.FALLBACK_URL_TEMPLATE.startsWith("https://{date}.currency-api.pages.dev/"))
+        // Both stay foreign: short timeouts, no retry when unreachable.
+        assertTrue(IranFirstPolicy.isFastFailHost("cdn.jsdelivr.net"))
+        assertTrue(IranFirstPolicy.isFastFailHost("latest.currency-api.pages.dev"))
     }
 }
