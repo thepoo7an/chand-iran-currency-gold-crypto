@@ -6,11 +6,13 @@ import androidx.work.WorkerParameters
 import ir.thepoo7an.chand.data.MarketRepository
 import ir.thepoo7an.chand.data.PreferencesRepository
 import ir.thepoo7an.chand.model.DataFreshness
+import ir.thepoo7an.chand.widget.WidgetSyncCoordinator
 import kotlinx.coroutines.CancellationException
 
 /**
  * Periodic WorkManager task (15-minute interval, NetworkType.CONNECTED) that evaluates
- * enabled price alerts against freshly fetched market rates.
+ * enabled price alerts against freshly fetched market rates. While the data saver is active it fetches at
+ * most once an hour (shared with the widget refresh through the cached snapshot's age).
  * Silently skips if offline or if providers return empty/unavailable data.
  */
 class PriceAlertWorker(
@@ -26,6 +28,12 @@ class PriceAlertWorker(
             val alerts = runCatching { prefsRepo.getPriceAlerts() }.getOrDefault(emptyList())
             if (alerts.none { it.isEnabled }) {
                 PriceAlertScheduler.cancel(appContext)
+                return Result.success()
+            }
+
+            if (WidgetSyncCoordinator.shouldSkipBackgroundRefresh(appContext, prefsRepo)) {
+                // Data saver: the shared snapshot was refreshed less than an hour ago on a metered network.
+                // Skip instead of evaluating cached prices; the next run that is due checks fresh ones.
                 return Result.success()
             }
 

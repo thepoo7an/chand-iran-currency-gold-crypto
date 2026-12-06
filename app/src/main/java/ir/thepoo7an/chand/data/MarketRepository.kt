@@ -19,6 +19,9 @@ import ir.thepoo7an.chand.network.AndroidApkPackageInspector
 import ir.thepoo7an.chand.network.AppUpdateInfo
 import ir.thepoo7an.chand.network.AppUpdateService
 import ir.thepoo7an.chand.network.AppUpdateState
+import ir.thepoo7an.chand.network.DataSaverMode
+import ir.thepoo7an.chand.network.DataSaverModeHolder
+import ir.thepoo7an.chand.network.DataSaverPolicy
 import ir.thepoo7an.chand.network.GoldUnitBenchmark
 import ir.thepoo7an.chand.network.HistoryNormalizer
 import ir.thepoo7an.chand.network.InFlightRequestDeduplicator
@@ -254,7 +257,12 @@ class MarketRepository(
     suspend fun fetchHistory(
         asset: MarketAsset,
         range: TimeRange,
-        forceRefresh: Boolean = false
+        forceRefresh: Boolean = false,
+        /**
+         * `false` while the data saver holds a long-range chart back: only the cached series (whatever its
+         * age) is returned and nothing is downloaded until the user asks for it.
+         */
+        allowNetwork: Boolean = true
     ): AssetHistoryResult = withContext(Dispatchers.IO) {
         val cacheFile = File(historyCacheDir, "${asset.id}_${range.name}.json")
         val ttlMillis = if (range == TimeRange.H24) HISTORY_H24_CACHE_TTL_MS else HISTORY_MULTI_DAY_CACHE_TTL_MS
@@ -270,6 +278,14 @@ class MarketRepository(
             }
             c.copy(points = ranged)
         }?.takeIf { it.points.size >= 2 }
+
+        if (!allowNetwork) {
+            return@withContext withRecordedSamples(
+                asset,
+                range,
+                cached ?: AssetHistoryResult(points = emptyList(), sourceLabel = "", isRealData = false)
+            )
+        }
 
         if (!forceRefresh && cached != null) {
             val age = clockMillis() - cached.cachedAtMillis
@@ -408,6 +424,22 @@ class MarketRepository(
 
     suspend fun toggleComparisonAsset(assetId: String): Set<String> =
         prefsRepo.toggleComparisonAsset(assetId)
+
+    /**
+     * Stores the data saver setting and re-applies it to the periodic background jobs (an hour with
+     * "always", 15 minutes otherwise; see [DataSaverPolicy.backgroundIntervalMinutes]).
+     */
+    suspend fun setDataSaverMode(mode: DataSaverMode) {
+        prefsRepo.setDataSaverMode(mode)
+        DataSaverModeHolder.lastKnown = mode
+        runCatching { PriceAlertScheduler.syncSchedule(context, prefsRepo.getPriceAlerts(), mode) }
+            .onFailure { AppLog.w("Could not reschedule price alerts for the data saver", it) }
+        runCatching {
+            if (WidgetSyncCoordinator.hasAnyActiveWidgets(context)) {
+                WidgetSyncCoordinator.schedulePeriodicWidgetSync(context, mode)
+            }
+        }.onFailure { AppLog.w("Could not reschedule the widget refresh for the data saver", it) }
+    }
 
     suspend fun getPriceAlerts(): List<PriceAlert> = prefsRepo.getPriceAlerts()
 

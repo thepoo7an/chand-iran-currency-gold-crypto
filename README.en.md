@@ -170,7 +170,7 @@ The screenshots below were taken in the black **AMOLED** theme:
 
 ### 🔔 4. Price alerts (WorkManager)
 - Set an upper and/or lower Toman bound for each asset; stored only on the phone (`DataStore`).
-- Checked every **15 minutes** in the background (with internet) and also after every successful rate fetch.
+- Checked every **15 minutes** in the background (with internet; at most hourly while the data saver is active) and also after every successful rate fetch.
 - Each crossing triggers only one notification (**hysteresis**), and the alert re-arms when the price returns inside the range; manual re-activation and a **test notification** are also available on the alerts screen.
 
 ### 🧩 5. Five Jetpack Glance widgets
@@ -190,6 +190,7 @@ The screenshots below were taken in the black **AMOLED** theme:
 - **Auto-refresh** every 15, 30 or 60 seconds while the app is open, or manual only.
 - **Converter:** numeric keypad with a `000` key, preset amounts, and equivalents in dollars, euros, 18K gold and bitcoin.
 - **Language and digits set separately:** right-to-left Persian or left-to-right English, and Persian (`۱۲۳`) or Latin (`123`) digits.
+- **Data saver:** Off, Automatic (default; on mobile data and other metered networks, or while Android's Data Saver is on) or Always. While saving, widgets and price alerts refresh at most once an hour in the background and 1M/1Y charts download only when you tap "Load chart"; a manual refresh always works.
 - **Support-the-project card:** hidden by default and can be enabled from settings.
 
 ---

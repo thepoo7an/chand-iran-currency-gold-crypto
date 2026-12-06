@@ -111,6 +111,8 @@ import ir.thepoo7an.chand.ui.components.MarketSourcesSummary
 import ir.thepoo7an.chand.ui.components.ProviderOutageSummary
 import ir.thepoo7an.chand.ui.components.MiniSparkline
 import ir.thepoo7an.chand.ui.strings.ChandStrings
+import ir.thepoo7an.chand.ui.strings.DataSaverStrings
+import ir.thepoo7an.chand.ui.components.DataSaverIndicator
 import ir.thepoo7an.chand.ui.strings.NumberFormatters
 import ir.thepoo7an.chand.ui.strings.ProviderLabels
 import ir.thepoo7an.chand.ui.theme.InterFontFamily
@@ -144,6 +146,8 @@ fun MarketFeedScreen(
     onAlertsClick: () -> Unit = {},
     onOpenSettings: () -> Unit = {},
     referenceNowMillis: Long = System.currentTimeMillis(),
+    /** The data saver is active right now; a small marker sits next to the last-update time. */
+    dataSaverActive: Boolean = false,
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
@@ -637,6 +641,12 @@ fun MarketFeedScreen(
                                 )
                             }
                         }
+                    }
+                    if (dataSaverActive) {
+                        DataSaverIndicator(
+                            label = DataSaverStrings.forLanguage(isFa).indicator,
+                            modifier = Modifier.padding(start = 6.dp)
+                        )
                     }
                 }
             }

@@ -117,6 +117,8 @@ fun ChandApp(
     val historySourceLabel by viewModel.historySourceLabel.collectAsStateWithLifecycle()
     val historyMeta by viewModel.historyMeta.collectAsStateWithLifecycle()
     val isHistoryLoading by viewModel.isHistoryLoading.collectAsStateWithLifecycle()
+    val isHistoryDeferred by viewModel.isHistoryDeferred.collectAsStateWithLifecycle()
+    val dataSaverActive by viewModel.dataSaverActive.collectAsStateWithLifecycle()
     val updateState by viewModel.updateState.collectAsStateWithLifecycle()
     val updateBannerDismissed by viewModel.updateBannerDismissed.collectAsStateWithLifecycle()
     val updateDownloadState by viewModel.updateDownloadState.collectAsStateWithLifecycle()
@@ -346,7 +348,8 @@ fun ChandApp(
                                             navigateTo(ChandRoute.Alerts)
                                         },
                                         onOpenSettings = { showSettingsSheet = true },
-                                        referenceNowMillis = referenceNowMillis
+                                        referenceNowMillis = referenceNowMillis,
+                                        dataSaverActive = dataSaverActive
                                     )
                                 }
 
@@ -452,6 +455,8 @@ fun ChandApp(
                     navigateTo(ChandRoute.Alerts)
                 },
                 spread = spreadSummary,
+                isHistoryDeferred = isHistoryDeferred,
+                onLoadDeferredHistory = viewModel::loadDeferredHistory,
                 onDismiss = viewModel::closeAssetDetail
             )
         }
@@ -511,6 +516,7 @@ fun ChandApp(
                 },
                 onSetShowSupportCard = viewModel::setShowSupportCard,
                 onToggleComparisonAsset = viewModel::toggleComparisonAsset,
+                onSetDataSaverMode = viewModel::setDataSaverMode,
                 onDismiss = { showSettingsSheet = false }
             )
         }

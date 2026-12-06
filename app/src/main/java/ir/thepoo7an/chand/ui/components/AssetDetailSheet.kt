@@ -67,6 +67,7 @@ import ir.thepoo7an.chand.network.HistoryNormalizer.ChartDisplayMode
 import ir.thepoo7an.chand.ui.strings.ChandStrings
 import ir.thepoo7an.chand.ui.strings.ChartDateFormat
 import ir.thepoo7an.chand.ui.strings.NumberFormatters
+import ir.thepoo7an.chand.ui.strings.DataSaverStrings
 import ir.thepoo7an.chand.ui.strings.DerivedFxStrings
 import ir.thepoo7an.chand.ui.strings.ProviderLabels
 import ir.thepoo7an.chand.ui.strings.SpreadStrings
@@ -98,6 +99,9 @@ fun AssetDetailSheet(
     onSourceBreakdownClick: () -> Unit = {},
     onSetAlertClick: () -> Unit = {},
     spread: SpreadSummary? = null,
+    /** The data saver held this long-range chart back (nothing cached); offer [onLoadDeferredHistory]. */
+    isHistoryDeferred: Boolean = false,
+    onLoadDeferredHistory: () -> Unit = onRetryHistory,
     onDismiss: () -> Unit
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
@@ -485,6 +489,12 @@ fun AssetDetailSheet(
                                     style = MaterialTheme.typography.bodyMedium,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     modifier = Modifier.padding(16.dp)
+                                )
+                            }
+                            isHistoryDeferred && !preparedSeries.hasSufficientHistory -> {
+                                DeferredChartPrompt(
+                                    strings = DataSaverStrings.forLanguage(isFa),
+                                    onLoad = onLoadDeferredHistory
                                 )
                             }
                             isHistoryLoading && !preparedSeries.hasSufficientHistory -> {
