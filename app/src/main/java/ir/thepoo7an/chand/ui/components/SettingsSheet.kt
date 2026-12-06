@@ -82,11 +82,13 @@ import ir.thepoo7an.chand.network.AppUpdateInfo
 import ir.thepoo7an.chand.network.AppUpdateInstaller
 import ir.thepoo7an.chand.network.AppUpdateService
 import ir.thepoo7an.chand.network.AppUpdateState
+import ir.thepoo7an.chand.network.DataSaverMode
 import ir.thepoo7an.chand.network.LiveConfigRegistry
 import ir.thepoo7an.chand.network.RemoteConfigUiState
 import ir.thepoo7an.chand.network.UpdateErrorReason
 import ir.thepoo7an.chand.network.UpdateSecurityValidator
 import ir.thepoo7an.chand.ui.strings.ChandStrings
+import ir.thepoo7an.chand.ui.strings.DataSaverStrings
 import ir.thepoo7an.chand.ui.strings.NumberFormatters
 import ir.thepoo7an.chand.ui.theme.LocalMarketColors
 import ir.thepoo7an.chand.ui.theme.PriceTrendDirection
@@ -122,6 +124,7 @@ fun SettingsSheet(
     onOpenUpdateCatalog: () -> Unit = {},
     onSetShowSupportCard: (Boolean) -> Unit = {},
     onToggleComparisonAsset: (String) -> Unit = {},
+    onSetDataSaverMode: (DataSaverMode) -> Unit = {},
     onDismiss: () -> Unit
 ) {
     val context = LocalContext.current
@@ -303,6 +306,38 @@ fun SettingsSheet(
                         )
                     }
                 }
+            }
+
+            // Data saver (proposal 16): off / automatic on metered networks (default) / always.
+            val dataSaverStrings = DataSaverStrings.forLanguage(isFa)
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(
+                    text = dataSaverStrings.sectionTitle,
+                    style = MaterialTheme.typography.labelLarge,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    DataSaverMode.entries.forEach { mode ->
+                        SelectableOptionTile(
+                            label = dataSaverStrings.optionLabel(mode),
+                            selected = prefs.dataSaverMode == mode,
+                            hairline = marketColors.hairline,
+                            onClick = { onSetDataSaverMode(mode) },
+                            modifier = Modifier
+                                .weight(1f)
+                                .testTag("data_saver_${mode.name}")
+                        )
+                    }
+                }
+                Text(
+                    text = dataSaverStrings.hint,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.85f),
+                    modifier = Modifier.testTag("data_saver_hint")
+                )
             }
 
             // Home Screen Widgets (Translucent Glass + 2x1 USD / EUR / Gold Preview)
