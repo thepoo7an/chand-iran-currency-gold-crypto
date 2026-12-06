@@ -67,6 +67,7 @@ import ir.thepoo7an.chand.network.HistoryNormalizer.ChartDisplayMode
 import ir.thepoo7an.chand.ui.strings.ChandStrings
 import ir.thepoo7an.chand.ui.strings.ChartDateFormat
 import ir.thepoo7an.chand.ui.strings.NumberFormatters
+import ir.thepoo7an.chand.ui.strings.DerivedFxStrings
 import ir.thepoo7an.chand.ui.strings.ProviderLabels
 import ir.thepoo7an.chand.ui.strings.SpreadStrings
 import ir.thepoo7an.chand.ui.theme.LocalMarketColors
@@ -689,6 +690,21 @@ fun AssetDetailSheet(
                     modifier = Modifier
                         .weight(0.95f)
                         .testTag("detail_source_pill_trigger")
+                )
+            }
+
+            if (ProviderLabels.isDerivedFx(asset.sourceLabel)) {
+                // Fiat derived from the dollar and the daily global cross rate (owner exception 2026-12-06):
+                // say so plainly, so it is never read as a quote from Tehran's cash market.
+                val derivedFx = DerivedFxStrings.forLanguage(isFa)
+                Spacer(modifier = Modifier.height(8.dp))
+                Text(
+                    text = derivedFx.explanation,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("detail_derived_fx_note")
                 )
             }
 

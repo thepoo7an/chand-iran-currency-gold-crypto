@@ -322,7 +322,9 @@ class MarketRepository(
         result: AssetHistoryResult
     ): AssetHistoryResult {
         if (range != TimeRange.H24) return result
-        if ((asset.category == AssetCategory.CRYPTO || asset.id == "USD") && result.points.size >= 2) return result
+        // Derived fiats (USD candles / daily cross rate) already cover the whole day, like the dollar itself.
+        val derivedFx = result.sourceLabel == ir.thepoo7an.chand.network.FiatCrossRates.DERIVED_SOURCE_LABEL
+        if ((asset.category == AssetCategory.CRYPTO || asset.id == "USD" || derivedFx) && result.points.size >= 2) return result
         val nowSec = clockMillis() / 1000L
         val samples = priceSampleStore.cached() ?: runCatching { priceSampleStore.load(nowSec) }.getOrDefault(emptyMap())
         val recorded = PriceSamplePolicy.pointsFor(samples, asset.id, nowSec)
