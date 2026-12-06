@@ -29,7 +29,11 @@ import ir.thepoo7an.chand.model.RemoteAppConfig
 import ir.thepoo7an.chand.model.ThemeMode
 import ir.thepoo7an.chand.model.TimeRange
 import java.util.UUID
+import ir.thepoo7an.chand.network.AndroidNetworkCostSource
 import ir.thepoo7an.chand.network.AppUpdateDownloadState
+import ir.thepoo7an.chand.network.DataSaverMode
+import ir.thepoo7an.chand.network.DataSaverPolicy
+import ir.thepoo7an.chand.network.NetworkCostSource
 import ir.thepoo7an.chand.network.AppUpdateException
 import ir.thepoo7an.chand.network.AppUpdateInfo
 import ir.thepoo7an.chand.network.AppUpdateInstaller
@@ -70,7 +74,8 @@ class MarketViewModel(
     private val prefsRepo: PreferencesRepository,
     private val repository: MarketRepository,
     private val autoStart: Boolean = true,
-    private val clockMillis: () -> Long = { System.currentTimeMillis() }
+    private val clockMillis: () -> Long = { System.currentTimeMillis() },
+    private val networkCostSource: NetworkCostSource = AndroidNetworkCostSource(application)
 ) : AndroidViewModel(application) {
 
     constructor(application: Application) : this(
@@ -193,6 +198,21 @@ class MarketViewModel(
 
     private val _isHistoryLoading = MutableStateFlow(false)
     val isHistoryLoading: StateFlow<Boolean> = _isHistoryLoading.asStateFlow()
+
+    /**
+     * `true` while the data saver held the selected long-range chart back and nothing is cached for it: the
+     * detail sheet then offers a button that loads it ([loadDeferredHistory]).
+     */
+    private val _isHistoryDeferred = MutableStateFlow(false)
+    val isHistoryDeferred: StateFlow<Boolean> = _isHistoryDeferred.asStateFlow()
+
+    /** Whether the data saver is active right now (setting x current network); drives the small indicator. */
+    val dataSaverActive: StateFlow<Boolean> = combine(
+        repository.preferencesFlow.map { it.dataSaverMode }.distinctUntilChanged(),
+        networkCostSource.updates
+    ) { mode, cost -> DataSaverPolicy.isActive(mode, cost) }
+        .distinctUntilChanged()
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000L), false)
 
     private val _updateState = MutableStateFlow<AppUpdateState>(AppUpdateState.Idle)
     val updateState: StateFlow<AppUpdateState> = _updateState.asStateFlow()
@@ -580,6 +600,12 @@ class MarketViewModel(
     fun setIsGridView(isGrid: Boolean) {
         viewModelScope.launch {
             repository.setIsGridView(isGrid)
+        }
+    }
+
+    fun setDataSaverMode(mode: DataSaverMode) {
+        viewModelScope.launch {
+            repository.setDataSaverMode(mode)
         }
     }
 
@@ -986,6 +1012,7 @@ class MarketViewModel(
 
     fun closeAssetDetail() {
         _selectedAssetForDetail.value = null
+        _isHistoryDeferred.value = false
         historyJob?.cancel()
     }
 
@@ -1036,18 +1063,51 @@ class MarketViewModel(
         loadHistoryFor(asset, _selectedTimeRange.value, forceRefresh = true)
     }
 
+    /** The user tapped "load chart" on a long-range chart the data saver held back: download it now. */
+    fun loadDeferredHistory() {
+        val asset = _selectedAssetForDetail.value ?: return
+        loadHistoryFor(asset, _selectedTimeRange.value, forceRefresh = false, explicit = true)
+    }
+
+    /**
+     * Loads the chart of [asset] over [range]. An automatic load ([explicit] and [forceRefresh] both
+     * false: opening the sheet, picking a range, coming back to the app) of a long range is cache-only
+     * while the data saver is active; a retry or the "load chart" button always downloads.
+     */
     private fun loadHistoryFor(
         asset: MarketAsset,
         range: TimeRange,
-        forceRefresh: Boolean
+        forceRefresh: Boolean,
+        explicit: Boolean = false
     ) {
+        val allowNetwork = explicit || forceRefresh || runCatching {
+            DataSaverPolicy.shouldAutoFetchHistory(range, preferences.value.dataSaverMode, networkCostSource.current())
+        }.getOrDefault(true)
+        if (allowNetwork) _isHistoryDeferred.value = false
         historyJob?.cancel()
         historyJob = viewModelScope.launch {
             _isHistoryLoading.value = true
             try {
-                val result = repository.fetchHistory(asset, range, forceRefresh = forceRefresh)
+                val result = repository.fetchHistory(
+                    asset,
+                    range,
+                    forceRefresh = forceRefresh,
+                    allowNetwork = allowNetwork
+                )
                 // The sheet may have moved on (another asset or range) while this was loading.
                 if (_selectedAssetForDetail.value?.id != asset.id || _selectedTimeRange.value != range) return@launch
+                if (!allowNetwork) {
+                    val haveSeries = result.points.size >= 2 || _historyPoints.value.size >= 2
+                    _isHistoryDeferred.value = !haveSeries
+                    if (result.points.size >= 2) {
+                        historyMemory[historyKey(asset.id, range)] = result
+                        _historyPoints.value = result.points
+                        _historySourceLabel.value = result.sourceLabel
+                        _historyMeta.value = HistoryMeta(result.dailyPoints, result.rangeHigh, result.rangeLow)
+                    }
+                    // Not a fresh load: keep historyLoadedAtMillis so a later explicit load is not skipped.
+                    return@launch
+                }
                 historyLoadedAtMillis = clockMillis()
                 if (result.points.size >= 2) {
                     historyMemory[historyKey(asset.id, range)] = result

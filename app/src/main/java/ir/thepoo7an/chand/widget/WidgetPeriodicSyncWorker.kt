@@ -7,7 +7,8 @@ import ir.thepoo7an.chand.util.AppLog
 import kotlinx.coroutines.CancellationException
 
 /**
- * 15-minute periodic widget refresh backed by **WorkManager** instead of `JobScheduler`.
+ * 15-minute periodic widget refresh backed by **WorkManager** instead of `JobScheduler`. While the data
+ * saver is active a run only touches the network once the prices are an hour old.
  *
  * `JobScheduler` jobs created with `setPersisted(false)` are dropped on reboot, which silently
  * stopped the documented background widget sync until the app was opened again. WorkManager
@@ -23,6 +24,12 @@ class WidgetPeriodicSyncWorker(
         return try {
             if (!WidgetSyncCoordinator.hasAnyActiveWidgets(context)) {
                 WidgetSyncCoordinator.cancelPeriodicWidgetSync(context)
+                return Result.success()
+            }
+            if (WidgetSyncCoordinator.shouldSkipBackgroundRefresh(context)) {
+                // Data saver: prices are younger than an hour and the network is metered (or the saver
+                // is always on). Repaint from the cache so the "updated" age stays honest, spend nothing.
+                WidgetSyncCoordinator.updateAllWidgets(context)
                 return Result.success()
             }
             if (WidgetSyncCoordinator.syncWidgetsNow(context, force = false)) {

@@ -24,6 +24,10 @@ import ir.thepoo7an.chand.data.PreferencesRepository
 import ir.thepoo7an.chand.data.SnapshotPolicy
 import ir.thepoo7an.chand.network.GoldUnitBenchmark
 import ir.thepoo7an.chand.model.CachedMarketSnapshot
+import ir.thepoo7an.chand.network.AndroidNetworkCostSource
+import ir.thepoo7an.chand.network.DataSaverMode
+import ir.thepoo7an.chand.network.DataSaverModeHolder
+import ir.thepoo7an.chand.network.DataSaverPolicy
 import ir.thepoo7an.chand.network.InFlightRequestDeduplicator
 import ir.thepoo7an.chand.network.MarketRemoteDataSource
 import ir.thepoo7an.chand.network.NetworkAvailability
@@ -52,8 +56,11 @@ object WidgetSyncCoordinator {
 
     const val CONNECTIVITY_JOB_ID = 7401
     const val PERIODIC_WORK_NAME = "chand_widget_periodic_sync"
-    /** Background widget refresh period; 15 minutes is WorkManager's minimum periodic interval. */
-    internal const val PERIODIC_SYNC_INTERVAL_MINUTES = 15L
+    /**
+     * Background widget refresh period; 15 minutes is WorkManager's minimum periodic interval. The data
+     * saver stretches it to an hour (see [schedulePeriodicWidgetSync] and [shouldSkipBackgroundRefresh]).
+     */
+    internal const val PERIODIC_SYNC_INTERVAL_MINUTES = DataSaverPolicy.NORMAL_BACKGROUND_INTERVAL_MINUTES
     private const val MIN_SYNC_GAP_MS = 8_000L
 
     private data class WidgetBinding(
@@ -151,14 +158,41 @@ object WidgetSyncCoordinator {
             val prefsRepo = PreferencesRepository(appContext)
             val snapshot = prefsRepo.loadCachedSnapshot()
 
-            if (
-                transitionedFromOffline ||
-                SnapshotPolicy.shouldRevalidate(snapshot?.updatedAtMillis, System.currentTimeMillis())
+            if (transitionedFromOffline) {
+                syncWidgetsNow(appContext, force = true)
+            } else if (
+                SnapshotPolicy.shouldRevalidate(snapshot?.updatedAtMillis, System.currentTimeMillis()) &&
+                // A capability change on mobile data is not a reason to spend it: the saver's hourly rule applies.
+                !shouldSkipBackgroundRefresh(appContext, prefsRepo, snapshot?.updatedAtMillis)
             ) {
-                syncWidgetsNow(appContext, force = transitionedFromOffline)
+                syncWidgetsNow(appContext, force = false)
             }
         }
     }
+
+    /**
+     * The data saver's rule for a background refresh (the periodic widget job, a capability change): `true`
+     * when this run should leave the network alone because the saver is active and the prices are younger
+     * than an hour. A manual refresh never asks. Never throws; when the setting cannot be read the run goes
+     * ahead, as before the saver existed.
+     */
+    suspend fun shouldSkipBackgroundRefresh(
+        context: Context,
+        prefsRepo: PreferencesRepository = PreferencesRepository(context.applicationContext),
+        lastSuccessfulRefreshMillis: Long? = null
+    ): Boolean = runCatching {
+        val mode = prefsRepo.getPreferences().dataSaverMode
+        if (mode == DataSaverMode.OFF) return@runCatching false
+        val last = lastSuccessfulRefreshMillis ?: prefsRepo.loadCachedSnapshot()?.updatedAtMillis
+        DataSaverPolicy.shouldSkipBackgroundRefresh(
+            mode = mode,
+            cost = AndroidNetworkCostSource.read(context.applicationContext),
+            lastSuccessfulRefreshMillis = last,
+            nowMillis = System.currentTimeMillis()
+        )
+    }.onFailure {
+        AppLog.w("Could not evaluate the data saver; refreshing as usual", it)
+    }.getOrDefault(false)
 
     fun triggerAsyncWidgetSync(context: Context, force: Boolean = false) {
         val appContext = context.applicationContext
@@ -183,7 +217,10 @@ object WidgetSyncCoordinator {
             // Paint from cache first, then decide whether the cache is still worth trusting.
             updateAllWidgets(appContext)
             val snapshot = prefsRepo.loadCachedSnapshot()
-            if (SnapshotPolicy.shouldRevalidate(snapshot?.updatedAtMillis, System.currentTimeMillis())) {
+            if (
+                SnapshotPolicy.shouldRevalidate(snapshot?.updatedAtMillis, System.currentTimeMillis()) &&
+                !shouldSkipBackgroundRefresh(appContext, prefsRepo, snapshot?.updatedAtMillis)
+            ) {
                 syncWidgetsNow(appContext, force = false)
             }
         }
@@ -323,16 +360,21 @@ object WidgetSyncCoordinator {
      * across reboots and app upgrades (`JobScheduler` with `setPersisted(false)` is not).
      * `ExistingPeriodicWorkPolicy.UPDATE` keeps the enqueued work (and its timing) but applies the
      * current period, so an install upgraded from the 30-minute schedule moves to 15 minutes instead
-     * of keeping the old request forever (`KEEP` would).
+     * of keeping the old request forever (`KEEP` would). With the data saver set to "always" the period
+     * is an hour ([DataSaverPolicy.backgroundIntervalMinutes]); "automatic" keeps 15 minutes and each run
+     * skips the network on a metered connection until an hour has passed.
      */
-    fun schedulePeriodicWidgetSync(context: Context) {
+    fun schedulePeriodicWidgetSync(
+        context: Context,
+        dataSaverMode: DataSaverMode = DataSaverModeHolder.lastKnown
+    ) {
         val appContext = context.applicationContext
         runCatching {
             val constraints = Constraints.Builder()
                 .setRequiredNetworkType(NetworkType.CONNECTED)
                 .build()
             val request = PeriodicWorkRequestBuilder<WidgetPeriodicSyncWorker>(
-                PERIODIC_SYNC_INTERVAL_MINUTES,
+                DataSaverPolicy.backgroundIntervalMinutes(dataSaverMode),
                 TimeUnit.MINUTES
             )
                 .setConstraints(constraints)
@@ -358,7 +400,9 @@ object WidgetSyncCoordinator {
         val appContext = context.applicationContext
         scope.launch {
             if (hasAnyActiveWidgets(appContext)) {
-                schedulePeriodicWidgetSync(appContext)
+                val mode = runCatching { PreferencesRepository(appContext).getPreferences().dataSaverMode }
+                    .getOrDefault(DataSaverModeHolder.lastKnown)
+                schedulePeriodicWidgetSync(appContext, mode)
             } else {
                 cancelPeriodicWidgetSync(appContext)
             }

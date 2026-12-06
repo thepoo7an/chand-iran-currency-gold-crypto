@@ -216,7 +216,9 @@ data class AppPreferences(
     val dismissedLiveNoticeId: String = "",
     val dismissedUpdateTag: String = "",
     val showSupportCard: Boolean = false,
-    val comparisonAssetIds: Set<String> = DEFAULT_COMPARISON_ASSET_IDS
+    val comparisonAssetIds: Set<String> = DEFAULT_COMPARISON_ASSET_IDS,
+    /** Data saver setting (see [ir.thepoo7an.chand.network.DataSaverPolicy]); automatic on metered networks by default. */
+    val dataSaverMode: ir.thepoo7an.chand.network.DataSaverMode = ir.thepoo7an.chand.network.DataSaverMode.DEFAULT
 ) {
     companion object {
         val DEFAULT_PINNED_IDS = setOf("USD", "EUR", "AED", "GBP", "GOLD_18K", "COIN_QUARTER", "COIN_HALF", "USDT", "BTC", "ETH")

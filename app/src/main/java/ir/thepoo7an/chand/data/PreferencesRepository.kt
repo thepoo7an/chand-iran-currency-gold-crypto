@@ -19,6 +19,8 @@ import ir.thepoo7an.chand.model.DataFreshness
 import ir.thepoo7an.chand.model.PriceAlert
 import ir.thepoo7an.chand.model.RemoteAppConfig
 import ir.thepoo7an.chand.model.ThemeMode
+import ir.thepoo7an.chand.network.DataSaverMode
+import ir.thepoo7an.chand.network.DataSaverModeHolder
 import ir.thepoo7an.chand.network.LiveConfigRegistry
 import ir.thepoo7an.chand.network.ProviderHealthRecord
 import ir.thepoo7an.chand.util.AppLog
@@ -67,6 +69,7 @@ class PreferencesRepository(
         val LIVE_CONFIG_FAILURE_STREAK = intPreferencesKey("live_config_failure_streak")
         val LIVE_CONFIG_REVERTED_VERSION = intPreferencesKey("live_config_reverted_version")
         val PROVIDER_HEALTH_JSON = stringPreferencesKey("provider_health_json")
+        val DATA_SAVER_MODE = stringPreferencesKey("data_saver_mode")
     }
 
     /**
@@ -107,6 +110,8 @@ class PreferencesRepository(
         val dismissedUpdateTag = prefs[Keys.DISMISSED_UPDATE_TAG].orEmpty()
         val showSupportCard = prefs[Keys.SHOW_SUPPORT_CARD] ?: false
         val comparisonAssetIds = prefs[Keys.COMPARISON_ASSET_IDS] ?: AppPreferences.DEFAULT_COMPARISON_ASSET_IDS
+        val dataSaverMode = DataSaverMode.fromStored(prefs[Keys.DATA_SAVER_MODE])
+        DataSaverModeHolder.lastKnown = dataSaverMode
 
         AppPreferences(
             themeMode = theme,
@@ -124,7 +129,8 @@ class PreferencesRepository(
             dismissedLiveNoticeId = dismissedLiveNoticeId,
             dismissedUpdateTag = dismissedUpdateTag,
             showSupportCard = showSupportCard,
-            comparisonAssetIds = comparisonAssetIds
+            comparisonAssetIds = comparisonAssetIds,
+            dataSaverMode = dataSaverMode
         )
     }
 
@@ -214,6 +220,10 @@ class PreferencesRepository(
 
     suspend fun setDismissedUpdateTag(tag: String) {
         dataStore.edit { it[Keys.DISMISSED_UPDATE_TAG] = tag.trim() }
+    }
+
+    suspend fun setDataSaverMode(mode: DataSaverMode) {
+        dataStore.edit { it[Keys.DATA_SAVER_MODE] = mode.name }
     }
 
     suspend fun setShowSupportCard(enabled: Boolean) {

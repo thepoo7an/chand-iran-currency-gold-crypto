@@ -883,6 +883,50 @@ data class DerivedFxStrings(
 }
 
 /**
+ * Strings of the data saver (proposal 16): the Settings section, the indicator and the held-back chart.
+ * Kept out of [ChandStrings] for the same reason as [DerivedFxStrings] (its constructor is at the JVM's
+ * 255-slot limit), so it is chosen by language directly.
+ */
+data class DataSaverStrings(
+    val sectionTitle: String = "Data saver",
+    val optionOff: String = "Off",
+    val optionAutomatic: String = "Automatic",
+    val optionAlways: String = "Always",
+    val hint: String = "Automatic saves data on mobile data and other metered networks, or while Android's Data Saver " +
+        "is on. While saving, widgets and price alerts refresh at most once an hour in the background and 1M/1Y " +
+        "charts load only when you tap. A manual refresh always works.",
+    /** Short marker shown next to the last-update time while the saver is active. */
+    val indicator: String = "Data saver",
+    /** The held-back long-range chart. */
+    val chartDeferred: String = "Data saver is on: this chart loads when you ask.",
+    val loadChart: String = "Load chart"
+) {
+    fun optionLabel(mode: ir.thepoo7an.chand.network.DataSaverMode): String = when (mode) {
+        ir.thepoo7an.chand.network.DataSaverMode.OFF -> optionOff
+        ir.thepoo7an.chand.network.DataSaverMode.AUTOMATIC -> optionAutomatic
+        ir.thepoo7an.chand.network.DataSaverMode.ALWAYS -> optionAlways
+    }
+
+    companion object {
+        val EN = DataSaverStrings()
+        val FA = DataSaverStrings(
+            sectionTitle = "صرفه‌جویی در مصرف داده",
+            optionOff = "خاموش",
+            optionAutomatic = "خودکار",
+            optionAlways = "همیشه",
+            hint = "حالت خودکار روی اینترنت همراه و دیگر شبکه‌های حجمی، یا وقتی صرفه‌جویی داده اندروید روشن است، " +
+                "فعال می‌شود. در این حالت ویجت‌ها و هشدارهای قیمت در پس‌زمینه حداکثر ساعتی یک بار به‌روز می‌شوند " +
+                "و نمودارهای ۱ ماه و ۱ سال فقط با لمس شما بارگیری می‌شوند. به‌روزرسانی دستی همیشه کار می‌کند.",
+            indicator = "صرفه‌جویی داده",
+            chartDeferred = "صرفه‌جویی داده روشن است: این نمودار با درخواست شما بارگیری می‌شود.",
+            loadChart = "بارگیری نمودار"
+        )
+
+        fun forLanguage(isFa: Boolean): DataSaverStrings = if (isFa) FA else EN
+    }
+}
+
+/**
  * Strings for the shareable price card (an image for family groups). Kept out of [ChandStrings] for the
  * same reason as [DerivedFxStrings]: its synthetic default-arguments constructor is at the JVM's 255-slot
  * limit, so this group is chosen by language directly.

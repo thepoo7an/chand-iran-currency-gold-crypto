@@ -68,6 +68,7 @@ import ir.thepoo7an.chand.network.HistoryNormalizer.ChartDisplayMode
 import ir.thepoo7an.chand.ui.strings.ChandStrings
 import ir.thepoo7an.chand.ui.strings.ChartDateFormat
 import ir.thepoo7an.chand.ui.strings.NumberFormatters
+import ir.thepoo7an.chand.ui.strings.DataSaverStrings
 import ir.thepoo7an.chand.ui.strings.DerivedFxStrings
 import ir.thepoo7an.chand.ui.strings.ShareCardStrings
 import ir.thepoo7an.chand.ui.strings.ProviderLabels
@@ -100,6 +101,9 @@ fun AssetDetailSheet(
     onSourceBreakdownClick: () -> Unit = {},
     onSetAlertClick: () -> Unit = {},
     spread: SpreadSummary? = null,
+    /** The data saver held this long-range chart back (nothing cached); offer [onLoadDeferredHistory]. */
+    isHistoryDeferred: Boolean = false,
+    onLoadDeferredHistory: () -> Unit = onRetryHistory,
     /** Shares this asset's price as an image; `null` hides the button. */
     onShareClick: (() -> Unit)? = null,
     onDismiss: () -> Unit
@@ -503,6 +507,12 @@ fun AssetDetailSheet(
                                     style = MaterialTheme.typography.bodyMedium,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     modifier = Modifier.padding(16.dp)
+                                )
+                            }
+                            isHistoryDeferred && !preparedSeries.hasSufficientHistory -> {
+                                DeferredChartPrompt(
+                                    strings = DataSaverStrings.forLanguage(isFa),
+                                    onLoad = onLoadDeferredHistory
                                 )
                             }
                             isHistoryLoading && !preparedSeries.hasSufficientHistory -> {
