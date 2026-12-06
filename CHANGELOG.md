@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.3.0] - 2026-12-06
+
 ### Security
 - **CodeQL code scanning** (`.github/workflows/codeql.yml`): `java-kotlin` (manual build of `:app:assembleGithubDebug` with the CI toolchain) and `actions`, `security-extended` queries, on push / pull request to `main` and weekly; job permissions limited to `contents: read`, `actions: read`, `security-events: write`.
 - **Dependency review** (`.github/workflows/dependency-review.yml`): pull requests to `main` fail when they add a dependency with a high or critical known vulnerability. Skipped with a warning while the repository's dependency graph is disabled. `SECURITY.md` lists the automated checks.
