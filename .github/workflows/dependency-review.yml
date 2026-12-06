@@ -29,7 +29,37 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v7
 
+      # Dependency review needs the repository's dependency graph (Settings → Code security →
+      # Dependency graph). While the owner has it switched off, the API refuses the comparison; report
+      # that as a visible warning instead of a red check on every PR. Any other response (including
+      # errors) runs the review, so a real problem still fails the job.
+      - name: Check that the dependency graph is enabled
+        id: graph
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          BODY="$RUNNER_TEMP/dependency-graph-probe.json"
+          STATUS="$(curl -sS -o "$BODY" -w '%{http_code}' \
+            -H "Authorization: Bearer $GH_TOKEN" \
+            -H "Accept: application/vnd.github+json" \
+            "https://api.github.com/repos/$REPO/dependency-graph/compare/$BASE_SHA...$HEAD_SHA" || echo 000)"
+          if [ "$STATUS" != "200" ] && grep -qi "dependency graph" "$BODY"; then
+            echo "enabled=false" >> "$GITHUB_OUTPUT"
+            echo "::warning::Dependency review skipped: the dependency graph is disabled for this repository. Enable it in Settings → Code security → Dependency graph to turn this check on."
+            {
+              echo "### Dependency review skipped"
+              echo "The dependency graph is disabled for this repository (HTTP $STATUS)."
+              echo "Enable it under **Settings → Code security → Dependency graph**; this check then fails PRs that add high/critical vulnerabilities."
+            } >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "enabled=true" >> "$GITHUB_OUTPUT"
+          fi
+
       - name: Review dependency changes
-        uses: actions/dependency-review-action@v4
+        if: steps.graph.outputs.enabled == 'true'
+        uses: actions/dependency-review-action@v5
         with:
           fail-on-severity: high
