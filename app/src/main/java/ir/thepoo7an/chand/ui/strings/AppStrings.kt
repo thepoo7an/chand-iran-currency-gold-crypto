@@ -926,6 +926,58 @@ data class DataSaverStrings(
     }
 }
 
+/**
+ * Strings for the shareable price card (an image for family groups). Kept out of [ChandStrings] for the
+ * same reason as [DerivedFxStrings]: its synthetic default-arguments constructor is at the JVM's 255-slot
+ * limit, so this group is chosen by language directly.
+ */
+data class ShareCardStrings(
+    /** Content description / label of the share buttons. */
+    val shareAction: String = "Share prices as image",
+    val chooserTitle: String = "Share price card",
+    /** Line under the app name on the card. */
+    val cardSubtitle: String = "Iran market prices",
+    /** "14:15 Tehran time": [timePrefix] + time + [timeSuffix]. */
+    val timePrefix: String = "",
+    val timeSuffix: String = "Tehran time",
+    /** Label in front of the time each price was received, e.g. "Price at 14:10". */
+    val priceAtPrefix: String = "Price at",
+    val sourcePrefix: String = "Source:",
+    /** Shown once on the card when any row is not fresh. */
+    val staleNotice: String = "Some prices are not fresh; each price shows when it was received.",
+    /** "+3 more in the app" when the selection is longer than the card. */
+    val moreRowsSuffix: String = "more in the app",
+    val footerTagline: String = "Free, open-source, ad-free",
+    /** Footer hint in front of the GitHub repository name (github builds). */
+    val footerRepoPrefix: String = "Source & download on GitHub:",
+    /** Footer hint for store builds, which must not point to another download channel. */
+    val footerStoreHint: String = "Live Toman rates for currency, gold and crypto",
+    val nothingToShare: String = "No price with a known time to share yet",
+    val shareFailed: String = "Could not create the price image"
+) {
+    companion object {
+        val EN = ShareCardStrings()
+        val FA = ShareCardStrings(
+            shareAction = "اشتراک‌گذاری تصویر قیمت‌ها",
+            chooserTitle = "اشتراک‌گذاری کارت قیمت",
+            cardSubtitle = "قیمت‌های بازار ایران",
+            timePrefix = "ساعت",
+            timeSuffix = "به وقت تهران",
+            priceAtPrefix = "قیمت ساعت",
+            sourcePrefix = "منبع:",
+            staleNotice = "برخی قیمت‌ها تازه نیستند؛ زمان دریافت هر قیمت کنار آن آمده است.",
+            moreRowsSuffix = "دارایی دیگر در برنامه",
+            footerTagline = "رایگان، متن‌باز و بدون تبلیغات",
+            footerRepoPrefix = "کد و دانلود در گیت‌هاب:",
+            footerStoreHint = "نرخ لحظه‌ای ارز، طلا و رمزارز به تومان",
+            nothingToShare = "هنوز قیمتی با زمان مشخص برای اشتراک‌گذاری نیست",
+            shareFailed = "ساخت تصویر قیمت‌ها ممکن نشد"
+        )
+
+        fun forLanguage(isFa: Boolean): ShareCardStrings = if (isFa) FA else EN
+    }
+}
+
 fun stringsFor(language: AppLanguage): ChandStrings =
     if (language == AppLanguage.FA) FaStrings else EnStrings
 
@@ -1256,6 +1308,61 @@ object NumberFormatters {
             tehranDateFormat("EEEE, yyyy").format(Date(safeMillis))
         }
         return applyDigits(raw, usePersianDigits)
+    }
+
+    private val jalaliMonthNamesEn = arrayOf(
+        "Farvardin", "Ordibehesht", "Khordad", "Tir", "Mordad", "Shahrivar",
+        "Mehr", "Aban", "Azar", "Dey", "Bahman", "Esfand"
+    )
+
+    /**
+     * Full Jalali date on Tehran's wall clock for the shared price card: `"یکشنبه ۱۵ آذر ۱۴۰۵"` in
+     * Persian, `"Sunday, 15 Azar 1405 (Dec 6, 2026)"` in English.
+     */
+    fun formatShareCardDate(
+        millis: Long,
+        language: AppLanguage,
+        usePersianDigits: Boolean
+    ): String {
+        val cal = tehranCalendar(millis)
+        val (jy, jm, jd) = gregorianToJalali(
+            cal.get(Calendar.YEAR),
+            cal.get(Calendar.MONTH) + 1,
+            cal.get(Calendar.DAY_OF_MONTH)
+        )
+        val raw = if (language == AppLanguage.FA) {
+            val weekday = persianWeekdayName(cal.get(Calendar.DAY_OF_WEEK))
+            listOf(weekday, "$jd ${persianMonthName(jm)} $jy").filter { it.isNotEmpty() }.joinToString(" ")
+        } else {
+            val weekday = tehranDateFormat("EEEE").format(Date(millis))
+            val month = jalaliMonthNamesEn.getOrElse(jm - 1) { "" }
+            "$weekday, $jd $month $jy (${tehranDateFormat("MMM d, yyyy").format(Date(millis))})"
+        }
+        return applyDigits(raw, usePersianDigits)
+    }
+
+    /** Short Jalali day and month on Tehran's wall clock: `"۱۴ آذر"` / `"14 Azar"`. */
+    fun formatShareCardDayMonth(
+        millis: Long,
+        language: AppLanguage,
+        usePersianDigits: Boolean
+    ): String {
+        val cal = tehranCalendar(millis)
+        val (_, jm, jd) = gregorianToJalali(
+            cal.get(Calendar.YEAR),
+            cal.get(Calendar.MONTH) + 1,
+            cal.get(Calendar.DAY_OF_MONTH)
+        )
+        val month = if (language == AppLanguage.FA) persianMonthName(jm) else jalaliMonthNamesEn.getOrElse(jm - 1) { "" }
+        return applyDigits("$jd $month", usePersianDigits)
+    }
+
+    /** True when both instants fall on the same calendar day in Tehran. */
+    fun isSameTehranDay(a: Long, b: Long): Boolean {
+        val ca = tehranCalendar(a)
+        val cb = tehranCalendar(b)
+        return ca.get(Calendar.YEAR) == cb.get(Calendar.YEAR) &&
+            ca.get(Calendar.DAY_OF_YEAR) == cb.get(Calendar.DAY_OF_YEAR)
     }
 
     /**

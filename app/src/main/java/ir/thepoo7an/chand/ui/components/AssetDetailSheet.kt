@@ -23,6 +23,7 @@ import androidx.compose.material.icons.outlined.BarChart
 import androidx.compose.material.icons.outlined.Calculate
 import androidx.compose.material.icons.outlined.NotificationsActive
 import androidx.compose.material.icons.outlined.PushPin
+import androidx.compose.material.icons.outlined.Share
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -69,6 +70,7 @@ import ir.thepoo7an.chand.ui.strings.ChartDateFormat
 import ir.thepoo7an.chand.ui.strings.NumberFormatters
 import ir.thepoo7an.chand.ui.strings.DataSaverStrings
 import ir.thepoo7an.chand.ui.strings.DerivedFxStrings
+import ir.thepoo7an.chand.ui.strings.ShareCardStrings
 import ir.thepoo7an.chand.ui.strings.ProviderLabels
 import ir.thepoo7an.chand.ui.strings.SpreadStrings
 import ir.thepoo7an.chand.ui.theme.LocalMarketColors
@@ -99,9 +101,14 @@ fun AssetDetailSheet(
     onSourceBreakdownClick: () -> Unit = {},
     onSetAlertClick: () -> Unit = {},
     spread: SpreadSummary? = null,
+<<<<<<< HEAD
     /** The data saver held this long-range chart back (nothing cached); offer [onLoadDeferredHistory]. */
     isHistoryDeferred: Boolean = false,
     onLoadDeferredHistory: () -> Unit = onRetryHistory,
+=======
+    /** Shares this asset's price as an image; `null` hides the button. */
+    onShareClick: (() -> Unit)? = null,
+>>>>>>> origin/main
     onDismiss: () -> Unit
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
@@ -239,6 +246,20 @@ fun AssetDetailSheet(
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
+                }
+                if (onShareClick != null && asset.hasUsablePrimaryPrice) {
+                    IconButton(
+                        onClick = onShareClick,
+                        modifier = Modifier
+                            .minimumInteractiveComponentSize()
+                            .testTag("detail_share_button")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Outlined.Share,
+                            contentDescription = ShareCardStrings.forLanguage(isFa).shareAction,
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
                 }
                 IconButton(
                     onClick = onTogglePin,

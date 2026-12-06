@@ -77,7 +77,11 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import ir.thepoo7an.chand.DistributionChannel
+import ir.thepoo7an.chand.model.AppLanguage
 import ir.thepoo7an.chand.model.MarketUiState
+import ir.thepoo7an.chand.share.ShareCardBuilder
+import ir.thepoo7an.chand.share.rememberPriceCardShareAction
+import ir.thepoo7an.chand.ui.strings.ShareCardStrings
 import ir.thepoo7an.chand.network.AppUpdateInfo
 import ir.thepoo7an.chand.network.AppUpdateInstaller
 import ir.thepoo7an.chand.network.AppUpdateState
@@ -182,6 +186,7 @@ fun ChandApp(
     }
 
     val strings = stringsFor(prefs.language)
+    val sharePriceCard = rememberPriceCardShareAction(prefs)
 
     ChandTheme(
         themeMode = prefs.themeMode,
@@ -349,7 +354,20 @@ fun ChandApp(
                                         },
                                         onOpenSettings = { showSettingsSheet = true },
                                         referenceNowMillis = referenceNowMillis,
-                                        dataSaverActive = dataSaverActive
+                                        dataSaverActive = dataSaverActive,
+                                        onShareClick = {
+                                            val allAssets = (uiState as? MarketUiState.Ready)?.assets.orEmpty()
+                                            sharePriceCard(
+                                                ShareCardBuilder.selectFeedAssets(
+                                                    allAssets = allAssets,
+                                                    pinnedIds = prefs.pinnedIds,
+                                                    visibleAssets = filteredAssets
+                                                )
+                                            )
+                                        },
+                                        shareContentDescription = ShareCardStrings.forLanguage(
+                                            prefs.language == AppLanguage.FA
+                                        ).shareAction
                                     )
                                 }
 
@@ -457,6 +475,7 @@ fun ChandApp(
                 spread = spreadSummary,
                 isHistoryDeferred = isHistoryDeferred,
                 onLoadDeferredHistory = viewModel::loadDeferredHistory,
+                onShareClick = { sharePriceCard(listOf(detailAsset)) },
                 onDismiss = viewModel::closeAssetDetail
             )
         }
