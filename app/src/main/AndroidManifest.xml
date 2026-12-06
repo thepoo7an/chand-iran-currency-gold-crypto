@@ -113,6 +113,20 @@
                 android:name="android.support.FILE_PROVIDER_PATHS"
                 android:resource="@xml/file_paths" />
         </provider>
+
+        <!--
+          Share-only provider for the price-card image (both flavors). Distinct class and authority from
+          the updater's FileProvider above, which the store flavor removes; exposes only cache/share/.
+        -->
+        <provider
+            android:name=".share.ShareImageFileProvider"
+            android:authorities="${applicationId}.shareimage"
+            android:exported="false"
+            android:grantUriPermissions="true">
+            <meta-data
+                android:name="android.support.FILE_PROVIDER_PATHS"
+                android:resource="@xml/share_image_paths" />
+        </provider>
     </application>
 
 </manifest>
