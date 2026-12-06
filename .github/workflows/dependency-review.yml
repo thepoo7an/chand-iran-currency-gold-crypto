@@ -1,0 +1,35 @@
+# Dependency review: on every pull request to main, compares the dependency graph of the base and head
+# and fails when the change *introduces* a dependency with a known vulnerability of high or critical
+# severity (GitHub Advisory Database). Free for public repositories; uses no secrets.
+#
+# Note: GitHub's dependency graph reads GitHub Actions `uses:` references directly. Gradle dependencies
+# (gradle/libs.versions.toml) are not parsed statically, so they are covered here only once a dependency
+# snapshot is submitted (e.g. gradle/actions/dependency-submission); Dependabot still tracks them.
+name: Dependency review
+
+on:
+  pull_request:
+    branches:
+      - main
+
+permissions:
+  contents: read
+
+concurrency:
+  group: dependency-review-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  dependency-review:
+    name: Dependency review
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - name: Review dependency changes
+        uses: actions/dependency-review-action@v4
+        with:
+          fail-on-severity: high

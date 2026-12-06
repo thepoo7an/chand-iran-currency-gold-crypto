@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Security
+- **CodeQL code scanning** (`.github/workflows/codeql.yml`): `java-kotlin` (manual build of `:app:assembleGithubDebug` with the CI toolchain) and `actions`, `security-extended` queries, on push / pull request to `main` and weekly; job permissions limited to `contents: read`, `actions: read`, `security-events: write`.
+- **Dependency review** (`.github/workflows/dependency-review.yml`): pull requests to `main` fail when they add a dependency with a high or critical known vulnerability. `SECURITY.md` lists the automated checks.
+
 ### Added
 - **Derived prices for currencies without an Iranian source** (owner decision 2026-12-06, an explicit exception to Iranian-only sources): EUR, AED, GBP, KWD, TRY, CAD, CHF, CNY, AUD, JPY, SAR, IQD and AFN are priced again as `USD (Toman) ÷ units per USD`, using the daily cross rates of the CC0 `fawazahmed0/exchange-api` dataset from jsDelivr (primary) with the Cloudflare Pages mirror as fallback, then the rates stored in the last snapshot. `USD` is unchanged (USDT consensus of Wallex / Bitpin / Nobitex); gold, coins, Brent and crypto do not use these rates. Rates are fetched at most every 3 hours and kept in the snapshot; both hosts keep the foreign fast-fail rules and are tracked providers with the foreign cooldown.
 - These rows are labelled «محاسبه‌شده از دلار و نرخ جهانی» / "Derived: USD × global rate", marked as calculated, and the detail sheet notes that Tehran's cash market may differ. The 24h change combines the dollar's change with the day-over-day cross-rate move; charts are the dollar's USDT/TMN candles divided by each day's cross rate (no invented points).
