@@ -1,0 +1,125 @@
+name: Source monitor
+
+# Every 6 hours, fetch each live price source the app reads (Wallex, Bitpin, Nobitex, and the two
+# Global FX cross-rate mirrors), run the app's own parsers on the answers and compare USDT/Toman across
+# sources. A real failure (format change, empty payload, implausible value, divergence) opens or updates
+# one `source-monitor` issue; it is closed automatically once the checks pass again. A host that refuses
+# the runner's foreign IP (403, geo-block, WAF page, timeout) is only a warning in the job summary.
+#
+# Read-only for code: it never builds a release, publishes, signs, or reads repository secrets
+# (GH_TOKEN is the run's own GITHUB_TOKEN, used for the issue only). See docs/source-monitor.md.
+
+on:
+  schedule:
+    - cron: '17 */6 * * *'
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: "Report only: do not open, update or close the issue"
+        type: boolean
+        default: false
+
+# Nothing at workflow level; the single job asks for exactly what it uses.
+permissions: {}
+
+concurrency:
+  group: source-monitor
+  cancel-in-progress: false
+
+jobs:
+  monitor:
+    name: Check live price sources
+    # Forks get the schedule too; only the upstream repository manages the issue.
+    if: github.repository == 'thepoo7an/chand-iran-currency-gold-crypto'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      issues: write
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Make the Gradle wrapper and scripts executable
+        run: chmod +x gradlew scripts/*.py scripts/*.sh 2>/dev/null || chmod +x gradlew
+
+      - name: Set up JDK 21
+        uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - name: Set up Gradle (wrapper version cache)
+        uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1, pinned (third-party action)
+        with:
+          gradle-version: '9.3.1'
+
+      - name: Accept Android SDK licenses
+        run: yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses >/dev/null 2>&1 || true
+
+      # Unit tests do not sign anything, but the debug signing config points at this file; a throwaway
+      # key keeps the build configuration identical to CI. No secret is involved.
+      - name: Prepare throwaway debug keystore
+        run: |
+          if [ ! -s debug.keystore ]; then
+            keytool -genkeypair -noprompt -keystore debug.keystore -storepass android \
+              -alias androiddebugkey -keypass android -keyalg RSA -keysize 2048 -validity 30 \
+              -dname "CN=Android Debug,O=Android,C=US"
+          fi
+
+      # LiveSourceMonitorTest is skipped in every other run; LIVE_SOURCE_CHECK enables it. `--rerun` and
+      # no configuration cache make sure the test really executes instead of being restored from a cache.
+      - name: Run live source checks
+        id: live
+        continue-on-error: true
+        env:
+          LIVE_SOURCE_CHECK: 'true'
+          LIVE_SOURCE_REPORT: ${{ runner.temp }}/source-monitor/report.json
+        run: |
+          ./gradlew :app:testGithubDebugUnitTest \
+            --tests "ir.thepoo7an.chand.LiveSourceMonitorTest" \
+            --rerun --no-configuration-cache --stacktrace
+
+      - name: Summarise and decide
+        id: decide
+        if: always()
+        env:
+          REPORT: ${{ runner.temp }}/source-monitor/report.json
+          BODY: ${{ runner.temp }}/source-monitor/issue.md
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: python3 scripts/source-monitor-report.py
+
+      # Only the scheduled run on main (or a manual run on main without dry_run) writes to the issue.
+      - name: Open, update or close the source-monitor issue
+        if: always() && steps.decide.outputs.outcome != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          OUTCOME: ${{ steps.decide.outputs.outcome }}
+          FINGERPRINT: ${{ steps.decide.outputs.fingerprint }}
+          BODY: ${{ runner.temp }}/source-monitor/issue.md
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          DRY_RUN: ${{ inputs.dry_run == true || (github.event_name != 'schedule' && github.ref != 'refs/heads/main') }}
+        run: bash scripts/source-monitor-issue.sh
+
+      - name: Upload monitor report
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: source-monitor-report
+          path: |
+            ${{ runner.temp }}/source-monitor/report.json
+            ${{ runner.temp }}/source-monitor/issue.md
+          if-no-files-found: ignore
+          retention-days: 14
+
+      - name: Fail the run on a real failure
+        if: always() && (steps.decide.outputs.outcome == 'failure' || steps.decide.outputs.outcome == 'missing')
+        env:
+          OUTCOME: ${{ steps.decide.outputs.outcome }}
+        run: |
+          echo "::error::Source monitor outcome: $OUTCOME (see the job summary)"
+          exit 1
