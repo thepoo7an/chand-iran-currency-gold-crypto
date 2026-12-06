@@ -25,6 +25,17 @@ out of scope.
 | FileProvider | Exposes only `cache/updates/`, `exported="false"`, per-URI read grants for the installer intent. |
 | Permissions | `INTERNET`, `ACCESS_NETWORK_STATE`, `POST_NOTIFICATIONS`, `REQUEST_INSTALL_PACKAGES`. No analytics, ads, location, camera or storage access. |
 
+## Automated scanning
+
+| Check | What it does | Where |
+| --- | --- | --- |
+| CodeQL (`.github/workflows/codeql.yml`) | `security-extended` queries over the Kotlin/Java app (compiled with `:app:assembleGithubDebug`, same JDK 21 / Gradle 9.3.1 as CI) and over the GitHub Actions workflows. Runs on pushes to `main`, pull requests to `main` and weekly. | Security → Code scanning, and annotations on the PR |
+| Dependency review (`.github/workflows/dependency-review.yml`) | Fails a pull request that introduces a dependency with a known **high or critical** vulnerability. Needs the repository's dependency graph (Settings → Code security); while it is off the job passes with a warning. | PR checks |
+| Dependabot (`.github/dependabot.yml`) | Weekly version updates for Gradle and GitHub Actions. Dependabot **alerts / security updates** are switched on by the owner in Settings → Code security. | Pull requests / Security → Dependabot |
+
+CodeQL runs as an *advanced* setup, so CodeQL "default setup" must stay disabled for this repository.
+None of these jobs use repository secrets or publish anything.
+
 ## Known residual risks (documented, not fixed)
 
 - **Live-config signing key custody** — the config is signed, so the remaining risk is the private

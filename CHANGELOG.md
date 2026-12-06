@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Security
+- **CodeQL code scanning** (`.github/workflows/codeql.yml`): `java-kotlin` (manual build of `:app:assembleGithubDebug` with the CI toolchain) and `actions`, `security-extended` queries, on push / pull request to `main` and weekly; job permissions limited to `contents: read`, `actions: read`, `security-events: write`.
+- **Dependency review** (`.github/workflows/dependency-review.yml`): pull requests to `main` fail when they add a dependency with a high or critical known vulnerability. Skipped with a warning while the repository's dependency graph is disabled. `SECURITY.md` lists the automated checks.
+
 ### Added
 - **Share prices as an image:** a share button in the market header (pinned assets, or the listed ones when nothing is pinned, up to 8 rows) and in every asset's detail sheet renders a 1080 px RTL price card on the device and opens the system share sheet (`ACTION_SEND`, `image/png`) — for family groups. The card shows the app name and logo, the Jalali date and Tehran time, each price in Toman with its 24h change and source, and a footer with the app name (the GitHub repository name on `github` builds only). Light, dark or AMOLED follows the app theme. No network call is made.
 - Honest by construction: every row carries the time its price was received; a stale (> 30 min), delayed or cached price also gets its label and relative age, the card adds a note when any price is not fresh, derived currencies carry «محاسبه‌شده از دلار و نرخ جهانی», and an asset that is unavailable or has no receive time is left out rather than shared without its age.

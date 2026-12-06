@@ -1,0 +1,68 @@
+# Dependency review: on every pull request to main, compares the dependency graph of the base and head
+# and fails when the change *introduces* a dependency with a known vulnerability of high or critical
+# severity (GitHub Advisory Database). Free for public repositories; uses no secrets.
+#
+# Note: GitHub's dependency graph reads GitHub Actions `uses:` references directly. Gradle dependencies
+# (gradle/libs.versions.toml) are not parsed statically, so they are covered here only once a dependency
+# snapshot is submitted (e.g. gradle/actions/dependency-submission); Dependabot still tracks them.
+name: Dependency review
+
+on:
+  pull_request:
+    branches:
+      - main
+
+permissions:
+  contents: read
+
+concurrency:
+  group: dependency-review-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  dependency-review:
+    name: Dependency review
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      # Dependency review needs the repository's dependency graph (Settings → Code security →
+      # Dependency graph). While the owner has it switched off, the API refuses the comparison; report
+      # that as a visible warning instead of a red check on every PR. Any other response (including
+      # 404s, rate limits and network errors) runs the review, so a real problem still fails the job.
+      - name: Check that the dependency graph is enabled
+        id: graph
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          BODY="$RUNNER_TEMP/dependency-graph-probe.json"
+          STATUS="$(curl -sS -o "$BODY" -w '%{http_code}' \
+            -H "Authorization: Bearer $GH_TOKEN" \
+            -H "Accept: application/vnd.github+json" \
+            "https://api.github.com/repos/$REPO/dependency-graph/compare/$BASE_SHA...$HEAD_SHA" || echo 000)"
+          # With the graph off the API answers 403, either "Forbidden" or "Dependency review is not
+          # supported ... ensure that Dependency graph is enabled". A 403 rate limit is not a skip.
+          if [ "$STATUS" = "403" ] && ! grep -qi "rate limit" "$BODY"; then
+            echo "enabled=false" >> "$GITHUB_OUTPUT"
+            MESSAGE="$(jq -r '.message // empty' "$BODY" 2>/dev/null || true)"
+            echo "::warning::Dependency review skipped: the dependency graph API answered HTTP 403 (${MESSAGE:-no message}), which means the dependency graph is disabled for this repository. Enable it in Settings → Code security → Dependency graph to turn this check on."
+            {
+              echo "### Dependency review skipped"
+              echo "The dependency graph API answered HTTP 403 (${MESSAGE:-no message}): the dependency graph is disabled for this repository."
+              echo "Enable it under **Settings → Code security → Dependency graph**; this check then fails PRs that add high/critical vulnerabilities."
+            } >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "enabled=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Review dependency changes
+        if: steps.graph.outputs.enabled == 'true'
+        uses: actions/dependency-review-action@v5
+        with:
+          fail-on-severity: high
