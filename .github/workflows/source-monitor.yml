@@ -18,6 +18,10 @@ on:
         description: "Report only: do not open, update or close the issue"
         type: boolean
         default: false
+  # TEMPORARY validation trigger for the unmerged branch (workflow_dispatch needs the file on main);
+  # removed before review. A non-main ref is always a dry run.
+  push:
+    branches: [hark/source-monitor]
 
 permissions:
   contents: read
