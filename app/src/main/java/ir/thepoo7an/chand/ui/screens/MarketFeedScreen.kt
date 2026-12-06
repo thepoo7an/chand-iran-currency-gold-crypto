@@ -51,6 +51,7 @@ import androidx.compose.material.icons.outlined.NotificationsActive
 import androidx.compose.material.icons.outlined.PushPin
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.Settings
+import androidx.compose.material.icons.outlined.Share
 import androidx.compose.material.icons.outlined.ViewAgenda
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
@@ -144,6 +145,9 @@ fun MarketFeedScreen(
     onAlertsClick: () -> Unit = {},
     onOpenSettings: () -> Unit = {},
     referenceNowMillis: Long = System.currentTimeMillis(),
+    /** Shares the pinned (or listed) prices as an image; `null` hides the button. */
+    onShareClick: (() -> Unit)? = null,
+    shareContentDescription: String = "",
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
@@ -263,6 +267,21 @@ fun MarketFeedScreen(
                         overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.testTag("header_date_text")
                     )
+                }
+
+                if (onShareClick != null && allFeedAssets.isNotEmpty()) {
+                    IconButton(
+                        onClick = onShareClick,
+                        modifier = Modifier
+                            .minimumInteractiveComponentSize()
+                            .testTag("header_share_button")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Outlined.Share,
+                            contentDescription = shareContentDescription,
+                            tint = MaterialTheme.colorScheme.onSurface
+                        )
+                    }
                 }
 
                 IconButton(

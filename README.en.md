@@ -191,6 +191,7 @@ The screenshots below were taken in the black **AMOLED** theme:
 - **Converter:** numeric keypad with a `000` key, preset amounts, and equivalents in dollars, euros, 18K gold and bitcoin.
 - **Language and digits set separately:** right-to-left Persian or left-to-right English, and Persian (`۱۲۳`) or Latin (`123`) digits.
 - **Support-the-project card:** hidden by default and can be enabled from settings.
+- **Share prices as an image:** a share button in the market header (pinned assets, or the listed ones when nothing is pinned, up to 8 rows) and in every asset's detail sheet renders a 1080 px price card on the phone, offline, for family groups: Jalali date and Tehran time, Toman price, 24h change, source and receive time of each price. A stale, delayed or cached price is never shared without its label and age, and derived currencies keep their "Derived: USD × global rate" label. The card follows the app theme.
 
 ---
 
@@ -206,7 +207,7 @@ Nerkhnama has no access to location, camera, contacts, storage or phone. Manifes
 | `POST_NOTIFICATIONS` *(Android 13+)* | ✅ | ✅ | Price alert notifications; the user is asked for permission |
 | `REQUEST_INSTALL_PACKAGES` | ✅ | — | Installing an update APK from the app's settings |
 
-In the `store` flavor, the `REQUEST_INSTALL_PACKAGES` permission and the updater's `FileProvider` are removed in [`app/src/store/AndroidManifest.xml`](app/src/store/AndroidManifest.xml), and CI checks on every run that the store APK does not have this permission and that the GitHub APK does.
+In the `store` flavor, the `REQUEST_INSTALL_PACKAGES` permission and the updater's `FileProvider` are removed in [`app/src/store/AndroidManifest.xml`](app/src/store/AndroidManifest.xml), and CI checks on every run that the store APK does not have this permission and that the GitHub APK does. Both flavors have a separate share-only `FileProvider` for the price-card image (`ShareImageFileProvider`, `cache/share/` only), which needs no permission.
 
 ### Security layers
 - **Signed live config (`chand-live-config.json`):** any change to source URLs or thresholds must be signed with an `ECDSA P-256` key and must not be expired; non-`https` URLs and private IPs are rejected, and after 3 consecutive failed refreshes the app falls back to the built-in config. Both flavors read this config.
