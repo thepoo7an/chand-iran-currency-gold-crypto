@@ -18,7 +18,7 @@ import java.io.IOException
 
 /**
  * Recorded-fixture tests: real responses of every live price source, captured 2026-12-06 ~10:06 UTC
- * (`fixtures/<provider>/*_20261206.json`, trimmed to the pairs the app uses but otherwise byte-for-byte
+ * (`fixtures/<provider>/<name>_20261206.json`, trimmed to the pairs the app uses but otherwise byte-for-byte
  * the providers' structure), run through the app's real parsers via [SourceChecks].
  *
  * The same checks run against the live endpoints in the scheduled source monitor

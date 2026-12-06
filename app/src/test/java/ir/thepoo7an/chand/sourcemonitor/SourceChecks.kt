@@ -17,7 +17,7 @@ import kotlin.math.abs
  *
  * Shared by two callers so they can never drift apart:
  * - [ir.thepoo7an.chand.RecordedProviderFixturesTest] runs them on responses recorded from the live
- *   endpoints (`src/test/resources/fixtures/<provider>/*_20261206.json`) on every CI run;
+ *   endpoints (`src/test/resources/fixtures/<provider>/<name>_20261206.json`) on every CI run;
  * - [ir.thepoo7an.chand.LiveSourceMonitorTest] runs them on the live endpoints themselves, only when
  *   `LIVE_SOURCE_CHECK=true` (the scheduled `.github/workflows/source-monitor.yml`).
  *
