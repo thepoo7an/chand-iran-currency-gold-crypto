@@ -1,0 +1,112 @@
+# CodeQL code scanning (advanced setup). Free for public repositories; results appear under
+# Security → Code scanning and as annotations on pull requests.
+#
+# - java-kotlin is analysed with build-mode `manual`: the app is compiled with the same JDK 21 + Gradle
+#   9.3.1 wrapper setup as ci.yml, so CodeQL sees the real Kotlin/Java compilation of the github flavor.
+# - actions analyses the workflow files themselves (script injection, over-broad tokens, untrusted
+#   checkouts) and needs no build.
+#
+# This is an *advanced* setup: CodeQL "default setup" must stay disabled in Settings → Code security,
+# otherwise GitHub rejects the uploads from this workflow. It builds nothing that is published and uses
+# no repository secrets (the debug APK is signed with a throwaway key generated in the job).
+name: CodeQL
+
+on:
+  push:
+    branches:
+      - main
+  pull_request:
+    branches:
+      - main
+  schedule:
+    # Mondays 03:17 UTC (06:47 Tehran), after Dependabot's Saturday run.
+    - cron: '17 3 * * 1'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: codeql-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  analyze:
+    name: Analyze (${{ matrix.language }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    permissions:
+      security-events: write
+      contents: read
+      actions: read
+
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - language: java-kotlin
+            build-mode: manual
+          - language: actions
+            build-mode: none
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - name: Initialize CodeQL
+        uses: github/codeql-action/init@v4
+        with:
+          languages: ${{ matrix.language }}
+          build-mode: ${{ matrix.build-mode }}
+          queries: security-extended
+
+      # --- java-kotlin only: same toolchain as ci.yml -------------------------------------------------
+      - name: Make the Gradle wrapper executable
+        if: matrix.build-mode == 'manual'
+        run: chmod +x gradlew
+
+      - name: Set up JDK 21
+        if: matrix.build-mode == 'manual'
+        uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - name: Set up Gradle (wrapper version cache)
+        if: matrix.build-mode == 'manual'
+        uses: gradle/actions/setup-gradle@v6
+        with:
+          gradle-version: '9.3.1'
+
+      - name: Prepare debug keystore
+        if: matrix.build-mode == 'manual'
+        run: |
+          if [ ! -s debug.keystore ]; then
+            keytool -genkeypair -noprompt \
+              -keystore debug.keystore \
+              -storepass android \
+              -alias androiddebugkey \
+              -keypass android \
+              -keyalg RSA \
+              -keysize 2048 \
+              -validity 10000 \
+              -dname "CN=Android Debug,O=Android,C=US"
+          fi
+
+      - name: Accept Android SDK licenses
+        if: matrix.build-mode == 'manual'
+        run: yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses >/dev/null 2>&1 || true
+
+      # CodeQL can only extract code that is actually compiled during this step, so the Gradle build
+      # cache and configuration cache are bypassed and no daemon is reused. Dependency downloads are
+      # still served from the setup-gradle cache.
+      - name: Build Debug APK for CodeQL
+        if: matrix.build-mode == 'manual'
+        run: |
+          ./gradlew --no-daemon --no-build-cache --no-configuration-cache \
+            clean :app:assembleGithubDebug --stacktrace
+
+      - name: Perform CodeQL analysis
+        uses: github/codeql-action/analyze@v4
+        with:
+          category: '/language:${{ matrix.language }}'
