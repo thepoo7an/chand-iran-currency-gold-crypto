@@ -43,7 +43,6 @@ import java.util.TimeZone
 class TgjuCoinSourceTest {
 
     private companion object {
-        const val NOW = 1_796_285_000_000L
         const val TEHRAN_17 = 17L * 3600L
 
         fun fixture(name: String): String = requireNotNull(
@@ -83,6 +82,9 @@ class TgjuCoinSourceTest {
             sdf.timeZone = TimeZone.getTimeZone("Asia/Tehran")
             return requireNotNull(sdf.parse(gregorian)).time
         }
+
+        /** "Now" in these tests is one minute after the instant the recorded board was published. */
+        val NOW: Long = tehranInstant("2026-11-27 13:05:20") + 60_000L
     }
 
     // ------------------------------------------------------------------ live board
