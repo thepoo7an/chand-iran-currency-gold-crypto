@@ -218,17 +218,20 @@ class MarketRemoteDataSource(
                 val wallex = wallexDeferred.awaitBy(quotesDeadlineNanos, emptyMap(), "Wallex quotes")
                 val bitpin = bitpinDeferred.awaitBy(quotesDeadlineNanos, emptyMap(), "Bitpin quotes")
                 val nobitexStats = nobitexStatsDeferred.awaitBy(quotesDeadlineNanos, emptyMap(), "Nobitex stats")
+                // The coin board is a **quote** source, so it is awaited with the quotes, not after the extras:
+                // waiting for a slow sparkline or a hanging cross-rate mirror first would spend the quotes
+                // deadline and cancel the coins before they were ever awaited (CI caught exactly that).
+                val tgjuCoins = tgjuCoinsDeferred.awaitBy(
+                    quotesDeadlineNanos,
+                    emptyMap<String, TgjuMarketService.CoinQuote>(),
+                    "TGJU coin quotes"
+                )
                 val nobitexUsdt: Pair<Double, Long>? = nobitexUsdtFromStats(nobitexStats)
                 val usdtSpark = usdtSparkDeferred.awaitBy(extrasDeadlineNanos, emptyList(), "USDT sparkline").map { it.priceToman }
                 val btcSpark = btcSparkDeferred.awaitBy(extrasDeadlineNanos, emptyList(), "BTC sparkline").map { it.priceToman }
                 val ethSpark = ethSparkDeferred.awaitBy(extrasDeadlineNanos, emptyList(), "ETH sparkline").map { it.priceToman }
                 // A cross-rate fetch that misses the budget falls back to the table already known (memo/snapshot).
                 val fxTable = fxDeferred.awaitBy(extrasDeadlineNanos, knownFx, "FX cross rates")
-                val tgjuCoins = tgjuCoinsDeferred.awaitBy(
-                    quotesDeadlineNanos,
-                    emptyMap<String, TgjuMarketService.CoinQuote>(),
-                    "TGJU coin quotes"
-                )
 
                 val oilBatch = OilApiService.EMPTY_BATCH
 
