@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Performance
+- **Background refreshes cost less battery.** The widget sync now needs a persisted snapshot older than the 30 s soft TTL *and* at least 60 s since the last **successful** sync before it touches the network (`SnapshotPolicy.shouldRunWidgetSync`, `MIN_SYNC_GAP_MS` 8 s → 60 s). The platform fires `APPWIDGET_UPDATE` once per provider — five are registered — so a single periodic alarm could arrive as five broadcasts within the same second and each one started a full multi-provider cycle for data that was seconds old; those now repaint the widgets from the snapshot and leave the radio alone. User actions (`force = true`: the widget refresh button, adding a widget, an app upgrade, connectivity returning) are never throttled.
+- The price-alert worker sets an explicit exponential backoff of 15 minutes (matching the widget worker) instead of WorkManager's 30-second default, so a failing provider cycle is no longer retried several times inside the same Doze window.
+- **Idle animations no longer hold the frame clock.** The dock spinner is created only while `isRefreshing` (it was animating for the whole session while being invisible), and the "live" dot breathes in steps (a 600 ms fade every ~3 s) instead of sweeping continuously. Both paint a static value when the system reports `ANIMATOR_DURATION_SCALE = 0` ("remove animations"). The whole budget — wakeup sources, per-cycle request cost, the existing `DataSaverPolicy` / `LiveExtrasMemo` / deadline rules — is documented in `docs/battery.md`.
+
 ## [1.3.0] - 2026-12-06
 
 ### Security

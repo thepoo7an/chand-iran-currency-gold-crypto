@@ -52,6 +52,41 @@ object SnapshotPolicy {
         val updatedAt = updatedAtMillis ?: return true
         return !isFresh(updatedAt, nowMillis, softTtlMillis)
     }
+
+    /**
+     * Whether a background widget sync should go to the network now.
+     *
+     * Two independent brakes, both of them about battery and mobile data rather than correctness:
+     *
+     * 1. [force] always wins. A user action (the widget refresh button, "re-add the widget", an app
+     *    upgrade) must never be swallowed by a throttle.
+     * 2. Otherwise the network is only touched when the persisted snapshot is older than
+     *    [softTtlMillis] **and** the last successful sync is at least [minGapMillis] in the past.
+     *
+     * The snapshot brake is the important one: the platform fires `APPWIDGET_UPDATE` once per provider,
+     * so the five registered providers produce up to five broadcasts within the same second, and a
+     * screen-on or a capability change can arrive right after a sync that already refreshed everything.
+     * Before this rule every one of those started a full multi-provider cycle for data that was seconds
+     * old.
+     *
+     * [lastSyncElapsedMillis] is `SystemClock.elapsedRealtime()`-based and `0` when this process has
+     * not synced yet; a non-monotonic pair (the device rebooted between two reads) is read as "no gap"
+     * so a fresh process always gets through.
+     */
+    fun shouldRunWidgetSync(
+        force: Boolean,
+        lastSyncElapsedMillis: Long,
+        nowElapsedMillis: Long,
+        minGapMillis: Long,
+        snapshotUpdatedAtMillis: Long?,
+        nowMillis: Long,
+        softTtlMillis: Long = SOFT_TTL_MS
+    ): Boolean {
+        if (force) return true
+        val hasRecentSync = lastSyncElapsedMillis > 0L && nowElapsedMillis >= lastSyncElapsedMillis
+        if (hasRecentSync && (nowElapsedMillis - lastSyncElapsedMillis) < minGapMillis) return false
+        return shouldRevalidate(snapshotUpdatedAtMillis, nowMillis, softTtlMillis)
+    }
 }
 
 /**

@@ -1,6 +1,7 @@
 package ir.thepoo7an.chand.alerts
 
 import android.content.Context
+import androidx.work.BackoffPolicy
 import androidx.work.Constraints
 import androidx.work.ExistingPeriodicWorkPolicy
 import androidx.work.NetworkType
@@ -45,6 +46,11 @@ object PriceAlertScheduler {
                 TimeUnit.MINUTES
             )
                 .setConstraints(constraints)
+                // An alert check is a full market refresh. Without an explicit backoff, WorkManager's
+                // 30-second default retries a failing provider cycle again and again inside the same
+                // Doze window; 15 minutes matches the widget worker so both batteries of background
+                // work behave the same way.
+                .setBackoffCriteria(BackoffPolicy.EXPONENTIAL, 15L, TimeUnit.MINUTES)
                 .build()
 
             WorkManager.getInstance(context.applicationContext).enqueueUniquePeriodicWork(

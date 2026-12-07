@@ -61,7 +61,17 @@ object WidgetSyncCoordinator {
      * saver stretches it to an hour (see [schedulePeriodicWidgetSync] and [shouldSkipBackgroundRefresh]).
      */
     internal const val PERIODIC_SYNC_INTERVAL_MINUTES = DataSaverPolicy.NORMAL_BACKGROUND_INTERVAL_MINUTES
-    private const val MIN_SYNC_GAP_MS = 8_000L
+    /**
+     * Floor between two **successful** widget syncs.
+     *
+     * The platform delivers `APPWIDGET_UPDATE` once per provider and the app registers five of them, so a
+     * single periodic alarm can arrive as five broadcasts within the same second; a screen-on, a
+     * capability change or the periodic worker can land on top of that. Eight seconds was far too short
+     * to absorb those bursts — each one re-ran a full multi-provider cycle over the radio. A minute keeps
+     * the widget honest while collapsing the duplicates, and [SnapshotPolicy.shouldRunWidgetSync] adds the
+     * snapshot brake on top. User actions call with `force = true` and are never delayed.
+     */
+    private const val MIN_SYNC_GAP_MS = 60_000L
 
     private data class WidgetBinding(
         val receiverClass: Class<out GlanceAppWidgetReceiver>,
@@ -242,6 +252,28 @@ object WidgetSyncCoordinator {
         return syncDeduplicator.execute("widget_sync") {
             // Hoisted out of the try: the failure path must be able to report the outcome too.
             val prefsRepo = PreferencesRepository(appContext)
+
+            // Cache-first brake: when the persisted snapshot is younger than the soft TTL there is nothing
+            // to fetch — repaint the widgets from it and leave the radio alone. Checked *before*
+            // ProviderHealth.beginCycle() so a skipped cycle never touches cooldown bookkeeping, and
+            // `lastSyncElapsedMs` is deliberately not advanced: it tracks real network syncs, so a repaint
+            // can never delay the next genuine fetch.
+            if (!force) {
+                val freshest = runCatching { prefsRepo.loadCachedSnapshot() }.getOrNull()
+                val shouldFetch = SnapshotPolicy.shouldRunWidgetSync(
+                    force = false,
+                    lastSyncElapsedMillis = lastSyncElapsedMs.get(),
+                    nowElapsedMillis = SystemClock.elapsedRealtime(),
+                    minGapMillis = MIN_SYNC_GAP_MS,
+                    snapshotUpdatedAtMillis = freshest?.updatedAtMillis,
+                    nowMillis = System.currentTimeMillis()
+                )
+                if (!shouldFetch) {
+                    updateAllWidgets(appContext)
+                    return@execute true
+                }
+            }
+
             // This runs in a fresh process every 15 minutes, so the cooldown of a provider that refused
             // us must be reloaded before the cycle and written back after it - the same contract the
             // in-app refresh honours.
