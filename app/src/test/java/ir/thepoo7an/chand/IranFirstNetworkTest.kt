@@ -187,6 +187,9 @@ class IranFirstNetworkTest {
         }
     }
 
+    /** Every URL the interceptor was asked for, so a failure can say *what* was (not) contacted. */
+    private val requestedUrls = java.util.concurrent.ConcurrentLinkedQueue<String>()
+
     /** Answers Iranian hosts from the recorded fixtures at once; every foreign host hangs like a black hole. */
     private fun iranianNetworkClient(
         foreignRequests: AtomicInteger,
@@ -196,6 +199,7 @@ class IranFirstNetworkTest {
     ): OkHttpClient = OkHttpClient.Builder()
         .addInterceptor(Interceptor { chain ->
             val url = chain.request().url
+            requestedUrls += url.toString()
             val host = url.host
             val path = url.encodedPath
             val body = when {
@@ -253,7 +257,11 @@ class IranFirstNetworkTest {
         }
 
         assertEquals("no foreign host other than the fiat cross-rate mirrors is ever asked", 0, foreign.get())
-        assertTrue("the coin board was asked exactly like an Iranian source", tgju.get() >= 1)
+        assertTrue(
+            "the coin board was asked exactly like an Iranian source; asked=${requestedUrls.toList()} " +
+                "coins=${result.assets.filter { it.id.startsWith("COIN") }.map { it.id + "/" + it.sourceLabel + "/" + it.freshness }}",
+            tgju.get() >= 1
+        )
         assertTrue(result.freshness != DataFreshness.UNAVAILABLE)
         val usd = result.assets.firstOrNull { it.id == "USD" }
         assertNotNull("the Tehran dollar is there", usd)
