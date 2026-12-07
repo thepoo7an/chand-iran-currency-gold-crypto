@@ -74,6 +74,11 @@ jobs:
       - name: Run version script self-tests
         run: bash scripts/test-compute-version.sh
 
+      # The release body names the baseline tag; the bug this guards against shipped a body that compared
+      # against a throwaway `test-build-*` pre-release.
+      - name: Run release notes self-tests
+        run: bash scripts/test-release-notes.sh
+
       - name: Resolve publish policy
         id: policy
         env:
@@ -584,42 +589,18 @@ jobs:
           if-no-files-found: ignore
           retention-days: 30
 
+      # The body is built by a script (scripts/release-notes.sh) so its tag selection is testable: the
+      # baseline is always the newest **official** tag, never a `test-build-*` pre-release.
       - name: Generate GitHub Release notes with commit range
         env:
           CURRENT_TAG: ${{ startsWith(github.ref, 'refs/tags/v') && github.ref_name || format('build-{0}', github.run_number) }}
           RELEASE_SIGNING_READY: ${{ env.RELEASE_SIGNING_READY }}
+          PUBLISH_OFFICIAL: ${{ env.PUBLISH_OFFICIAL }}
+          PUBLISH_TEST: ${{ env.PUBLISH_TEST }}
         run: |
+          set -euo pipefail
           mkdir -p dist
-          NOTES_FILE="dist/release-notes.md"
-          {
-            if [ "${PUBLISH_OFFICIAL:-false}" = "true" ] && [ "${RELEASE_SIGNING_READY:-false}" = "true" ]; then
-              echo "### 📲 Download / دانلود فایل نصب"
-              echo "- **Most modern Android phones (\`arm64-v8a\`):** \`Nerkhnama-arm64-v8a-release.apk\` *(Recommended / پیشنهادی)*"
-              echo "- **Older 32-bit devices (\`armeabi-v7a\`):** \`Nerkhnama-armeabi-v7a-release.apk\`"
-              echo "- **Universal (all CPUs):** \`Nerkhnama-universal-release.apk\`"
-            elif [ "${PUBLISH_TEST:-false}" = "true" ]; then
-              echo "⚠️ **Test Pre-Release (Ephemeral Signing):** Release signing secrets (\`KEYSTORE_BASE64\`, \`STORE_PASSWORD\`, \`KEY_PASSWORD\`) are not set, so this pre-release is signed with a throwaway key. If you already have an older APK installed, uninstall it before installing this test build."
-            else
-              echo "📦 **Build only — این اجرا هیچ Release منتشر نکرد / this run published no GitHub Release.**"
-              echo ""
-              echo "Publishing is manual: run **Actions → Build & Release Android APKs → Run workflow** with \`publish=true\` and \`channel=official\` (signed), or push a \`v*\` tag. The APKs and \`chand-update-metadata.json\` are attached to this run as artifacts."
-            fi
-            echo ""
-            PREV_TAG="$(git tag --sort=-v:refname | grep -v -F -x "$CURRENT_TAG" | head -n 1 || true)"
-            if [ -n "$PREV_TAG" ]; then
-              echo "### 📝 Changes since \`$PREV_TAG\`"
-              COMMIT_LINES="$(git log --no-merges --pretty=format:'- %s (%h)' "${PREV_TAG}..HEAD" | head -n 50 || true)"
-            else
-              echo "### 📝 Recent commits"
-              COMMIT_LINES="$(git log --no-merges -n 20 --pretty=format:'- %s (%h)' || true)"
-            fi
-            if [ -n "${COMMIT_LINES:-}" ]; then
-              printf '%s\n' "$COMMIT_LINES"
-            else
-              echo "- Initial automated build"
-            fi
-          } > "$NOTES_FILE"
-          cat "$NOTES_FILE"
+          bash scripts/release-notes.sh | tee dist/release-notes.md
 
       # Final, redundant gate: the publish steps only run when the resolved policy asked for that channel
       # *and* the artifacts are what that channel promises. A build-only run falls through to here and

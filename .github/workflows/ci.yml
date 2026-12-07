@@ -2,6 +2,13 @@ name: CI
 
 on:
   pull_request:
+  # A merge is the one push that never had a test run of its own: pull_request checks ran on the merge base,
+  # so a semantic conflict that only appears on main went unnoticed. Running on main closes that gap, and
+  # `scripts/apply-branch-protection.sh` makes this job a required check.
+  push:
+    branches:
+      - main
+      - master
   workflow_dispatch:
 
 permissions:
@@ -15,10 +22,16 @@ jobs:
   ci:
     name: Test, Lint & Build Debug + Release APK
     runs-on: ubuntu-latest
+    # A wedged runner once sat in the test step for an hour with no log; the cap turns that into a fast,
+    # visible failure. A full green run takes 5-25 minutes.
+    timeout-minutes: 45
 
     steps:
       - name: Checkout repository
         uses: actions/checkout@v7
+        with:
+          # Nothing after the checkout needs the job token; keep it out of .git/config.
+          persist-credentials: false
 
       # A commit authored where the POSIX executable bit is not tracked (Windows, a web editor, an
       # archive upload) silently turns `./gradlew` into a 644 file, and every Gradle step then dies
@@ -57,6 +70,11 @@ jobs:
       # on the first real release.
       - name: Run publish policy self-tests
         run: bash scripts/test-publish-policy.sh
+
+      # The release body names its baseline tag; the regression this covers shipped a body that compared
+      # against a throwaway `test-build-*` pre-release.
+      - name: Run release notes self-tests
+        run: bash scripts/test-release-notes.sh
 
       - name: Prepare debug keystore
         run: |
