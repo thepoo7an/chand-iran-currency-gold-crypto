@@ -218,3 +218,16 @@ dependencies {
 
   "ksp"(libs.moshi.kotlin.codegen)
 }
+
+// A test that never returns used to sit in the CI job until the job-level cap (45 minutes) with no
+// retrievable log, so nobody could tell which test it was. The task now gives up on its own, and on CI it
+// prints each test as it starts: the last "started" line in the log names the one that hung.
+tasks.withType<Test>().configureEach {
+  timeout.set(java.time.Duration.ofMinutes(15))
+  if (System.getenv("CI") == "true") {
+    testLogging {
+      events("started", "failed")
+      exceptionFormat = org.gradle.api.tasks.testing.logging.TestExceptionFormat.FULL
+    }
+  }
+}

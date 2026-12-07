@@ -144,6 +144,13 @@ jobs:
             awk '/<failure / { inside = 1; next } /<\/failure>/ { inside = 0 } inside && match($0, /^[[:space:]]*at /) && frames < 4 { print; frames++ }' "$x"
           done | head -12 | cut -c1-400 | sed 's/%/%25/g' | sed 's/^/::error::/'
           grep -E "^e: " "$RUNNER_TEMP/gradle-tests.log" | head -3 | sed 's/%/%25/g' | sed 's/^/::error::/'
+          # A test that hung is not an assertion failure: no XML exists for it. The last test Gradle STARTED
+          # is the one that never finished, so name it.
+          echo "::error::Last tests started (the last one is where the run stopped):"
+          grep -E "> Starting test|> Running test|Test > .* STARTED" "$RUNNER_TEMP/gradle-tests.log" | tail -5 \
+            | sed 's/%/%25/g' | sed 's/^/::error::/'
+          echo "::error::Tail of the Gradle test log:"
+          tail -n 15 "$RUNNER_TEMP/gradle-tests.log" | sed 's/%/%25/g' | sed 's/^/::error::/'
           exit 1
 
       # The store flavor has its own tests (src/testStore); the shared suite already ran above on the
