@@ -1,3 +1,4 @@
+import org.gradle.api.GradleException
 import java.util.Properties
 
 plugins {
@@ -65,6 +66,20 @@ android {
       .trim()
       .replace("\\", "")
       .replace("\"", "")
+
+    // A release build with an empty trust store would ship a fail-closed live config that can never verify
+    // anything (see LiveConfigSignature): the app would quietly lose every remote setting. Fail the build
+    // instead, and say exactly how to fix it. Debug builds stay open so a fork can build and test.
+    val requestedTasks = gradle.startParameter.taskNames.joinToString(" ").lowercase()
+    val buildingRelease = requestedTasks.contains("release")
+    val publishingOfficial = System.getenv("PUBLISH_OFFICIAL") == "true"
+    if ((buildingRelease || publishingOfficial) && liveConfigPublicKeys.isBlank()) {
+      throw GradleException(
+        "LIVE_CONFIG_PUBLIC_KEYS is empty, so this release build could not verify the signed live config. " +
+          "Set it as an environment variable, with -PliveConfigPublicKeys=..., or in " +
+          "gradle/live-config-keys.properties (see docs/live-config.md)."
+      )
+    }
     buildConfigField("String", "LIVE_CONFIG_PUBLIC_KEYS", "\"$liveConfigPublicKeys\"")
 
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"

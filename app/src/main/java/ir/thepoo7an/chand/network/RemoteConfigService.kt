@@ -347,7 +347,8 @@ class RemoteConfigService(
             var sawHttp404Only = true
             var lastError = ""
             var parsedIncompatible: RemoteConfigSyncResult.IncompatibleVersion? = null
-            // Empty trust store means the build opted out of signature enforcement.
+            // A release build is fail-closed: `verify` rejects an unsigned config or an empty trust store
+            // there, so a shippable build can never apply unauthenticated remote settings.
             val trustedKeys = trustedConfigKeys
 
             for (url in urls) {
