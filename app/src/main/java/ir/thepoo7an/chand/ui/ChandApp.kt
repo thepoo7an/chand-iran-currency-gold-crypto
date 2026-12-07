@@ -89,6 +89,7 @@ import ir.thepoo7an.chand.network.InstallLaunchResult
 import ir.thepoo7an.chand.ui.components.AssetDetailSheet
 import ir.thepoo7an.chand.widget.WidgetDeepLink
 import ir.thepoo7an.chand.ui.components.MarketSourceBreakdownSheet
+import ir.thepoo7an.chand.ui.components.MotionPolicy
 import ir.thepoo7an.chand.ui.components.SettingsSheet
 import ir.thepoo7an.chand.ui.components.UpdateCatalogDialog
 import ir.thepoo7an.chand.ui.components.WatchlistSheet
@@ -574,13 +575,23 @@ private fun FloatingChandDock(
     modifier: Modifier = Modifier
 ) {
     val marketColors = LocalMarketColors.current
-    val infiniteTransition = rememberInfiniteTransition(label = "dock_spin")
-    val spinDeg by infiniteTransition.animateFloat(
-        initialValue = 0f,
-        targetValue = 360f,
-        animationSpec = infiniteRepeatable(tween(900, easing = LinearEasing)),
-        label = "dock_spin_deg"
-    )
+    // The spinner is only ever *visible* while a refresh is running, but an infinite transition keeps asking
+    // the frame clock for a frame every 16 ms for as long as it is composed — i.e. for the whole session,
+    // drawing into nothing. Creating it only while `isRefreshing` lets the render thread idle between
+    // refreshes, and it is never created at all when the system has animations switched off.
+    val dockContext = LocalContext.current
+    val dockAnimationsEnabled = remember(dockContext) { MotionPolicy.systemAnimationsEnabled(dockContext) }
+    val spinDeg by if (isRefreshing && dockAnimationsEnabled) {
+        val infiniteTransition = rememberInfiniteTransition(label = "dock_spin")
+        infiniteTransition.animateFloat(
+            initialValue = 0f,
+            targetValue = 360f,
+            animationSpec = infiniteRepeatable(tween(900, easing = LinearEasing)),
+            label = "dock_spin_deg"
+        )
+    } else {
+        remember { mutableStateOf(0f) }
+    }
 
     Surface(
         shape = RoundedCornerShape(32.dp),

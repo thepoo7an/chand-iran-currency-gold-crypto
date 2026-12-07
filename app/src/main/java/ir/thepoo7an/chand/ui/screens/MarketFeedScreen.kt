@@ -1,12 +1,6 @@
 package ir.thepoo7an.chand.ui.screens
 
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.core.LinearEasing
-import androidx.compose.animation.core.RepeatMode
-import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
@@ -111,6 +105,7 @@ import ir.thepoo7an.chand.ui.components.MarketSourcesSheet
 import ir.thepoo7an.chand.ui.components.MarketSourcesSummary
 import ir.thepoo7an.chand.ui.components.ProviderOutageSummary
 import ir.thepoo7an.chand.ui.components.MiniSparkline
+import ir.thepoo7an.chand.ui.components.rememberSteppedPulse
 import ir.thepoo7an.chand.ui.strings.ChandStrings
 import ir.thepoo7an.chand.ui.strings.DataSaverStrings
 import ir.thepoo7an.chand.ui.components.DataSaverIndicator
@@ -169,16 +164,10 @@ fun MarketFeedScreen(
     var showSearchBar by remember { mutableStateOf(false) }
     var showSourcesSheet by remember { mutableStateOf(false) }
 
-    val infiniteTransition = rememberInfiniteTransition(label = "live_pulse")
-    val pulseAlpha by infiniteTransition.animateFloat(
-        initialValue = 0.35f,
-        targetValue = 1f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(1100, easing = LinearEasing),
-            repeatMode = RepeatMode.Reverse
-        ),
-        label = "pulse_alpha"
-    )
+    // A stepped breath instead of a frame-clock sweep: the dot still reads as "live", but the render
+    // thread idles for seconds at a time instead of requesting a frame every 16 ms for the whole
+    // session — and the static value is painted when the system has animations switched off.
+    val pulseAlpha = rememberSteppedPulse()
 
     val bgBrush = when (prefs.themeMode) {
         ThemeMode.LIGHT -> Brush.verticalGradient(listOf(LightBg, LightBgBottom))
