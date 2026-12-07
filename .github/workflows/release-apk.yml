@@ -190,11 +190,23 @@ jobs:
           SECRET_KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
           GITHUB_REF_INPUT: ${{ github.ref }}
         run: |
+          # The passwords never enter $GITHUB_ENV (which every later step, including third-party actions,
+          # can read). They go to a 0600 file outside the workspace that only the build step sources, and
+          # %q quoting means a password with spaces or quotes still arrives byte-for-byte.
+          SIGNING_ENV_FILE="$RUNNER_TEMP/signing.env"
+          write_signing_env() {
+            umask 077
+            : > "$SIGNING_ENV_FILE"
+            printf 'KEYSTORE_PATH=%q\n' "$1" >> "$SIGNING_ENV_FILE"
+            printf 'STORE_PASSWORD=%q\n' "$2" >> "$SIGNING_ENV_FILE"
+            printf 'KEY_PASSWORD=%q\n' "$3" >> "$SIGNING_ENV_FILE"
+          }
           KEYSTORE_FILE="$GITHUB_WORKSPACE/my-upload-key.jks"
           # KEY_PASSWORD falls back to STORE_PASSWORD because a .jks may legitimately use one password for
           # both; the PKCS12 re-import below proves the alias key actually opens, so a wrong password still
-          # fails the run. Secret values only ever travel through keytool arguments and $GITHUB_ENV - they
-          # are never echoed, and no step prints them.
+          # fails the run. Secret values only ever travel through keytool arguments and the private
+          # $RUNNER_TEMP/signing.env file - they are never echoed, never exported globally, and no step
+          # prints them.
           EFFECTIVE_KEY_PASSWORD="${SECRET_KEY_PASSWORD:-$SECRET_STORE_PASSWORD}"
           MISSING_SECRETS=""
           [ -z "$KEYSTORE_BASE64" ] && MISSING_SECRETS="$MISSING_SECRETS KEYSTORE_BASE64"
@@ -255,9 +267,7 @@ jobs:
               echo "::error::Release signing secrets are configured, so this run must not publish an ephemeral test pre-release. Use publish=true with channel=official."
               exit 1
             fi
-            echo "KEYSTORE_PATH=$KEYSTORE_FILE" >> "$GITHUB_ENV"
-            echo "STORE_PASSWORD=$SECRET_STORE_PASSWORD" >> "$GITHUB_ENV"
-            echo "KEY_PASSWORD=$EFFECTIVE_KEY_PASSWORD" >> "$GITHUB_ENV"
+            write_signing_env "$KEYSTORE_FILE" "$SECRET_STORE_PASSWORD" "$EFFECTIVE_KEY_PASSWORD"
             echo "RELEASE_SIGNING_READY=true" >> "$GITHUB_ENV"
           elif [ "${PUBLISH_OFFICIAL:-false}" = "true" ]; then
             # Any official publish (tag push or manual channel=official) must be signed with the release
@@ -280,9 +290,7 @@ jobs:
               -keysize 2048 \
               -validity 30 \
               -dname "CN=Chand CI Test,O=Chand,C=US"
-            echo "KEYSTORE_PATH=$KEYSTORE_FILE" >> "$GITHUB_ENV"
-            echo "STORE_PASSWORD=$EPHEMERAL_PASS" >> "$GITHUB_ENV"
-            echo "KEY_PASSWORD=$EPHEMERAL_PASS" >> "$GITHUB_ENV"
+            write_signing_env "$KEYSTORE_FILE" "$EPHEMERAL_PASS" "$EPHEMERAL_PASS"
             echo "RELEASE_SIGNING_READY=false" >> "$GITHUB_ENV"
             {
               echo "### Test Pre-Release (Ephemeral Signing)"
@@ -304,6 +312,12 @@ jobs:
 
       - name: Build Universal, arm64-v8a, armeabi-v7a Release APKs & Debug APK
         run: |
+          # The only place the signing passwords are read (see the prepare step): they are exported into
+          # this shell, handed to Gradle, and never written to $GITHUB_ENV.
+          set -a
+          . "${RUNNER_TEMP}/signing.env"
+          set +a
+          rm -f "${RUNNER_TEMP}/signing.env"
           if ! ./gradlew :app:assembleGithubDebug --stacktrace; then
             echo "::error::Debug APK build failed (./gradlew :app:assembleGithubDebug). Expand this step log for details."
             exit 1
