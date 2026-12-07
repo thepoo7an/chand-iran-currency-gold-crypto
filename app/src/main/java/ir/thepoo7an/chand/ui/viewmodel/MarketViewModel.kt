@@ -5,7 +5,6 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
-import ir.thepoo7an.chand.DistributionChannel
 import ir.thepoo7an.chand.data.MarketRepository
 import ir.thepoo7an.chand.data.AutoRefreshPolicy
 import ir.thepoo7an.chand.data.SnapshotPolicy
@@ -34,29 +33,22 @@ import ir.thepoo7an.chand.network.AppUpdateDownloadState
 import ir.thepoo7an.chand.network.DataSaverMode
 import ir.thepoo7an.chand.network.DataSaverPolicy
 import ir.thepoo7an.chand.network.NetworkCostSource
-import ir.thepoo7an.chand.network.AppUpdateException
 import ir.thepoo7an.chand.network.AppUpdateInfo
-import ir.thepoo7an.chand.network.AppUpdateInstaller
 import ir.thepoo7an.chand.network.AppUpdateState
 import ir.thepoo7an.chand.network.InstallLaunchResult
 import ir.thepoo7an.chand.network.LiveConfigRegistry
 import ir.thepoo7an.chand.network.RemoteConfigSyncResult
 import ir.thepoo7an.chand.network.RemoteConfigUiState
 import ir.thepoo7an.chand.network.TomanRateBasis
-import ir.thepoo7an.chand.network.UpdateErrorReason
-import ir.thepoo7an.chand.network.UpdateSecurityValidator
 import ir.thepoo7an.chand.util.AppLog
 import ir.thepoo7an.chand.widget.WidgetSyncCoordinator
-import javax.net.ssl.SSLException
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
@@ -67,7 +59,6 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
-import java.io.File
 
 class MarketViewModel(
     application: Application,
@@ -214,17 +205,20 @@ class MarketViewModel(
         .distinctUntilChanged()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000L), false)
 
-    private val _updateState = MutableStateFlow<AppUpdateState>(AppUpdateState.Idle)
-    val updateState: StateFlow<AppUpdateState> = _updateState.asStateFlow()
+    // App updates are their own concern (see UpdateCoordinator); the ViewModel only re-exports them so the
+    // screens keep talking to one object.
+    private val updates = UpdateCoordinator(
+        appContext = getApplication<Application>().applicationContext,
+        repository = repository,
+        currentPreferences = { preferences.value },
+        prefsFlow = prefsRepo.preferencesFlow,
+        scope = viewModelScope
+    )
 
-    private val _updateBannerDismissed = MutableStateFlow(false)
-    val updateBannerDismissed: StateFlow<Boolean> = _updateBannerDismissed.asStateFlow()
-
-    private val _updateDownloadState = MutableStateFlow<AppUpdateDownloadState>(AppUpdateDownloadState.Idle)
-    val updateDownloadState: StateFlow<AppUpdateDownloadState> = _updateDownloadState.asStateFlow()
-
-    private val _installApkRequests = MutableSharedFlow<String>(extraBufferCapacity = 1)
-    val installApkRequests: SharedFlow<String> = _installApkRequests.asSharedFlow()
+    val updateState: StateFlow<AppUpdateState> get() = updates.updateState
+    val updateBannerDismissed: StateFlow<Boolean> get() = updates.updateBannerDismissed
+    val updateDownloadState: StateFlow<AppUpdateDownloadState> get() = updates.updateDownloadState
+    val installApkRequests: SharedFlow<String> get() = updates.installApkRequests
 
     // Converter State
     private val _fromAssetId = MutableStateFlow("USD")
@@ -286,8 +280,6 @@ class MarketViewModel(
     private var pollingJob: Job? = null
     private var refreshJob: Job? = null
     private var historyJob: Job? = null
-    private var updateDownloadJob: Job? = null
-    private var pendingInstallAfterPermission: Boolean = false
 
     init {
         observeConverterSelection()
@@ -374,33 +366,7 @@ class MarketViewModel(
         }
     }
 
-    private fun updateTagFor(info: AppUpdateInfo): String =
-        "${info.latestVersionName}#${info.latestVersionCode ?: 0}"
-
-    private fun checkForUpdatesSilently() {
-        if (!DistributionChannel.selfUpdateEnabled) return
-        viewModelScope.launch {
-            try {
-                val cfg = repository.hydrateLiveConfig()
-                if (!cfg.features.enableInAppApkUpdates) return@launch
-                val prefs = prefsRepo.preferencesFlow.first()
-                val slug = prefs.githubRepoSlug
-                if (slug.isNotBlank()) {
-                    val res = repository.checkForUpdate(slug)
-                    if (res is AppUpdateState.UpdateAvailable) {
-                        _updateState.value = res
-                        _updateBannerDismissed.value = (updateTagFor(res.info) == prefs.dismissedUpdateTag)
-                        syncCachedApkDownloadState(res.info)
-                    }
-                }
-            } catch (ce: CancellationException) {
-                throw ce
-            } catch (t: Throwable) {
-                // Silent background check must never crash startup, but it must be diagnosable.
-                AppLog.w("Background update check failed", t)
-            }
-        }
-    }
+    private fun checkForUpdatesSilently() = updates.checkSilently()
 
     /**
      * Cache-first start: the persisted snapshot is rendered immediately and the network is only
@@ -712,11 +678,7 @@ class MarketViewModel(
             repository.setGithubRepoSlug(trimmed)
         }
         if (changed) {
-            updateDownloadJob?.cancel()
-            updateDownloadJob = null
-            pendingInstallAfterPermission = false
-            _updateState.value = AppUpdateState.Idle
-            _updateDownloadState.value = AppUpdateDownloadState.Idle
+            updates.reset()
             _liveConfigSyncState.value = RemoteConfigUiState.Idle
         }
     }
@@ -782,205 +744,22 @@ class MarketViewModel(
         }
     }
 
-    fun checkForUpdates(repoOverride: String? = null) {
-        if (!DistributionChannel.selfUpdateEnabled) return
-        viewModelScope.launch {
-            val targetRepo = (repoOverride ?: preferences.value.githubRepoSlug).trim()
-            if (repoOverride != null && repoOverride.trim() != preferences.value.githubRepoSlug) {
-                repository.setGithubRepoSlug(targetRepo)
-            }
-            _updateState.value = AppUpdateState.Checking
-            _updateBannerDismissed.value = false
-            val result = try {
-                repository.checkForUpdate(targetRepo)
-            } catch (ce: CancellationException) {
-                throw ce
-            } catch (t: Throwable) {
-                val reason = when (t) {
-                    is AppUpdateException -> t.reason
-                    is SSLException -> UpdateErrorReason.HTTPS_VALIDATION_FAILED
-                    else -> UpdateErrorReason.NETWORK_FAILURE
-                }
-                AppUpdateState.Error(reason.code, reason)
-            }
-            _updateState.value = result
-            if (result is AppUpdateState.UpdateAvailable) {
-                syncCachedApkDownloadState(result.info)
-            } else {
-                updateDownloadJob?.cancel()
-                _updateDownloadState.value = AppUpdateDownloadState.Idle
-            }
-        }
-    }
+    fun checkForUpdates(repoOverride: String? = null) = updates.check(repoOverride)
 
-    private fun syncCachedApkDownloadState(info: AppUpdateInfo) {
-        val currentDownload = _updateDownloadState.value
-        if (currentDownload is AppUpdateDownloadState.Downloading) return
-        val appContext = getApplication<Application>().applicationContext
-        val existingApk = AppUpdateInstaller.findAlreadyDownloadedApk(appContext, info)
-        if (existingApk != null) {
-            _updateDownloadState.value = AppUpdateDownloadState.ReadyToInstall(
-                info = info,
-                apkFilePath = existingApk.absolutePath,
-                fileSizeBytes = existingApk.length()
-            )
-        } else if (currentDownload is AppUpdateDownloadState.ReadyToInstall &&
-            !currentDownload.info.isSameReleaseAs(info)
-        ) {
-            _updateDownloadState.value = AppUpdateDownloadState.Idle
-        }
-    }
+    fun startInAppUpdateDownload(info: AppUpdateInfo) = updates.startDownload(info)
 
-    fun startInAppUpdateDownload(info: AppUpdateInfo) {
-        if (!DistributionChannel.selfUpdateEnabled) return
-        val currentDownloading = _updateDownloadState.value as? AppUpdateDownloadState.Downloading
-        if (updateDownloadJob?.isActive == true &&
-            currentDownloading?.info?.latestVersionName == info.latestVersionName &&
-            currentDownloading.info.latestVersionCode == info.latestVersionCode
-        ) {
-            return
-        }
+    fun cancelUpdateDownload() = updates.cancelDownload()
 
-        if (!info.hasVerifiedMetadata || !UpdateSecurityValidator.isValidSha256Hex(info.expectedSha256)) {
-            _updateDownloadState.value = AppUpdateDownloadState.Error(
-                info = info,
-                errorCode = UpdateErrorReason.METADATA_INVALID.code,
-                reason = UpdateErrorReason.METADATA_INVALID
-            )
-            return
-        }
+    fun markAwaitingInstallPermission() = updates.markAwaitingInstallPermission()
 
-        val appContext = getApplication<Application>().applicationContext
-        val existingReady = AppUpdateInstaller.findAlreadyDownloadedApk(appContext, info)
-        if (existingReady != null) {
-            _updateDownloadState.value = AppUpdateDownloadState.ReadyToInstall(
-                info = info,
-                apkFilePath = existingReady.absolutePath,
-                fileSizeBytes = existingReady.length()
-            )
-            _installApkRequests.tryEmit(existingReady.absolutePath)
-            return
-        }
+    fun handleResumeForPendingInstall() = updates.handleResumeForPendingInstall()
 
-        updateDownloadJob?.cancel()
-        val destFile = AppUpdateInstaller.targetApkFile(appContext, info)
-        _updateDownloadState.value = AppUpdateDownloadState.Downloading(
-            info = info,
-            downloadedBytes = 0L,
-            totalBytes = info.matchedApkSizeBytes
-        )
+    fun handleInstallLaunchResult(result: InstallLaunchResult, info: AppUpdateInfo) =
+        updates.handleInstallLaunchResult(result, info)
 
-        updateDownloadJob = viewModelScope.launch {
-            try {
-                AppUpdateInstaller.cleanupStaleApks(appContext, keepFile = destFile)
-                val downloaded = repository.downloadUpdateApk(
-                    info = info,
-                    destinationFile = destFile
-                ) { bytes, total ->
-                    _updateDownloadState.value = AppUpdateDownloadState.Downloading(
-                        info = info,
-                        downloadedBytes = bytes,
-                        totalBytes = total
-                    )
-                }
-                _updateDownloadState.value = AppUpdateDownloadState.ReadyToInstall(
-                    info = info,
-                    apkFilePath = downloaded.absolutePath,
-                    fileSizeBytes = downloaded.length()
-                )
-                _installApkRequests.tryEmit(downloaded.absolutePath)
-            } catch (ce: CancellationException) {
-                throw ce
-            } catch (t: Throwable) {
-                val reason = when (t) {
-                    is AppUpdateException -> t.reason
-                    is SSLException -> UpdateErrorReason.HTTPS_VALIDATION_FAILED
-                    else -> if (UpdateSecurityValidator.isInsufficientStorageCause(t)) {
-                        UpdateErrorReason.INSUFFICIENT_STORAGE
-                    } else {
-                        UpdateErrorReason.NETWORK_FAILURE
-                    }
-                }
-                _updateDownloadState.value = AppUpdateDownloadState.Error(
-                    info = info,
-                    errorCode = reason.code,
-                    reason = reason
-                )
-            }
-        }
-    }
+    fun openUpdateCatalog() = updates.openCatalog()
 
-    fun cancelUpdateDownload() {
-        updateDownloadJob?.cancel()
-        updateDownloadJob = null
-        pendingInstallAfterPermission = false
-        _updateDownloadState.value = AppUpdateDownloadState.Idle
-    }
-
-    fun markAwaitingInstallPermission() {
-        pendingInstallAfterPermission = true
-    }
-
-    fun handleResumeForPendingInstall() {
-        if (!pendingInstallAfterPermission) return
-        val ready = _updateDownloadState.value as? AppUpdateDownloadState.ReadyToInstall ?: run {
-            pendingInstallAfterPermission = false
-            return
-        }
-        val appContext = getApplication<Application>().applicationContext
-        if (AppUpdateInstaller.canRequestPackageInstalls(appContext)) {
-            pendingInstallAfterPermission = false
-            val file = File(ready.apkFilePath)
-            if (file.exists()) {
-                _installApkRequests.tryEmit(ready.apkFilePath)
-            } else {
-                _updateDownloadState.value = AppUpdateDownloadState.Error(
-                    info = ready.info,
-                    errorCode = UpdateErrorReason.INCOMPLETE_DOWNLOAD.code,
-                    reason = UpdateErrorReason.INCOMPLETE_DOWNLOAD
-                )
-            }
-        }
-    }
-
-    fun handleInstallLaunchResult(result: InstallLaunchResult, info: AppUpdateInfo) {
-        when (result) {
-            InstallLaunchResult.LAUNCHED_INSTALLER -> {
-                pendingInstallAfterPermission = false
-            }
-            InstallLaunchResult.NEEDS_UNKNOWN_SOURCES_PERMISSION -> {
-                pendingInstallAfterPermission = true
-            }
-            InstallLaunchResult.FILE_MISSING,
-            InstallLaunchResult.CHECKSUM_MISMATCH,
-            InstallLaunchResult.CORRUPTED_APK,
-            InstallLaunchResult.WRONG_PACKAGE_NAME,
-            InstallLaunchResult.OLDER_OR_EQUAL_VERSION,
-            InstallLaunchResult.UNEXPECTED_SIGNER,
-            InstallLaunchResult.FAILED -> {
-                pendingInstallAfterPermission = false
-                val reason = result.toUpdateErrorReason() ?: UpdateErrorReason.INSTALL_FAILED
-                _updateDownloadState.value = AppUpdateDownloadState.Error(
-                    info = info,
-                    errorCode = reason.code,
-                    reason = reason
-                )
-            }
-        }
-    }
-
-    fun openUpdateCatalog() {
-        _updateBannerDismissed.value = false
-    }
-
-    fun dismissUpdateBanner() {
-        _updateBannerDismissed.value = true
-        val info = (_updateState.value as? AppUpdateState.UpdateAvailable)?.info ?: return
-        val tag = updateTagFor(info)
-        viewModelScope.launch {
-            repository.setDismissedUpdateTag(tag)
-        }
-    }
+    fun dismissUpdateBanner() = updates.dismissBanner()
 
     fun openAssetDetail(asset: MarketAsset) {
         _selectedAssetForDetail.value = asset
