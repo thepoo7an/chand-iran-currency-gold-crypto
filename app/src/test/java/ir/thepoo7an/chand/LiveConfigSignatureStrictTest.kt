@@ -6,6 +6,9 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
 
 /**
  * The live config decides endpoints, kill switches and the minimum supported app version. In a debug build it
@@ -13,6 +16,10 @@ import org.junit.Test
  * never apply a document it cannot authenticate — otherwise anyone on the network path can rewrite every
  * remote setting the app has.
  */
+// `AppLog` goes through android.util.Log, which only exists under Robolectric; this class needs no
+// Android state, but it must not be a plain JVM test for that reason alone.
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [36])
 class LiveConfigSignatureStrictTest {
 
     private companion object {
