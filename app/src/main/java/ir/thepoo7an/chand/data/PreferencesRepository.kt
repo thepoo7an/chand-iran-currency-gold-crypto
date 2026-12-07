@@ -15,7 +15,6 @@ import androidx.datastore.preferences.preferencesDataStore
 import ir.thepoo7an.chand.model.AppLanguage
 import ir.thepoo7an.chand.model.AppPreferences
 import ir.thepoo7an.chand.model.CachedMarketSnapshot
-import ir.thepoo7an.chand.model.DataFreshness
 import ir.thepoo7an.chand.model.PriceAlert
 import ir.thepoo7an.chand.model.RemoteAppConfig
 import ir.thepoo7an.chand.model.ThemeMode
@@ -26,6 +25,7 @@ import ir.thepoo7an.chand.network.ProviderHealthRecord
 import ir.thepoo7an.chand.util.AppLog
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.catch
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.serialization.encodeToString
@@ -39,8 +39,17 @@ val Context.chandDataStore: DataStore<Preferences> by preferencesDataStore(
 
 class PreferencesRepository(
     context: Context,
-    private val dataStore: DataStore<Preferences> = context.chandDataStore
+    private val dataStore: DataStore<Preferences> = context.chandDataStore,
+    /**
+     * The price snapshot and the provider health live in their own DataStore; they are rewritten every
+     * refresh, settings are not. The legacy store is handed over so the one-time migration reads the
+     * *injected* settings store (tests inject one) instead of a second handle on the same file.
+     */
+    marketCacheRepository: MarketCacheRepository? = null
 ) {
+
+    private val marketCache: MarketCacheRepository =
+        marketCacheRepository ?: MarketCacheRepository(context, legacyStore = dataStore)
 
     private val json = Json { ignoreUnknownKeys = true }
 
@@ -56,8 +65,6 @@ class PreferencesRepository(
         val WIDGET_OPACITY_PERCENT = intPreferencesKey("widget_opacity_percent")
         val WIDGET_HERO_ASSET_ID = stringPreferencesKey("widget_hero_asset_id")
         val GITHUB_REPO_SLUG = stringPreferencesKey("github_repo_slug")
-        val CACHED_SNAPSHOT = stringPreferencesKey("cached_snapshot_json")
-        val CACHED_UPDATED_AT = longPreferencesKey("cached_updated_at")
         val LIVE_CONFIG_URL = stringPreferencesKey("live_config_url")
         val LIVE_CONFIG_JSON = stringPreferencesKey("live_config_json")
         val LIVE_CONFIG_LAST_SYNC = longPreferencesKey("live_config_last_sync")
@@ -68,7 +75,6 @@ class PreferencesRepository(
         val PRICE_ALERTS_JSON = stringPreferencesKey("price_alerts_json")
         val LIVE_CONFIG_FAILURE_STREAK = intPreferencesKey("live_config_failure_streak")
         val LIVE_CONFIG_REVERTED_VERSION = intPreferencesKey("live_config_reverted_version")
-        val PROVIDER_HEALTH_JSON = stringPreferencesKey("provider_health_json")
         val DATA_SAVER_MODE = stringPreferencesKey("data_saver_mode")
     }
 
@@ -111,7 +117,6 @@ class PreferencesRepository(
         val showSupportCard = prefs[Keys.SHOW_SUPPORT_CARD] ?: false
         val comparisonAssetIds = prefs[Keys.COMPARISON_ASSET_IDS] ?: AppPreferences.DEFAULT_COMPARISON_ASSET_IDS
         val dataSaverMode = DataSaverMode.fromStored(prefs[Keys.DATA_SAVER_MODE])
-        DataSaverModeHolder.lastKnown = dataSaverMode
 
         AppPreferences(
             themeMode = theme,
@@ -134,9 +139,10 @@ class PreferencesRepository(
         )
     }
 
-    val remoteConfigFlow: Flow<RemoteAppConfig> = safeDataFlow.map { prefs ->
-        decodeAndSanitizeConfig(prefs[Keys.LIVE_CONFIG_JSON]) ?: RemoteAppConfig()
-    }
+    val remoteConfigFlow: Flow<RemoteAppConfig> = safeDataFlow
+        .map { prefs -> prefs[Keys.LIVE_CONFIG_JSON] }
+        .distinctUntilChanged()
+        .map { raw -> decodeAndSanitizeConfig(raw) ?: RemoteAppConfig() }
 
     private fun decodeAndSanitizeConfig(raw: String?): RemoteAppConfig? {
         if (raw.isNullOrBlank()) return null
@@ -145,10 +151,8 @@ class PreferencesRepository(
         return LiveConfigRegistry.sanitizeConfig(decoded)
     }
 
-    val cachedSnapshotFlow: Flow<CachedMarketSnapshot?> = safeDataFlow.map { prefs ->
-        val raw = prefs[Keys.CACHED_SNAPSHOT] ?: return@map null
-        runCatching { json.decodeFromString<CachedMarketSnapshot>(raw) }.getOrNull()
-    }
+    /** The last good price snapshot; stored in [MarketCacheRepository], not with the settings. */
+    val cachedSnapshotFlow: Flow<CachedMarketSnapshot?> = marketCache.cachedSnapshotFlow
 
     suspend fun getPreferences(): AppPreferences =
         runCatching { preferencesFlow.first() }.getOrDefault(AppPreferences())
@@ -240,9 +244,10 @@ class PreferencesRepository(
         return updated
     }
 
-    val priceAlertsFlow: Flow<List<PriceAlert>> = safeDataFlow.map { prefs ->
-        decodePriceAlerts(prefs[Keys.PRICE_ALERTS_JSON])
-    }
+    val priceAlertsFlow: Flow<List<PriceAlert>> = safeDataFlow
+        .map { prefs -> prefs[Keys.PRICE_ALERTS_JSON] }
+        .distinctUntilChanged()
+        .map { raw -> decodePriceAlerts(raw) }
 
     private fun decodePriceAlerts(raw: String?): List<PriceAlert> {
         if (raw.isNullOrBlank()) return emptyList()
@@ -262,26 +267,12 @@ class PreferencesRepository(
      * 30-minute cooldown outlives the process and the widget worker does not re-probe a provider that
      * blocked us, and so the breakdown sheet can state when a source last answered.
      */
-    suspend fun loadProviderHealth(): List<ProviderHealthRecord> =
-        decodeProviderHealth(runCatching { safeDataFlow.first()[Keys.PROVIDER_HEALTH_JSON] }.getOrNull())
+    suspend fun loadProviderHealth(): List<ProviderHealthRecord> = marketCache.loadProviderHealth()
 
     /** The persisted provider health as it changes; the sources sheet reads outages from it. */
-    val providerHealthFlow: Flow<List<ProviderHealthRecord>> = safeDataFlow.map { prefs ->
-        decodeProviderHealth(prefs[Keys.PROVIDER_HEALTH_JSON])
-    }
+    val providerHealthFlow: Flow<List<ProviderHealthRecord>> = marketCache.providerHealthFlow
 
-    private fun decodeProviderHealth(raw: String?): List<ProviderHealthRecord> {
-        if (raw.isNullOrBlank()) return emptyList()
-        return runCatching {
-            json.decodeFromString<List<ProviderHealthRecord>>(raw)
-        }.getOrDefault(emptyList())
-    }
-
-    suspend fun saveProviderHealth(records: List<ProviderHealthRecord>) {
-        if (records.isEmpty()) return
-        val encoded = json.encodeToString(records)
-        dataStore.edit { it[Keys.PROVIDER_HEALTH_JSON] = encoded }
-    }
+    suspend fun saveProviderHealth(records: List<ProviderHealthRecord>) = marketCache.saveProviderHealth(records)
 
     suspend fun hydrateLiveConfig(nowMillis: Long = System.currentTimeMillis()): RemoteAppConfig {
         val raw = runCatching { safeDataFlow.first()[Keys.LIVE_CONFIG_JSON] }.getOrNull()
@@ -399,22 +390,29 @@ class PreferencesRepository(
         return updated
     }
 
-    suspend fun saveCachedSnapshot(snapshot: CachedMarketSnapshot) {
-        if (snapshot.freshness == DataFreshness.UNAVAILABLE ||
-            snapshot.assets.none { it.hasUsablePrimaryPrice && it.freshness != DataFreshness.UNAVAILABLE }
-        ) {
-            return
-        }
-        val encoded = json.encodeToString(snapshot)
-        dataStore.edit { prefs ->
-            prefs[Keys.CACHED_SNAPSHOT] = encoded
-            prefs[Keys.CACHED_UPDATED_AT] = snapshot.updatedAtMillis
-        }
-    }
+    suspend fun saveCachedSnapshot(snapshot: CachedMarketSnapshot) = marketCache.saveCachedSnapshot(snapshot)
 
-    suspend fun loadCachedSnapshot(): CachedMarketSnapshot? {
-        val raw = runCatching { safeDataFlow.first()[Keys.CACHED_SNAPSHOT] }.getOrNull()
-            ?: return null
-        return runCatching { json.decodeFromString<CachedMarketSnapshot>(raw) }.getOrNull()
+    suspend fun loadCachedSnapshot(): CachedMarketSnapshot? = marketCache.loadCachedSnapshot()
+
+    /**
+     * The Data Saver mode as it is stored right now, read on its own key so a settings flow does not have to
+     * decode everything to answer it.
+     */
+    suspend fun getDataSaverMode(): DataSaverMode =
+        runCatching { dataSaverModeFlow.first() }.getOrDefault(DataSaverMode.DEFAULT)
+
+    /** The Data Saver mode alone; `preferencesFlow` no longer has to run a side effect to publish it. */
+    val dataSaverModeFlow: Flow<DataSaverMode> = safeDataFlow
+        .map { prefs -> DataSaverMode.fromStored(prefs[Keys.DATA_SAVER_MODE]) }
+        .distinctUntilChanged()
+
+    /**
+     * Publishes the stored Data Saver mode to [DataSaverModeHolder], which the widget and alert schedulers
+     * read synchronously because they have no coroutine of their own. Called once per process from the app
+     * and widget start-up paths; it used to be a side effect inside [preferencesFlow], so every settings
+     * emission (and every market-cache write, before the split) ran it.
+     */
+    suspend fun hydrateDataSaverMode() {
+        DataSaverModeHolder.lastKnown = getDataSaverMode()
     }
 }

@@ -214,7 +214,11 @@ object WidgetSyncCoordinator {
     fun hydrateLiveConfigAsync(context: Context) {
         val appContext = context.applicationContext
         scope.launch {
-            runCatching { PreferencesRepository(appContext).hydrateLiveConfig() }
+            val prefsRepo = PreferencesRepository(appContext)
+            runCatching { prefsRepo.hydrateLiveConfig() }
+            // The schedulers read DataSaverModeHolder synchronously, so it is filled here instead of as a
+            // side effect of every preferences emission.
+            runCatching { prefsRepo.hydrateDataSaverMode() }
         }
     }
 
@@ -223,6 +227,7 @@ object WidgetSyncCoordinator {
         scope.launch {
             val prefsRepo = PreferencesRepository(appContext)
             runCatching { prefsRepo.hydrateLiveConfig() }
+            runCatching { prefsRepo.hydrateDataSaverMode() }
             if (!hasAnyActiveWidgets(appContext)) return@launch
             // Paint from cache first, then decide whether the cache is still worth trusting.
             updateAllWidgets(appContext)
@@ -432,7 +437,8 @@ object WidgetSyncCoordinator {
         val appContext = context.applicationContext
         scope.launch {
             if (hasAnyActiveWidgets(appContext)) {
-                val mode = runCatching { PreferencesRepository(appContext).getPreferences().dataSaverMode }
+                // Only the one key is read: the schedule needs the mode, not the whole settings blob.
+                val mode = runCatching { PreferencesRepository(appContext).getDataSaverMode() }
                     .getOrDefault(DataSaverModeHolder.lastKnown)
                 schedulePeriodicWidgetSync(appContext, mode)
             } else {

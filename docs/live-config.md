@@ -147,6 +147,13 @@ format `keyId:base64(SubjectPublicKeyInfo)[,keyId2:…]` and are compiled into
 `BuildConfig.LIVE_CONFIG_PUBLIC_KEYS`. Override per build with `LIVE_CONFIG_PUBLIC_KEYS` (env) or
 `-PliveConfigPublicKeys=…`.
 
+**Release builds are fail-closed** (`LiveConfigSignature.requiresTrustedSignature`
+= `BuildConfig.BUILD_TYPE == "release"`): an unsigned config, or a build with an empty trust store, is
+rejected instead of trusted, because this file decides the endpoints, the kill switches and the minimum
+supported app version. A release build with no keys therefore fails at *build* time
+(`LIVE_CONFIG_PUBLIC_KEYS is empty …`) rather than shipping an app whose remote settings can never apply;
+debug builds keep the lenient behaviour so the signing tooling and forks stay usable.
+
 Behaviour after the signature check:
 
 | Situation | Result |
@@ -154,7 +161,9 @@ Behaviour after the signature check:
 | Valid signature, known `keyId` | config applied (subject to version compatibility + sanitisation) |
 | Signature mismatch, unknown `keyId`, unparsable material | **rejected**, previous config kept, Settings shows a signature error |
 | No `signature`/`keyId`, trust store **non-empty** | rejected (`config_unsigned`) |
-| No trust store configured (fork/experimental build) | unsigned config still accepted, a debug log line is emitted |
+| No trust store configured, **debug** build (fork/experimental) | unsigned config still accepted, a debug log line is emitted |
+| No trust store configured, **release** build | rejected (`missing_trust_store`): a shipped build is fail-closed |
+| No `signature`/`keyId`, **release** build | rejected (`missing_signature`) |
 
 ### Signing workflow
 

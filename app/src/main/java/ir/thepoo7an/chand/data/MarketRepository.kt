@@ -142,6 +142,9 @@ class MarketRepository(
             providerHealth?.grantManualAttempts()
         }
         prefsRepo.hydrateLiveConfig()
+        // Both holders are process-wide and are read where no coroutine is available (widget, alerts).
+        runCatching { prefsRepo.hydrateDataSaverMode() }
+            .onFailure { AppLog.w("Could not hydrate the data saver mode", it) }
         val cached = prefsRepo.loadCachedSnapshot()
         val cachedAssetsById = cached?.assets?.associateBy { it.id }.orEmpty()
         val lastKnownUsd = cachedAssetsById["USD"]?.priceToman?.takeIf { it > 1_000.0 }
