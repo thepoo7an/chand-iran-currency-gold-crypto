@@ -201,6 +201,9 @@ class IranFirstNetworkTest {
             val url = chain.request().url
             requestedUrls += url.toString()
             val host = url.host
+            // Counted here, not in the fall-through branch: the board is *answered* from a fixture below, and
+            // an assertion that a host was asked must not depend on whether the fixture existed.
+            if (host.endsWith("tgju.org")) tgjuRequests.incrementAndGet()
             val path = url.encodedPath
             val body = when {
                 host == "api.wallex.ir" && path.startsWith("/v1/markets") -> fixture("wallex/markets.json")
@@ -220,10 +223,10 @@ class IranFirstNetworkTest {
             if (body == null) {
                 // The fiat cross-rate mirrors are the one allowed foreign price host; they black-hole here
                 // too, so the refresh must still publish on time without them.
-                when {
-                    IranFirstPolicy.isFiatCrossRateHost(host) -> fxRequests.incrementAndGet()
-                    host.endsWith("tgju.org") -> tgjuRequests.incrementAndGet()
-                    else -> foreignRequests.incrementAndGet()
+                if (IranFirstPolicy.isFiatCrossRateHost(host)) {
+                    fxRequests.incrementAndGet()
+                } else {
+                    foreignRequests.incrementAndGet()
                 }
                 release.await(60, TimeUnit.SECONDS)
                 throw IOException("released by the test")
