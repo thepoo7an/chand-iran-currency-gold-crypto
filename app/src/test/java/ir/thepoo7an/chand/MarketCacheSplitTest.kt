@@ -103,7 +103,7 @@ class MarketCacheSplitTest {
         val context = ApplicationProvider.getApplicationContext<Context>()
         return PreferencesRepository(
             context = context,
-            dataStore = settings,
+            settingsStore = settings,
             marketCacheRepository = MarketCacheRepository(context, dataStore = cache, legacyStore = settings)
         )
     }

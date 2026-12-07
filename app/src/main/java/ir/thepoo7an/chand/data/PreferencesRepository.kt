@@ -39,17 +39,33 @@ val Context.chandDataStore: DataStore<Preferences> by preferencesDataStore(
 
 class PreferencesRepository(
     context: Context,
-    private val dataStore: DataStore<Preferences> = context.chandDataStore,
     /**
-     * The price snapshot and the provider health live in their own DataStore; they are rewritten every
-     * refresh, settings are not. The legacy store is handed over so the one-time migration reads the
-     * *injected* settings store (tests inject one) instead of a second handle on the same file.
+     * The settings store. `null` (the default) means the app's own `chand_prefs`; anything else means a
+     * caller supplied its own store (tests, and any future import/export path).
      */
+    settingsStore: DataStore<Preferences>? = null,
     marketCacheRepository: MarketCacheRepository? = null
 ) {
 
-    private val marketCache: MarketCacheRepository =
-        marketCacheRepository ?: MarketCacheRepository(context, legacyStore = dataStore)
+    private val dataStore: DataStore<Preferences> = settingsStore ?: context.chandDataStore
+
+    /**
+     * The price snapshot and the provider health live in their own DataStore: they are rewritten every
+     * refresh cycle while settings change when a user taps something, and one store means every snapshot
+     * write re-emits (and re-decodes) the whole settings blob.
+     *
+     * When a caller supplies its own settings store, the market cache stays **in that store**: a caller who
+     * controls the store also controls its isolation, and quietly writing to the app-wide cache from a
+     * test-scoped store is how one test's snapshot ends up in another test's assertion.
+     */
+    private val marketCache: MarketCacheRepository = marketCacheRepository ?: run {
+        val supplied = settingsStore
+        if (supplied != null) {
+            MarketCacheRepository(context, dataStore = supplied, legacyStore = supplied)
+        } else {
+            MarketCacheRepository(context)
+        }
+    }
 
     private val json = Json { ignoreUnknownKeys = true }
 

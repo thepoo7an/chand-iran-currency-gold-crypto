@@ -98,6 +98,13 @@ class MarketCacheRepository(
                     migrationChecked = true
                     return@withLock
                 }
+                if (dataStore === legacyStore) {
+                    // Single-store mode (a caller supplied its own settings store): the values are already
+                    // where this class reads them, so there is nothing to copy and nothing to remove.
+                    dataStore.edit { prefs -> prefs[Keys.MIGRATED] = true }
+                    migrationChecked = true
+                    return@withLock
+                }
                 val legacy = legacyStore.data.catch { throwable ->
                     if (throwable is IOException) emit(emptyPreferences()) else throw throwable
                 }.first()

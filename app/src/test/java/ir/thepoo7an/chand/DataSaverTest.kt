@@ -279,7 +279,10 @@ class DataSaverTest {
         for (mode in DataSaverMode.entries) {
             repo.setDataSaverMode(mode)
             assertEquals(mode, repo.getPreferences().dataSaverMode)
-            assertEquals("reading the store refreshes the holder", mode, DataSaverModeHolder.lastKnown)
+            // The holder is filled by an explicit hydrate (app/widget start-up), not as a side effect of
+            // every preferences emission.
+            repo.hydrateDataSaverMode()
+            assertEquals("hydrating publishes the stored mode to the holder", mode, DataSaverModeHolder.lastKnown)
         }
     }
 
