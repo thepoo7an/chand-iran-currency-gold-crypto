@@ -38,7 +38,12 @@ class MarketRemoteDataSource(
      * Daily USD cross rates for the fiats that have no Iranian source (owner exception 2026-12-06; see
      * [ForeignFxCrossRateService]). USD itself never uses it.
      */
-    private val fxApi: ForeignFxCrossRateService = ForeignFxCrossRateService(client, health = health)
+    private val fxApi: ForeignFxCrossRateService = ForeignFxCrossRateService(client, health = health),
+    /**
+     * TGJU — the Iranian aggregate reference that publishes the **CBI coins** (سکه امامی/بهار/نیم/ربع/گرمی)
+     * that no Iranian exchange lists. Used for those five rows only, live and daily history.
+     */
+    private val tgjuApi: TgjuMarketService = TgjuMarketService(client, health = health)
 ) : MarketDataSource {
 
     /** The newest cross-rate table this instance downloaded (the snapshot keeps it across processes). */
@@ -156,6 +161,8 @@ class MarketRemoteDataSource(
                 val fxCodeById = effectiveFiats.associate { it.id to it.fxCode.ifBlank { it.symbol } }
                 val knownFx = bestKnownCrossRates(fxCodeById, cachedAssetsById, nowMillis)
                 val fxDeferred = asyncWithinBudget { resolveCrossRates(fxCodeById, knownFx, nowMillis) }
+                // One call for the whole TGJU board; the five coin rows are read out of it below.
+                val tgjuCoinsDeferred = asyncWithinBudget { tgjuApi.fetchCoinQuotes(nowMillis) }
                 val wallexDeferred = asyncWithinBudget { fetchWallexQuotes(nowMillis) }
                 val bitpinDeferred = asyncWithinBudget { fetchBitpinQuotes(nowMillis) }
                 // Nobitex USDT/Toman comes from the `usdt-rls` row of the one /market/stats call (its `latest` is
@@ -217,6 +224,11 @@ class MarketRemoteDataSource(
                 val ethSpark = ethSparkDeferred.awaitBy(extrasDeadlineNanos, emptyList(), "ETH sparkline").map { it.priceToman }
                 // A cross-rate fetch that misses the budget falls back to the table already known (memo/snapshot).
                 val fxTable = fxDeferred.awaitBy(extrasDeadlineNanos, knownFx, "FX cross rates")
+                val tgjuCoins = tgjuCoinsDeferred.awaitBy(
+                    quotesDeadlineNanos,
+                    emptyMap<String, TgjuMarketService.CoinQuote>(),
+                    "TGJU coin quotes"
+                )
 
                 val oilBatch = OilApiService.EMPTY_BATCH
 
@@ -350,7 +362,9 @@ class MarketRemoteDataSource(
                     paxgSourceName = goldToken.second
                 ).filterNot { isAssetDisabled(it.id, liveConfig) }
                     .map { applyAssetOverride(it, liveConfig) }
-                assets.addAll(mappedGolds)
+                // Coins are not traded on any Iranian exchange, so the published TGJU market price replaces the
+                // PAXG×weight derivation whenever it is present and plausible (see TgjuCoinOverrides).
+                assets.addAll(TgjuCoinOverrides.apply(mappedGolds, tgjuCoins, fetchDoneMillis))
 
                 // Each exchange's own USDT/Toman, only for the last-resort ASSET/TMN ÷ USDT/TMN dollar price.
                 val usdtTomanBySource = buildMap {
@@ -483,6 +497,9 @@ class MarketRemoteDataSource(
      * - Other fiats (EUR, AED, …): their price is derived from the dollar, so their history is the same
      *   USDT/TMN candles divided by the cross rate published for each candle's day (owner exception
      *   2026-12-06). A candle older than the oldest cross rate fetched is dropped, never invented.
+     * - Gold coins (COIN_*): TGJU's daily archive, which is the only Iranian source that publishes them. It is
+     *   daily, so a 24H request deliberately returns nothing and the repository keeps the recorded device
+     *   samples for that range.
      * - Other asset classes have no remote history provider; the repository overlays any recorded device
      *   observations for 24H.
      */
@@ -501,6 +518,8 @@ class MarketRemoteDataSource(
                         tomanPairHistory("USDT", AssetCategory.FIAT, range, nowMillis, sourceSuffix = " (USDT)")
                     asset.category == AssetCategory.FIAT ->
                         derivedFiatHistory(asset, range, nowMillis)
+                    asset.category == AssetCategory.GOLD && TgjuCoinOverrides.isTgjuAsset(asset.id) ->
+                        tgjuCoinHistory(asset, range, nowMillis)
                     else -> emptyHistory()
                 }
             } catch (ce: CancellationException) {
@@ -513,6 +532,30 @@ class MarketRemoteDataSource(
     }
 
     private fun emptyHistory() = AssetHistoryResult(points = emptyList(), sourceLabel = "", isRealData = false)
+
+    /**
+     * Gold coins: TGJU's daily archive. Fewer than two points is not a chart, so the caller's device samples
+     * stay in place; the live quote is appended as the last point so the line ends on the price on screen.
+     */
+    private suspend fun tgjuCoinHistory(
+        asset: MarketAsset,
+        range: TimeRange,
+        nowMillis: Long
+    ): AssetHistoryResult {
+        val points = runCatching { tgjuApi.fetchCoinSeries(asset.id, range, asset.category) }
+            .getOrElse { emptyList() }
+        if (points.size < 2) return emptyHistory()
+        val ended = if (asset.priceToman > 0.0 && points.last().priceToman != asset.priceToman) {
+            points + AssetHistoryPoint(nowMillis / 1000L, asset.priceToman)
+        } else {
+            points
+        }
+        return AssetHistoryResult(
+            points = ended,
+            sourceLabel = TgjuCoinOverrides.SOURCE_LABEL,
+            isRealData = true
+        )
+    }
 
     // ------------------------------------------------------------------ derived fiat (cross rates)
 

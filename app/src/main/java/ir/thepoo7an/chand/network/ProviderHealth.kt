@@ -534,6 +534,13 @@ object ProviderHealth {
     const val NOBITEX = "Nobitex"
 
     /**
+     * TGJU — the Iranian aggregate reference used for **gold coins only** (the CBI coins are not listed on any
+     * exchange). Tracked exactly like the exchanges so a block puts it into the same cooldown instead of costing
+     * a request every cycle.
+     */
+    const val TGJU = "TGJU"
+
+    /**
      * The registry owned by the app's refresh pipeline. Instrumented/injected pipelines (and tests that
      * build their own transport) pass a registry explicitly instead of sharing this one, so an unrelated
      * background refresh can never sideline a provider for somebody else's requests.

@@ -1,8 +1,9 @@
 # Iran first: network hosts and how the app behaves on an Iranian IP
 
-Goal: a user in Iran sees current prices **without a VPN**. Every **price** of USD, gold, coins, Brent and
-crypto comes from an Iranian exchange (`Wallex`, `Bitpin`, `Nobitex`). The one exception (owner decision,
-2026-12-06) is the **daily USD cross rate of the other fiats** (EUR, AED, GBP, …), which have no Iranian
+Goal: a user in Iran sees current prices **without a VPN**. Every **price** of USD, gold, Brent and crypto
+comes from an Iranian exchange (`Wallex`, `Bitpin`, `Nobitex`), and the five CBI **coins** come from the Iranian
+aggregator `TGJU` (owner decision, 2026-11-27 — no Iranian exchange lists them; see "Coins" below). The other
+exception (owner decision, 2026-12-06) is the **daily USD cross rate of the other fiats** (EUR, AED, GBP, …), which have no Iranian
 source: they are derived as `USD (Toman) ÷ units-per-USD` from a foreign reference chosen because it does
 not filter or refuse Iranian IPs (see "Fiat cross rates" below). The other foreign hosts are GitHub/jsDelivr
 for the signed live config and the in-app updater. Every foreign host fails fast.
@@ -22,16 +23,42 @@ was measured from an Iranian IP by this project yet (the observations below come
 | `raw.githubusercontent.com` | Live-config fallback URL | DNS poisoning then DPI since 2017 (https://github.com/pi0/github-is-blocked-in-iran); 2026 user reports conflict (raw reachable while release assets are not: https://github.com/ircfspace/teleMirror/issues/17). |
 | `api.github.com` | Update check (Releases API) | Stayed reachable during the June 2025 shutdown (https://ntc.party/t/network-shutdown-in-iran-since-2025-06-18/17068); current status unverified. |
 | `github.com` → `release-assets.githubusercontent.com` / `objects.githubusercontent.com` | APK and `chand-update-metadata.json` downloads | Reported filtered/inconsistent from Iran in 2026 (https://github.com/therealaleph/MasterHttpRelayVPN-RUST/issues/538, https://github.com/ircfspace/teleMirror/issues/17). |
+| `call5.tgju.org` | **Live board of the five CBI coins** (`ajax.json`, one request for the whole board) | Iranian site; the only publisher of the Tehran coin market. Its host is deliberately *not* in `IranFirstPolicy`'s domestic list, so a request to it fails fast like a foreign host. |
+| `api.tgju.org` | **Daily coin archive** (`/v1/market/indicator/summary-table-data/{slug}`) for 7D/1M/1Y coin charts | Same host owner as above; same fast-fail treatment. |
 | user-set live-config URL | Live config (optional) | Whatever host the user sets. |
 
 ## What the code does
 
-- **Iranian exchanges only**: `Wallex`, `Bitpin`, and `Nobitex` are the only live price providers (`BinanceMarketService`, `CoinGeckoMarketService`, `FinancialApiService`, and `TgjuMarketService` were removed, and `OilApiService` uses `EMPTY_BATCH`). A unit test (`IranOnlyChartsTest`) fails the build if a foreign price host or removed provider appears in the app sources.
+- **Iranian sources only**: `Wallex`, `Bitpin` and `Nobitex` are the only live price providers for USD, gold and
+  crypto (`BinanceMarketService`, `CoinGeckoMarketService` and `FinancialApiService` were removed, and
+  `OilApiService` uses `EMPTY_BATCH`), plus exactly one exception for the CBI coins (below). A unit test
+  (`IranOnlyChartsTest`) fails the build if a foreign price host or another provider appears in the app sources;
+  the coin exception is a single named host file and a named set of mentioning files, and a second test
+  (`TgjuCoinSourceTest`) asserts that no other file so much as contains the host name.
 - **Catalog**: `TON` (no Iranian exchange trades it) and `WTI` (no Iranian live price) were removed. Free-market `USD` uses the consensus Tether rate from `Wallex`, `Bitpin`, and `Nobitex`; `XAU_OZ` uses domestic gold tokens (`PAXG`/`XAUT` on `Bitpin`/`Nobitex`) with `GOLD_18K`, `GOLD_24K`, and `GOLD_MESGHAL` derived from `XAU × USD`; the other fiats are derived from `USD` and the daily cross rate (below); physical coins and Brent preserve cached snapshots (`CACHED`) or show `UNAVAILABLE` without inventing prices.
-- **Charts**: Crypto charts use `Wallex` candles, else `Bitpin`, else `Nobitex`, stamped at each bar's close. `USD` uses the same exchanges' USDT/TMN candles; a derived fiat uses those candles divided by the cross rate published for each candle's UTC day (1Y: weekly cross-rate samples), and a candle older than the first cross rate fetched is dropped. Other asset classes have no remote history provider; 24H series are built from prices this device recorded on live refreshes (`PriceSampleStore`).
+- **Charts**: Coin charts use TGJU's **daily** archive (7D/1M/1Y; a daily close is dated 17:00 Tehran), and the
+  24H range keeps the on-device samples because the archive has no intraday granularity. Crypto charts use
+  `Wallex` candles, else `Bitpin`, else `Nobitex`, stamped at each bar's close. `USD` uses the same exchanges' USDT/TMN candles; a derived fiat uses those candles divided by the cross rate published for each candle's UTC day (1Y: weekly cross-rate samples), and a candle older than the first cross rate fetched is dropped. Other asset classes have no remote history provider; 24H series are built from prices this device recorded on live refreshes (`PriceSampleStore`).
 - **Fast fail** (`IranFirstPolicy`): any remaining foreign host gets a 3 s connect and 4 s read/TLS-handshake
   timeout, and a connect-level failure is not retried within the call. The updater's GitHub hosts keep the
   updater's own timeouts.
+
+## Coins (owner exception, 2026-11-27)
+
+- **What**: `COIN_EMAMI`, `COIN_BAHAR`, `COIN_HALF`, `COIN_QUARTER`, `COIN_GERAMI` (سکه امامی، بهار آزادی، نیم،
+  ربع، گرمی) take their live price, 24h change, high/low and daily chart from `TGJU`.
+- **Why an exception**: the CBI coins are listed on **no** Iranian exchange — `Wallex`, `Bitpin` and `Nobitex`
+  offer only the gold *tokens* `PAXG`/`XAUT`. Before this, a coin price was a weight formula over that token
+  (`pureGoldGrams / 0.750 × gram18`), which ignores the minting and collectible premium the Tehran market pays.
+  TGJU is Iranian, publishes the actual market, and needs no key.
+- **Rejected**: keeping the formula as the only source (a wrong price shown as fact); a browser-side scrape of
+  tgju.org's HTML (breaks silently); any foreign coin/bullion API (blocked or geo-refusing from Iran).
+- **Cost**: one request per live refresh for the whole board, and one per chart open (7D/1M/1Y), both behind the
+  normal provider cooldown — a 403/451 or three unreachable cycles parks TGJU exactly like an exchange.
+- **Safety**: a quote is only published when it is within 3× of the derived price (a Rial/Toman or gram/coin slip
+  is 10× or 1000× away) and above zero; cells keep `sourceLabel = "TGJU"` with its own timestamp; the gold
+  benchmark deliberately does *not* flag a TGJU row, because a coin premium over its gold content is real.
+- **Charts**: the archive is daily, so 7D/1M/1Y come from it and 24H stays with the recorded device samples.
 
 ## Fiat cross rates (owner exception, 2026-12-06)
 
