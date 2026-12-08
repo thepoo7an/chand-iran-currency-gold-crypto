@@ -11,9 +11,6 @@ import ir.thepoo7an.chand.util.AppLog
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
-import kotlinx.coroutines.awaitAll
-import kotlinx.coroutines.sync.Semaphore
-import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.withContext
@@ -38,7 +35,7 @@ class MarketRemoteDataSource(
      * Daily USD cross rates for the fiats that have no Iranian source (owner exception 2026-12-06; see
      * [ForeignFxCrossRateService]). USD itself never uses it.
      */
-    private val fxApi: ForeignFxCrossRateService = ForeignFxCrossRateService(client, health = health),
+    fxApi: ForeignFxCrossRateService = ForeignFxCrossRateService(client, health = health),
     /**
      * TGJU — the Iranian aggregate reference that publishes the **CBI coins** (سکه امامی/بهار/نیم/ربع/گرمی)
      * that no Iranian exchange lists. Used for those five rows only, live and daily history.
@@ -46,9 +43,8 @@ class MarketRemoteDataSource(
     private val tgjuApi: TgjuMarketService = TgjuMarketService(client, health = health)
 ) : MarketDataSource {
 
-    /** The newest cross-rate table this instance downloaded (the snapshot keeps it across processes). */
-    @Volatile
-    private var lastFxTable: FxRateTable? = null
+    /** Cross rates for the derived fiats; see [FxCrossRateResolver]. */
+    private val fx = FxCrossRateResolver(fxApi)
 
     private val liveMarketDeduplicator = InFlightRequestDeduplicator<String, RemoteFetchResult>()
     private val assetHistoryDeduplicator = InFlightRequestDeduplicator<String, AssetHistoryResult>()
@@ -159,8 +155,8 @@ class MarketRemoteDataSource(
                 // sparkline and cross-check comes from them. The one exception (owner, 2026-12-06) is the daily
                 // USD cross rate of the other fiats, below; it never touches the dollar itself.
                 val fxCodeById = effectiveFiats.associate { it.id to it.fxCode.ifBlank { it.symbol } }
-                val knownFx = bestKnownCrossRates(fxCodeById, cachedAssetsById, nowMillis)
-                val fxDeferred = asyncWithinBudget { resolveCrossRates(fxCodeById, knownFx, nowMillis) }
+                val knownFx = fx.bestKnown(fxCodeById, cachedAssetsById, nowMillis)
+                val fxDeferred = asyncWithinBudget { fx.resolve(fxCodeById, knownFx, nowMillis) }
                 // One call for the whole TGJU board; the five coin rows are read out of it below.
                 val tgjuCoinsDeferred = asyncWithinBudget { tgjuApi.fetchCoinQuotes(nowMillis) }
                 val wallexDeferred = asyncWithinBudget { fetchWallexQuotes(nowMillis) }
@@ -561,74 +557,17 @@ class MarketRemoteDataSource(
     }
 
     // ------------------------------------------------------------------ derived fiat (cross rates)
-
-    /** Every fiat code the app may derive (built-ins + live-config extras), so one dated file serves all. */
-    private fun allFxCodes(): Set<String> {
-        val cfg = LiveConfigRegistry.currentConfig()
-        return buildSet {
-            MarketPriceMapper.SUPPORTED_FIATS.forEach { add((cfg.assetOverrides.firstOrNull { o -> o.id == it.id }?.fxCode ?: it.fxCode).uppercase()) }
-            cfg.extraAssets.filter { it.category == AssetCategory.FIAT }.forEach { add((it.fxCode ?: it.symbol).uppercase()) }
-        }
-    }
-
-    private fun fxCodeFor(asset: MarketAsset): String {
-        val cfg = LiveConfigRegistry.currentConfig()
-        cfg.assetOverrides.firstOrNull { it.id == asset.id }?.fxCode?.let { return it.uppercase() }
-        MarketPriceMapper.SUPPORTED_FIATS.firstOrNull { it.id == asset.id }?.let { return it.fxCode.uppercase() }
-        cfg.extraAssets.firstOrNull { it.id == asset.id }?.fxCode?.let { return it.uppercase() }
-        return asset.symbol.uppercase()
-    }
-
-    /** The newest table known without the network: this instance's memo or the stored snapshot. */
-    private fun bestKnownCrossRates(
-        codeById: Map<String, String>,
-        cachedAssetsById: Map<String, MarketAsset>,
-        nowMillis: Long
-    ): FxRateTable? {
-        val memo = lastFxTable?.takeIf { nowMillis - it.dateMillis <= FiatCrossRates.MAX_CACHED_RATE_AGE_MILLIS }
-        val stored = FiatCrossRates.tableFromCachedAssets(cachedAssetsById, codeById, nowMillis)
-        return listOfNotNull(memo, stored).maxWithOrNull(compareBy<FxRateTable>({ it.date }, { it.fetchedAtMillis }))
-    }
-
-    /**
-     * Cross rates for this refresh: the known table while it is younger than
-     * [FiatCrossRates.REFRESH_INTERVAL_MILLIS]; otherwise the primary mirror, then the fallback
-     * ([ForeignFxCrossRateService.fetchUsdTable]); when both fail, the known table (any age up to
-     * [FiatCrossRates.MAX_CACHED_RATE_AGE_MILLIS]). The previous day's table is attached for the 24h change.
-     */
-    private suspend fun resolveCrossRates(
-        codeById: Map<String, String>,
-        known: FxRateTable?,
-        nowMillis: Long
-    ): FxRateTable? {
-        val wanted = codeById.values.map { it.uppercase() }.toSet()
-        if (wanted.isEmpty()) return known
-        val covers = known != null && wanted.count { it in known.unitsPerUsd } * 2 >= wanted.size
-        if (covers && FiatCrossRates.isFreshEnough(known, nowMillis)) return known
-        val latest = fxApi.fetchUsdTable(ForeignFxCrossRateService.LATEST, wanted) ?: return known
-        val latestDay = FiatCrossRates.epochDayOf(latest.date) ?: return known
-        val prevDate = FiatCrossRates.dateOfEpochDay(latestDay - 1L)
-        val previous = when {
-            known != null && known.date == latest.date && known.previous?.date == prevDate -> known.previous
-            known != null && known.date == prevDate -> known.copy(previous = null)
-            else -> fxApi.fetchUsdTable(prevDate, wanted, tracked = false)
-        }
-        val table = latest.copy(previous = previous)
-        lastFxTable = table
-        return table
-    }
+    // The codes, the known table and the refresh live in FxCrossRateResolver; the history below uses them.
 
     /**
      * History of a derived fiat: the dollar's USDT/TMN candles (Wallex, else Bitpin, else Nobitex) divided by
      * the cross rate published for each candle's UTC day (weekly samples for 1Y). Days are fetched once per
-     * process ([DATED_FX_CACHE]). Empty when the cross rates or the dollar history are unavailable.
+     * process (see [FxCrossRateResolver]). Empty when the cross rates or the dollar history are unavailable.
      */
     private suspend fun derivedFiatHistory(asset: MarketAsset, range: TimeRange, nowMillis: Long): AssetHistoryResult {
-        val code = fxCodeFor(asset)
-        val wanted = allFxCodes() + code
-        val latest = lastFxTable?.takeIf { FiatCrossRates.isFreshEnough(it, nowMillis) && code in it.unitsPerUsd }
-            ?: fxApi.fetchUsdTable(ForeignFxCrossRateService.LATEST, wanted, tracked = false)
-            ?: return emptyHistory()
+        val code = fx.codeFor(asset)
+        val wanted = fx.allFxCodes() + code
+        val latest = fx.latestFor(code, wanted, nowMillis) ?: return emptyHistory()
         if (code !in latest.unitsPerUsd) return emptyHistory()
         val usd = tomanPairHistory("USDT", AssetCategory.FIAT, range, nowMillis)
         if (usd.points.size < 2) return emptyHistory()
@@ -642,18 +581,7 @@ class MarketRemoteDataSource(
                 d += step
             }
         }
-        val semaphore = Semaphore(HISTORY_FX_PARALLELISM)
-        val dated = coroutineScope {
-            days.map { day ->
-                async {
-                    val date = FiatCrossRates.dateOfEpochDay(day)
-                    DATED_FX_CACHE[date]?.let { return@async it }
-                    semaphore.withPermit {
-                        fxApi.fetchUsdTable(date, wanted, tracked = false)
-                    }?.also { table -> rememberDated(table) }
-                }
-            }.awaitAll()
-        }
+        val dated = fx.datedTables(days, wanted)
         val byDay = java.util.TreeMap<Long, Double>()
         (dated.filterNotNull() + latest).forEach { table ->
             val day = FiatCrossRates.epochDayOf(table.date) ?: return@forEach
@@ -794,16 +722,6 @@ class MarketRemoteDataSource(
 
         /** Most cross-rate days one chart may ask for (1M daily = 31, 1Y weekly = 53). */
         private const val MAX_HISTORY_FX_DAYS = 60
-        private const val HISTORY_FX_PARALLELISM = 6
-        private const val MAX_DATED_FX_ENTRIES = 400
-
-        /** Past days never change: a fetched dated table is kept for the life of the process. */
-        private val DATED_FX_CACHE = java.util.concurrent.ConcurrentHashMap<String, FxRateTable>()
-
-        private fun rememberDated(table: FxRateTable) {
-            if (DATED_FX_CACHE.size >= MAX_DATED_FX_ENTRIES) DATED_FX_CACHE.clear()
-            DATED_FX_CACHE[table.date] = table
-        }
 
         /**
          * Nobitex's USDT/Toman `(priceToman, observedAtMillis)` from its `/market/stats` quotes: the `usdt-rls`
