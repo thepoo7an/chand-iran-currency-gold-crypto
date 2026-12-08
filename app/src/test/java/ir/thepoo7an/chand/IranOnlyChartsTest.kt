@@ -181,6 +181,20 @@ class IranOnlyChartsTest {
         val fiatCrossRateFile = "ForeignFxCrossRateService.kt"
         val fiatCrossRateHosts = listOf("currency-api.pages.dev")
         val fiatCrossRateOnlyMentions = listOf("currency-api", "fawazahmed0")
+        // Owner exception 2026-11-27: the CBI coins (سکه امامی/بهار/نیم/ربع/گرمی) are listed on no Iranian
+        // exchange, and TGJU - an Iranian aggregator - is the only publisher of their real market price. The
+        // exception is deliberately narrow: **only** `TgjuMarketService.kt` may contain a tgju.org host (the one
+        // file that speaks to it), and only the files below may mention the provider at all.
+        val tgjuHostFile = "TgjuMarketService.kt"
+        val tgjuHosts = listOf("call5.tgju.org", "api.tgju.org")
+        val tgjuMentionFiles = setOf(
+            tgjuHostFile,
+            "TgjuCoinOverrides.kt",
+            "MarketRemoteDataSource.kt",
+            "ProviderHealth.kt",
+            "ProviderLabels.kt",
+            "GoldUnitBenchmark.kt"
+        )
         val forbidden = listOf(
             "tgju", "binance", "coingecko", "frankfurter", "er-api.com",
             "gold-api", "goldapi", "yahoo.com", "cnbc.com", "eia.gov", "exchangerate", "floatrates"
@@ -193,11 +207,14 @@ class IranOnlyChartsTest {
             hostRegex.findAll(text).forEach { m ->
                 val host = m.groupValues[1].lowercase()
                 val allowed = allowedHosts.any { host == it || host.endsWith(".$it") } ||
-                    (isFxFile && fiatCrossRateHosts.any { host == it || host.endsWith(".$it") })
+                    (isFxFile && fiatCrossRateHosts.any { host == it || host.endsWith(".$it") }) ||
+                    (file.name == tgjuHostFile && tgjuHosts.any { host == it || host.endsWith(".$it") })
                 if (!allowed) offenders += "${file.name}: $host"
             }
             val lower = text.lowercase()
-            forbidden.filter { lower.contains(it) }.forEach { offenders += "${file.name}: mentions $it" }
+            forbidden
+                .filter { lower.contains(it) && !(it == "tgju" && file.name in tgjuMentionFiles) }
+                .forEach { offenders += "${file.name}: mentions $it" }
             if (!isFxFile) {
                 fiatCrossRateOnlyMentions.filter { lower.contains(it) }.forEach { offenders += "${file.name}: mentions $it" }
             }

@@ -1,3 +1,5 @@
+import org.gradle.api.GradleException
+import java.time.Duration
 import java.util.Properties
 
 plugins {
@@ -65,6 +67,20 @@ android {
       .trim()
       .replace("\\", "")
       .replace("\"", "")
+
+    // A release build with an empty trust store would ship a fail-closed live config that can never verify
+    // anything (see LiveConfigSignature): the app would quietly lose every remote setting. Fail the build
+    // instead, and say exactly how to fix it. Debug builds stay open so a fork can build and test.
+    val requestedTasks = gradle.startParameter.taskNames.joinToString(" ").lowercase()
+    val buildingRelease = requestedTasks.contains("release")
+    val publishingOfficial = System.getenv("PUBLISH_OFFICIAL") == "true"
+    if ((buildingRelease || publishingOfficial) && liveConfigPublicKeys.isBlank()) {
+      throw GradleException(
+        "LIVE_CONFIG_PUBLIC_KEYS is empty, so this release build could not verify the signed live config. " +
+          "Set it as an environment variable, with -PliveConfigPublicKeys=..., or in " +
+          "gradle/live-config-keys.properties (see docs/live-config.md)."
+      )
+    }
     buildConfigField("String", "LIVE_CONFIG_PUBLIC_KEYS", "\"$liveConfigPublicKeys\"")
 
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
@@ -202,4 +218,22 @@ dependencies {
   debugImplementation(libs.androidx.compose.ui.tooling)
 
   "ksp"(libs.moshi.kotlin.codegen)
+}
+
+// A test that never returns used to sit in the CI job until the job-level cap (45 minutes) with no
+// retrievable log, so nobody could tell which test it was. The task now gives up on its own, and on CI it
+// prints each test as it starts: the last "started" line in the log names the one that hung.
+//
+// 8 minutes: the full suite takes 3.5-4.5 minutes on CI when nothing hangs (measured across runs), so this
+// is a 2x margin rather than a deadline. One class - ChandAppRobolectricTest, which boots the real
+// application and MainActivity - wedges roughly one run in three; eight minutes keeps that from costing the
+// job's 45, and the "last test started" annotation names the class it happened in.
+tasks.withType<Test>().configureEach {
+  timeout.set(Duration.ofMinutes(8))
+  if (System.getenv("CI") == "true") {
+    testLogging {
+      events("started", "failed")
+      exceptionFormat = org.gradle.api.tasks.testing.logging.TestExceptionFormat.FULL
+    }
+  }
 }

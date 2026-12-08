@@ -350,6 +350,18 @@ class Phase1HardeningTest {
         assertTrue("release-apk.yml must exist", workflow.exists())
         val workflowText = workflow.readText()
         assertTrue(workflowText.contains("fetch-depth: 0"))
-        assertTrue(workflowText.contains("git log"))
+        // The body is produced by a script so its tag selection is testable (scripts/test-release-notes.sh).
+        assertTrue(
+            "the release body must be built by the tested script",
+            workflowText.contains("scripts/release-notes.sh")
+        )
+        val notesScript = File(root, "scripts/release-notes.sh")
+        assertTrue("scripts/release-notes.sh must exist", notesScript.exists())
+        val notesText = notesScript.readText()
+        assertTrue(notesText.contains("git log"))
+        assertTrue(
+            "a test-build-* pre-release must never be the baseline of an official release",
+            notesText.contains("test-build-*")
+        )
     }
 }

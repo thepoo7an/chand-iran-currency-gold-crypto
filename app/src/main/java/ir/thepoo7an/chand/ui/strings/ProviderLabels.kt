@@ -31,6 +31,7 @@ object ProviderLabels {
         Alias("Bitpin USDT", "USDT (Bitpin)", "تتر (بیت‌پین)"),
         Alias("Nobitex USDT", "USDT (Nobitex)", "تتر (نوبیتکس)"),
         Alias("Bitpin", "Bitpin", "بیت‌پین"),
+        Alias("TGJU", "TGJU", "TGJU (بازار تهران)"),
         Alias("Device", "This device", "ثبت‌شده در دستگاه")
     )
 

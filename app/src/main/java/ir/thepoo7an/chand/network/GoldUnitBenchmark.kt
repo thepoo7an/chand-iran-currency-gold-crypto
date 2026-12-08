@@ -94,6 +94,11 @@ object GoldUnitBenchmark {
 
         var changed = false
         val result = assets.map { asset ->
+            // A **published** market quote is not a weight derivation: a CBI coin trades above its gold content
+            // (minting premium, collectible premium), so a difference here is a real premium, not a unit error.
+            // Gross unit mistakes (Rial vs Toman, gram vs coin) are caught earlier, where the quote is compared
+            // against the derived price (TgjuCoinOverrides.PLAUSIBILITY_RATIO), so nothing is left unchecked.
+            if (asset.sourceLabel.equals(TgjuCoinOverrides.SOURCE_LABEL, ignoreCase = true)) return@map asset
             val multiple = eighteenKaratGramEquivalent(asset.id) ?: return@map asset
             val expected = gram18 * multiple
             if (!isUnitMismatch(asset.priceToman, expected)) return@map asset

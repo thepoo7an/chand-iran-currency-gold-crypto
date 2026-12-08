@@ -175,7 +175,9 @@ class IranFirstNetworkTest {
             setOf(ForeignFxCrossRateService.PROVIDER_PRIMARY, ForeignFxCrossRateService.PROVIDER_FALLBACK),
             IranFirstPolicy.FOREIGN_PROVIDER_IDS
         )
-        listOf(ProviderHealth.WALLEX, ProviderHealth.BITPIN, ProviderHealth.NOBITEX).forEach { id ->
+        // TGJU is Iranian too (owner exception 2026-11-27, coins only) even though its host keeps the fast-fail
+        // timeouts: it is a provider inside Iran, so it earns the domestic three-strike rule, not the two-strike one.
+        listOf(ProviderHealth.WALLEX, ProviderHealth.BITPIN, ProviderHealth.NOBITEX, ProviderHealth.TGJU).forEach { id ->
             assertFalse(IranFirstPolicy.isForeignProvider(id))
             assertEquals(3, ProviderCooldownPolicy.unreachableStrikesBeforeCooldown(id))
         }
@@ -185,14 +187,23 @@ class IranFirstNetworkTest {
         }
     }
 
+    /** Every URL the interceptor was asked for, so a failure can say *what* was (not) contacted. */
+    private val requestedUrls = java.util.concurrent.ConcurrentLinkedQueue<String>()
+
     /** Answers Iranian hosts from the recorded fixtures at once; every foreign host hangs like a black hole. */
     private fun iranianNetworkClient(
         foreignRequests: AtomicInteger,
-        fxRequests: AtomicInteger = AtomicInteger(0)
+        fxRequests: AtomicInteger = AtomicInteger(0),
+        /** Calls to the Iranian coin board. Counted apart from [foreignRequests] on purpose. */
+        tgjuRequests: AtomicInteger = AtomicInteger(0)
     ): OkHttpClient = OkHttpClient.Builder()
         .addInterceptor(Interceptor { chain ->
             val url = chain.request().url
+            requestedUrls += url.toString()
             val host = url.host
+            // Counted here, not in the fall-through branch: the board is *answered* from a fixture below, and
+            // an assertion that a host was asked must not depend on whether the fixture existed.
+            if (host.endsWith("tgju.org")) tgjuRequests.incrementAndGet()
             val path = url.encodedPath
             val body = when {
                 host == "api.wallex.ir" && path.startsWith("/v1/markets") -> fixture("wallex/markets.json")
@@ -203,12 +214,20 @@ class IranFirstNetworkTest {
                 host == "apiv2.nobitex.ir" && path.startsWith("/v3/orderbook") -> fixture("nobitex/orderbook_v3.json")
                 host == "apiv2.nobitex.ir" && "PAXGUSDT" in url.toString() -> fixture("nobitex/udf_history_paxgusdt.json")
                 host == "apiv2.nobitex.ir" -> fixture("nobitex/udf_history.json")
+                // Owner exception 2026-11-27 (docs/iran-first.md, "Coins"): the five CBI coins come from TGJU,
+                // an Iranian source that is deliberately kept out of the domestic fast-fail list. Its recorded
+                // board is served here so the refresh is complete, and it is never counted as foreign.
+                host == "call5.tgju.org" && "ajax.json" in path -> fixture("tgju/ajax_coins.json")
                 else -> null
             }
             if (body == null) {
                 // The fiat cross-rate mirrors are the one allowed foreign price host; they black-hole here
                 // too, so the refresh must still publish on time without them.
-                if (IranFirstPolicy.isFiatCrossRateHost(host)) fxRequests.incrementAndGet() else foreignRequests.incrementAndGet()
+                if (IranFirstPolicy.isFiatCrossRateHost(host)) {
+                    fxRequests.incrementAndGet()
+                } else {
+                    foreignRequests.incrementAndGet()
+                }
                 release.await(60, TimeUnit.SECONDS)
                 throw IOException("released by the test")
             }
@@ -226,9 +245,14 @@ class IranFirstNetworkTest {
     @Test
     fun `a full refresh contacts only Iranian hosts and publishes Iranian prices`() = runBlocking {
         val foreign = AtomicInteger(0)
+        val tgju = AtomicInteger(0)
         val health = ProviderHealthRegistry()
         val budget = LiveFetchBudget(quotesMillis = 8_000L, extrasMillis = 9_000L)
-        val source = MarketRemoteDataSource(client = iranianNetworkClient(foreign), health = health, liveBudget = budget)
+        val source = MarketRemoteDataSource(
+            client = iranianNetworkClient(foreign, tgjuRequests = tgju),
+            health = health,
+            liveBudget = budget
+        )
 
         health.beginCycle()
         val result = withContext(Dispatchers.Default) {
@@ -236,6 +260,11 @@ class IranFirstNetworkTest {
         }
 
         assertEquals("no foreign host other than the fiat cross-rate mirrors is ever asked", 0, foreign.get())
+        assertTrue(
+            "the coin board was asked exactly like an Iranian source; asked=${requestedUrls.toList()} " +
+                "coins=${result.assets.filter { it.id.startsWith("COIN") }.map { it.id + "/" + it.sourceLabel + "/" + it.freshness }}",
+            tgju.get() >= 1
+        )
         assertTrue(result.freshness != DataFreshness.UNAVAILABLE)
         val usd = result.assets.firstOrNull { it.id == "USD" }
         assertNotNull("the Tehran dollar is there", usd)

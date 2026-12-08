@@ -11,9 +11,6 @@ import ir.thepoo7an.chand.util.AppLog
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
-import kotlinx.coroutines.awaitAll
-import kotlinx.coroutines.sync.Semaphore
-import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.withContext
@@ -38,21 +35,22 @@ class MarketRemoteDataSource(
      * Daily USD cross rates for the fiats that have no Iranian source (owner exception 2026-12-06; see
      * [ForeignFxCrossRateService]). USD itself never uses it.
      */
-    private val fxApi: ForeignFxCrossRateService = ForeignFxCrossRateService(client, health = health)
+    fxApi: ForeignFxCrossRateService = ForeignFxCrossRateService(client, health = health),
+    /**
+     * TGJU — the Iranian aggregate reference that publishes the **CBI coins** (سکه امامی/بهار/نیم/ربع/گرمی)
+     * that no Iranian exchange lists. Used for those five rows only, live and daily history.
+     */
+    private val tgjuApi: TgjuMarketService = TgjuMarketService(client, health = health)
 ) : MarketDataSource {
 
-    /** The newest cross-rate table this instance downloaded (the snapshot keeps it across processes). */
-    @Volatile
-    private var lastFxTable: FxRateTable? = null
+    /** Cross rates for the derived fiats; see [FxCrossRateResolver]. */
+    private val fx = FxCrossRateResolver(fxApi)
 
     private val liveMarketDeduplicator = InFlightRequestDeduplicator<String, RemoteFetchResult>()
     private val assetHistoryDeduplicator = InFlightRequestDeduplicator<String, AssetHistoryResult>()
 
-    private fun isAssetDisabled(id: String, cfg: ir.thepoo7an.chand.model.RemoteAppConfig): Boolean {
-        if (id == "USD") return false
-        if (id in cfg.disabledAssetIds) return true
-        return cfg.assetOverrides.firstOrNull { it.id == id }?.enabled == false
-    }
+    private fun isAssetDisabled(id: String, cfg: ir.thepoo7an.chand.model.RemoteAppConfig): Boolean =
+        AssetCatalog.isDisabled(id, cfg)
 
     private fun applyAssetOverride(
         asset: MarketAsset,
@@ -84,78 +82,17 @@ class MarketRemoteDataSource(
                     val nowSec = nowMillis / 1000L
                     val from24hSec = nowSec - 24L * 3600L
 
-                val effectiveFiats = buildList {
-                    MarketPriceMapper.SUPPORTED_FIATS.forEach { spec ->
-                        if (!isAssetDisabled(spec.id, liveConfig)) {
-                            val ov = liveConfig.assetOverrides.firstOrNull { it.id == spec.id }
-                            add(
-                                spec.copy(
-                                    symbol = ov?.symbol ?: spec.symbol,
-                                    nameFa = ov?.nameFa ?: spec.nameFa,
-                                    nameEn = ov?.nameEn ?: spec.nameEn,
-                                    badge = ov?.badgeText ?: spec.badge,
-                                    accentHex = ov?.accentHex ?: spec.accentHex,
-                                    fxCode = ov?.fxCode ?: spec.fxCode
-                                )
-                            )
-                        }
-                    }
-                    liveConfig.extraAssets
-                        .filter { it.category == AssetCategory.FIAT && !isAssetDisabled(it.id, liveConfig) }
-                        .forEach { extra ->
-                            if (none { it.id == extra.id }) {
-                                add(
-                                    MarketPriceMapper.FiatSpec(
-                                        id = extra.id,
-                                        symbol = extra.symbol,
-                                        nameFa = extra.nameFa,
-                                        nameEn = extra.nameEn,
-                                        badge = extra.badgeText,
-                                        accentHex = extra.accentHex,
-                                        fxCode = extra.fxCode ?: extra.symbol
-                                    )
-                                )
-                            }
-                        }
-                }
-
-                val effectiveCryptos = buildList {
-                    MarketPriceMapper.SUPPORTED_CRYPTOS.forEach { spec ->
-                        if (!isAssetDisabled(spec.id, liveConfig)) {
-                            val ov = liveConfig.assetOverrides.firstOrNull { it.id == spec.id }
-                            add(
-                                spec.copy(
-                                    nameFa = ov?.nameFa ?: spec.nameFa,
-                                    nameEn = ov?.nameEn ?: spec.nameEn,
-                                    badge = ov?.badgeText ?: spec.badge,
-                                    accentHex = ov?.accentHex ?: spec.accentHex
-                                )
-                            )
-                        }
-                    }
-                    liveConfig.extraAssets
-                        .filter { it.category == AssetCategory.CRYPTO && !isAssetDisabled(it.id, liveConfig) }
-                        .forEach { extra ->
-                            if (none { it.id == extra.id }) {
-                                add(
-                                    MarketPriceMapper.CryptoSpec(
-                                        id = extra.id,
-                                        nameFa = extra.nameFa,
-                                        nameEn = extra.nameEn,
-                                        badge = extra.badgeText,
-                                        accentHex = extra.accentHex
-                                    )
-                                )
-                            }
-                        }
-                }
+                val effectiveFiats = AssetCatalog.fiats(liveConfig)
+                val effectiveCryptos = AssetCatalog.cryptos(liveConfig)
 
                 // Iranian exchanges only (Wallex, Bitpin, Nobitex): every USD, gold and crypto price, change,
                 // sparkline and cross-check comes from them. The one exception (owner, 2026-12-06) is the daily
                 // USD cross rate of the other fiats, below; it never touches the dollar itself.
                 val fxCodeById = effectiveFiats.associate { it.id to it.fxCode.ifBlank { it.symbol } }
-                val knownFx = bestKnownCrossRates(fxCodeById, cachedAssetsById, nowMillis)
-                val fxDeferred = asyncWithinBudget { resolveCrossRates(fxCodeById, knownFx, nowMillis) }
+                val knownFx = fx.bestKnown(fxCodeById, cachedAssetsById, nowMillis)
+                val fxDeferred = asyncWithinBudget { fx.resolve(fxCodeById, knownFx, nowMillis) }
+                // One call for the whole TGJU board; the five coin rows are read out of it below.
+                val tgjuCoinsDeferred = asyncWithinBudget { tgjuApi.fetchCoinQuotes(nowMillis) }
                 val wallexDeferred = asyncWithinBudget { fetchWallexQuotes(nowMillis) }
                 val bitpinDeferred = asyncWithinBudget { fetchBitpinQuotes(nowMillis) }
                 // Nobitex USDT/Toman comes from the `usdt-rls` row of the one /market/stats call (its `latest` is
@@ -211,6 +148,14 @@ class MarketRemoteDataSource(
                 val wallex = wallexDeferred.awaitBy(quotesDeadlineNanos, emptyMap(), "Wallex quotes")
                 val bitpin = bitpinDeferred.awaitBy(quotesDeadlineNanos, emptyMap(), "Bitpin quotes")
                 val nobitexStats = nobitexStatsDeferred.awaitBy(quotesDeadlineNanos, emptyMap(), "Nobitex stats")
+                // The coin board is a **quote** source, so it is awaited with the quotes, not after the extras:
+                // waiting for a slow sparkline or a hanging cross-rate mirror first would spend the quotes
+                // deadline and cancel the coins before they were ever awaited (CI caught exactly that).
+                val tgjuCoins = tgjuCoinsDeferred.awaitBy(
+                    quotesDeadlineNanos,
+                    emptyMap<String, TgjuMarketService.CoinQuote>(),
+                    "TGJU coin quotes"
+                )
                 val nobitexUsdt: Pair<Double, Long>? = nobitexUsdtFromStats(nobitexStats)
                 val usdtSpark = usdtSparkDeferred.awaitBy(extrasDeadlineNanos, emptyList(), "USDT sparkline").map { it.priceToman }
                 val btcSpark = btcSparkDeferred.awaitBy(extrasDeadlineNanos, emptyList(), "BTC sparkline").map { it.priceToman }
@@ -219,6 +164,18 @@ class MarketRemoteDataSource(
                 val fxTable = fxDeferred.awaitBy(extrasDeadlineNanos, knownFx, "FX cross rates")
 
                 val oilBatch = OilApiService.EMPTY_BATCH
+                val gathered = Gathered(
+                    wallex = wallex,
+                    bitpin = bitpin,
+                    nobitexStats = nobitexStats,
+                    nobitexUsdt = nobitexUsdt,
+                    tgjuCoins = tgjuCoins,
+                    usdtSpark = usdtSpark,
+                    btcSpark = btcSpark,
+                    ethSpark = ethSpark,
+                    fxTable = fxTable,
+                    oilBatch = oilBatch
+                )
 
                 val activeSources = mutableListOf<String>()
                 if (wallex.isNotEmpty()) activeSources.add("Wallex")
@@ -263,10 +220,6 @@ class MarketRemoteDataSource(
                 )
 
                 val usdToman = resolvedUsd.usdToman
-                val usdtToman = resolvedUsd.usdtToman
-                val usdChangePct = resolvedUsd.usdChangePct
-                val usdChangeToman = resolvedUsd.usdChangeToman
-                val usdtChangePct = resolvedUsd.usdtChangePct
 
                 // USD's live rate is derived from the Iranian free-market USDT/TMN median, so its
                 // sparkline uses the real exchange USDT/TMN candle curve scaled to the current USD rate.
@@ -276,146 +229,16 @@ class MarketRemoteDataSource(
                     emptyList()
                 }
 
-                val assets = mutableListOf<MarketAsset>()
-
-                val cachedUsdFetchMillis = cachedAssetsById["USD"]
-                    ?.let { it.fetchedAtMillis.takeIf { ts -> ts > 0L } ?: it.updatedAtMillis }
-                    ?: 0L
-                val usdEffectiveFetchMillis = when (resolvedUsd.rateBasis) {
-                    TomanRateBasis.CACHED_USD_ANCHOR -> cachedUsdFetchMillis
-                    TomanRateBasis.OFFLINE_REFERENCE -> 0L
-                    else -> fetchDoneMillis
-                }
-
-                assets.add(
-                    MarketAsset(
-                        id = "USD",
-                        symbol = "USD",
-                        nameFa = "دلار آمریکا",
-                        nameEn = "US Dollar",
-                        category = AssetCategory.FIAT,
-                        badgeText = "🇺🇸",
-                        accentHex = 0xFF10B981,
-                        priceToman = usdToman,
-                        priceUsd = 1.0,
-                        change24hPercent = usdChangePct,
-                        change24hToman = usdChangeToman,
-                        high24hToman = null,
-                        low24hToman = null,
-                        sparkline = usdRealSpark,
-                        sourceLabel = resolvedUsd.usdSourceLabel,
-                        updatedAtMillis = usdEffectiveFetchMillis,
-                        freshness = resolvedUsd.usdFreshness,
-                        sourceTimestampMillis = resolvedUsd.usdSourceTimestampMillis,
-                        fetchedAtMillis = usdEffectiveFetchMillis,
-                        disputed = resolvedUsd.usdDisputed,
-                        singleSource = resolvedUsd.usdSingleSource,
-                        isCalculatedPrice = resolvedUsd.usdIsCalculated,
-                        candidates = resolvedUsd.usdCandidates
-                    )
-                )
-
-                effectiveFiats.forEach { spec ->
-                    // Derived from the dollar and the daily cross rate; without a usable rate the row keeps its
-                    // last stored price, marked cached.
-                    val derived = fxTable?.let { table ->
-                        FiatPriceMapper.mapDerivedFiat(
-                            spec = spec,
-                            resolvedUsd = resolvedUsd,
-                            table = table,
-                            usdSpark = usdtSpark,
-                            nowMillis = fetchDoneMillis,
-                            usdFetchedAtMillis = usdEffectiveFetchMillis
-                        )
-                    }
-                    if (derived != null) {
-                        assets.add(derived)
-                        return@forEach
-                    }
-                    cachedAssetsById[spec.id]
-                        ?.takeIf { it.category == AssetCategory.FIAT && it.priceToman > 0.0 && it.freshness != DataFreshness.UNAVAILABLE }
-                        ?.copy(freshness = DataFreshness.CACHED)
-                        ?.let { assets.add(applyAssetOverride(it, liveConfig)) }
-                }
-
-                val goldToken = resolveGoldTokenQuote(nobitexStats, bitpin)
-                val mappedGolds = MarketPriceMapper.mapGoldAssets(
-                    usdToman = usdToman,
-                    usdChangePct = usdChangePct,
-                    usdBasisFreshness = resolvedUsd.usdFreshness,
-                    usdSourceTimestampMillis = resolvedUsd.usdSourceTimestampMillis,
-                    paxgQuote = goldToken.first,
+                val assets = buildLiveAssets(
+                    gathered = gathered,
+                    resolvedUsd = resolvedUsd,
+                    usdRealSpark = usdRealSpark,
+                    effectiveFiats = effectiveFiats,
+                    effectiveCryptos = effectiveCryptos,
                     cachedAssetsById = cachedAssetsById,
-                    nowMillis = fetchDoneMillis,
-                    paxgSourceName = goldToken.second
-                ).filterNot { isAssetDisabled(it.id, liveConfig) }
-                    .map { applyAssetOverride(it, liveConfig) }
-                assets.addAll(mappedGolds)
-
-                // Each exchange's own USDT/Toman, only for the last-resort ASSET/TMN ÷ USDT/TMN dollar price.
-                val usdtTomanBySource = buildMap {
-                    wallex["USDT"]?.priceToman?.let { put("Wallex", it) }
-                    bitpin["USDT"]?.priceToman?.let { put("Bitpin", it) }
-                    (nobitexStats["USDT"]?.priceToman ?: nobitexUsdt?.first)?.let { put("Nobitex", it) }
-                }
-                val failedCryptoSources = buildList {
-                    if (wallexFailed) add("Wallex")
-                    if (bitpinFailed) add("Bitpin")
-                    if (nobitexStatsFailed) add("Nobitex")
-                }
-
-                effectiveCryptos.forEach { spec ->
-                    val sparkInput = when (spec.id) {
-                        "USDT" -> usdtSpark
-                        "BTC" -> btcSpark
-                        "ETH" -> ethSpark
-                        else -> emptyList()
-                    }
-                    val mapped = MarketPriceMapper.mapCryptoAsset(
-                        spec = spec,
-                        usdtToman = usdtToman,
-                        usdtChangePct = usdtChangePct,
-                        wallex = wallex[spec.id],
-                        bitpin = bitpin[spec.id],
-                        nobitexUsdtToman = nobitexUsdt?.first,
-                        sparkInput = sparkInput,
-                        nowMillis = fetchDoneMillis,
-                        usdtBasisFreshness = resolvedUsd.usdtFreshness,
-                        usdtSourceTimestampMillis = resolvedUsd.usdtSourceTimestampMillis,
-                        nobitexTimestampMillis = nobitexUsdt?.second ?: 0L,
-                        wallexFailed = wallexFailed,
-                        bitpinFailed = bitpinFailed,
-                        nobitexFailed = nobitexFailed,
-                        usdtBasisSourceLabel = resolvedUsd.usdtSourceLabel,
-                        usdtBasisIsCalculated = resolvedUsd.usdtIsCalculated,
-                        usdtBasisCandidates = resolvedUsd.usdtCandidates,
-                        nobitex = nobitexStats[spec.id],
-                        nobitexStatsFailed = nobitexStatsFailed,
-                        usdtTomanBySource = usdtTomanBySource
-                    ) ?: CryptoPriceMapper.unavailableCryptoAsset(
-                        // No Iranian exchange priced this asset this refresh: keep the row as cached /
-                        // unavailable instead of letting it vanish from the list.
-                        spec = spec,
-                        cached = cachedAssetsById[spec.id],
-                        nowMillis = fetchDoneMillis,
-                        failedSources = failedCryptoSources
-                    )
-                    assets.add(mapped)
-                }
-
-                val effectiveOilSpecs = MarketPriceMapper.SUPPORTED_OILS
-                    .filterNot { isAssetDisabled(it.id, liveConfig) }
-                if (effectiveOilSpecs.isNotEmpty()) {
-                    val mappedOils = MarketPriceMapper.mapOilAssets(
-                        specs = effectiveOilSpecs,
-                        batch = oilBatch,
-                        usdToman = usdToman,
-                        usdBasisFreshness = resolvedUsd.usdFreshness,
-                        cachedAssetsById = cachedAssetsById,
-                        nowMillis = fetchDoneMillis
-                    ).map { applyAssetOverride(it, liveConfig) }
-                    assets.addAll(mappedOils)
-                }
+                    liveConfig = liveConfig,
+                    fetchDoneMillis = fetchDoneMillis
+                )
 
                 val resultFreshness = when {
                     assets.any { it.freshness == DataFreshness.LIVE } -> DataFreshness.LIVE
@@ -454,6 +277,193 @@ class MarketRemoteDataSource(
     }
 
     /**
+     * The rows one refresh publishes, from what the providers answered plus the cached row for anything they
+     * did not: the dollar, the derived fiats, gold (with the TGJU coin override), crypto and oil.
+     *
+     * Nothing here touches the network or the clock; it is the mapping half of a refresh, kept apart from the
+     * gathering half so a rule ("a fiat without a cross rate keeps its stored price, marked cached") can be
+     * read without the fan-out above it.
+     */
+    private fun buildLiveAssets(
+        gathered: Gathered,
+        resolvedUsd: MarketPriceMapper.ResolvedUsdRate,
+        usdRealSpark: List<Double>,
+        effectiveFiats: List<MarketPriceMapper.FiatSpec>,
+        effectiveCryptos: List<MarketPriceMapper.CryptoSpec>,
+        cachedAssetsById: Map<String, MarketAsset>,
+        liveConfig: ir.thepoo7an.chand.model.RemoteAppConfig,
+        fetchDoneMillis: Long
+    ): List<MarketAsset> {
+        val usdToman = resolvedUsd.usdToman
+        val usdtToman = resolvedUsd.usdtToman
+        val usdChangePct = resolvedUsd.usdChangePct
+        val usdChangeToman = resolvedUsd.usdChangeToman
+        val usdtChangePct = resolvedUsd.usdtChangePct
+        // A source that answered with nothing is a failed source, exactly as the refresh records it above.
+        val wallexFailed = gathered.wallex.isEmpty()
+        val bitpinFailed = gathered.bitpin.isEmpty()
+        val nobitexFailed = gathered.nobitexUsdt == null
+        val nobitexStatsFailed = gathered.nobitexStats.isEmpty()
+        val assets = mutableListOf<MarketAsset>()
+
+        val cachedUsdFetchMillis = cachedAssetsById["USD"]
+            ?.let { it.fetchedAtMillis.takeIf { ts -> ts > 0L } ?: it.updatedAtMillis }
+            ?: 0L
+        val usdEffectiveFetchMillis = when (resolvedUsd.rateBasis) {
+            TomanRateBasis.CACHED_USD_ANCHOR -> cachedUsdFetchMillis
+            TomanRateBasis.OFFLINE_REFERENCE -> 0L
+            else -> fetchDoneMillis
+        }
+
+        assets.add(
+            MarketAsset(
+                id = "USD",
+                symbol = "USD",
+                nameFa = "دلار آمریکا",
+                nameEn = "US Dollar",
+                category = AssetCategory.FIAT,
+                badgeText = "🇺🇸",
+                accentHex = 0xFF10B981,
+                priceToman = usdToman,
+                priceUsd = 1.0,
+                change24hPercent = usdChangePct,
+                change24hToman = usdChangeToman,
+                high24hToman = null,
+                low24hToman = null,
+                sparkline = usdRealSpark,
+                sourceLabel = resolvedUsd.usdSourceLabel,
+                updatedAtMillis = usdEffectiveFetchMillis,
+                freshness = resolvedUsd.usdFreshness,
+                sourceTimestampMillis = resolvedUsd.usdSourceTimestampMillis,
+                fetchedAtMillis = usdEffectiveFetchMillis,
+                disputed = resolvedUsd.usdDisputed,
+                singleSource = resolvedUsd.usdSingleSource,
+                isCalculatedPrice = resolvedUsd.usdIsCalculated,
+                candidates = resolvedUsd.usdCandidates
+            )
+        )
+
+        effectiveFiats.forEach { spec ->
+            // Derived from the dollar and the daily cross rate; without a usable rate the row keeps its
+            // last stored price, marked cached.
+            val derived = gathered.fxTable?.let { table ->
+                FiatPriceMapper.mapDerivedFiat(
+                    spec = spec,
+                    resolvedUsd = resolvedUsd,
+                    table = table,
+                    usdSpark = gathered.usdtSpark,
+                    nowMillis = fetchDoneMillis,
+                    usdFetchedAtMillis = usdEffectiveFetchMillis
+                )
+            }
+            if (derived != null) {
+                assets.add(derived)
+                return@forEach
+            }
+            cachedAssetsById[spec.id]
+                ?.takeIf { it.category == AssetCategory.FIAT && it.priceToman > 0.0 && it.freshness != DataFreshness.UNAVAILABLE }
+                ?.copy(freshness = DataFreshness.CACHED)
+                ?.let { assets.add(applyAssetOverride(it, liveConfig)) }
+        }
+
+        val goldToken = resolveGoldTokenQuote(gathered.nobitexStats, gathered.bitpin)
+        val mappedGolds = MarketPriceMapper.mapGoldAssets(
+            usdToman = usdToman,
+            usdChangePct = usdChangePct,
+            usdBasisFreshness = resolvedUsd.usdFreshness,
+            usdSourceTimestampMillis = resolvedUsd.usdSourceTimestampMillis,
+            paxgQuote = goldToken.first,
+            cachedAssetsById = cachedAssetsById,
+            nowMillis = fetchDoneMillis,
+            paxgSourceName = goldToken.second
+        ).filterNot { isAssetDisabled(it.id, liveConfig) }
+            .map { applyAssetOverride(it, liveConfig) }
+        // Coins are not traded on any Iranian exchange, so the published TGJU market price replaces the
+        // PAXG×weight derivation whenever it is present and plausible (see TgjuCoinOverrides).
+        assets.addAll(TgjuCoinOverrides.apply(mappedGolds, gathered.tgjuCoins, fetchDoneMillis))
+
+        // Each exchange's own USDT/Toman, only for the last-resort ASSET/TMN ÷ USDT/TMN dollar price.
+        val usdtTomanBySource = buildMap {
+            gathered.wallex["USDT"]?.priceToman?.let { put("Wallex", it) }
+            gathered.bitpin["USDT"]?.priceToman?.let { put("Bitpin", it) }
+            (gathered.nobitexStats["USDT"]?.priceToman ?: gathered.nobitexUsdt?.first)?.let { put("Nobitex", it) }
+        }
+        val failedCryptoSources = buildList {
+            if (wallexFailed) add("Wallex")
+            if (bitpinFailed) add("Bitpin")
+            if (nobitexStatsFailed) add("Nobitex")
+        }
+
+        effectiveCryptos.forEach { spec ->
+            val sparkInput = when (spec.id) {
+                "USDT" -> gathered.usdtSpark
+                "BTC" -> gathered.btcSpark
+                "ETH" -> gathered.ethSpark
+                else -> emptyList()
+            }
+            val mapped = MarketPriceMapper.mapCryptoAsset(
+                spec = spec,
+                usdtToman = usdtToman,
+                usdtChangePct = usdtChangePct,
+                wallex = gathered.wallex[spec.id],
+                bitpin = gathered.bitpin[spec.id],
+                nobitexUsdtToman = gathered.nobitexUsdt?.first,
+                sparkInput = sparkInput,
+                nowMillis = fetchDoneMillis,
+                usdtBasisFreshness = resolvedUsd.usdtFreshness,
+                usdtSourceTimestampMillis = resolvedUsd.usdtSourceTimestampMillis,
+                nobitexTimestampMillis = gathered.nobitexUsdt?.second ?: 0L,
+                wallexFailed = wallexFailed,
+                bitpinFailed = bitpinFailed,
+                nobitexFailed = nobitexFailed,
+                usdtBasisSourceLabel = resolvedUsd.usdtSourceLabel,
+                usdtBasisIsCalculated = resolvedUsd.usdtIsCalculated,
+                usdtBasisCandidates = resolvedUsd.usdtCandidates,
+                nobitex = gathered.nobitexStats[spec.id],
+                nobitexStatsFailed = nobitexStatsFailed,
+                usdtTomanBySource = usdtTomanBySource
+            ) ?: CryptoPriceMapper.unavailableCryptoAsset(
+                // No Iranian exchange priced this asset this refresh: keep the row as cached /
+                // unavailable instead of letting it vanish from the list.
+                spec = spec,
+                cached = cachedAssetsById[spec.id],
+                nowMillis = fetchDoneMillis,
+                failedSources = failedCryptoSources
+            )
+            assets.add(mapped)
+        }
+
+        val effectiveOilSpecs = MarketPriceMapper.SUPPORTED_OILS
+            .filterNot { isAssetDisabled(it.id, liveConfig) }
+        if (effectiveOilSpecs.isNotEmpty()) {
+            val mappedOils = MarketPriceMapper.mapOilAssets(
+                specs = effectiveOilSpecs,
+                batch = gathered.oilBatch,
+                usdToman = usdToman,
+                usdBasisFreshness = resolvedUsd.usdFreshness,
+                cachedAssetsById = cachedAssetsById,
+                nowMillis = fetchDoneMillis
+            ).map { applyAssetOverride(it, liveConfig) }
+            assets.addAll(mappedOils)
+        }
+        return assets
+    }
+
+    /** What one refresh got back from the providers, before any of it is mapped onto assets. */
+    private class Gathered(
+        val wallex: Map<String, ExchangeQuote>,
+        val bitpin: Map<String, ExchangeQuote>,
+        val nobitexStats: Map<String, ExchangeQuote>,
+        val nobitexUsdt: Pair<Double, Long>?,
+        val tgjuCoins: Map<String, TgjuMarketService.CoinQuote>,
+        val usdtSpark: List<Double>,
+        val btcSpark: List<Double>,
+        val ethSpark: List<Double>,
+        val fxTable: FxRateTable?,
+        val oilBatch: OilApiService.OilMarketBatch
+    )
+
+    /**
      * The value of this request if it finishes by [deadlineNanos] (a [System.nanoTime] instant); otherwise
      * the request is cancelled and [fallback] - the same "nothing from this source" value a failure gives -
      * is used. A request that already finished is always used, even past the deadline. A provider request cut
@@ -483,6 +493,9 @@ class MarketRemoteDataSource(
      * - Other fiats (EUR, AED, …): their price is derived from the dollar, so their history is the same
      *   USDT/TMN candles divided by the cross rate published for each candle's day (owner exception
      *   2026-12-06). A candle older than the oldest cross rate fetched is dropped, never invented.
+     * - Gold coins (COIN_*): TGJU's daily archive, which is the only Iranian source that publishes them. It is
+     *   daily, so a 24H request deliberately returns nothing and the repository keeps the recorded device
+     *   samples for that range.
      * - Other asset classes have no remote history provider; the repository overlays any recorded device
      *   observations for 24H.
      */
@@ -501,6 +514,8 @@ class MarketRemoteDataSource(
                         tomanPairHistory("USDT", AssetCategory.FIAT, range, nowMillis, sourceSuffix = " (USDT)")
                     asset.category == AssetCategory.FIAT ->
                         derivedFiatHistory(asset, range, nowMillis)
+                    asset.category == AssetCategory.GOLD && TgjuCoinOverrides.isTgjuAsset(asset.id) ->
+                        tgjuCoinHistory(asset, range, nowMillis)
                     else -> emptyHistory()
                 }
             } catch (ce: CancellationException) {
@@ -514,75 +529,42 @@ class MarketRemoteDataSource(
 
     private fun emptyHistory() = AssetHistoryResult(points = emptyList(), sourceLabel = "", isRealData = false)
 
-    // ------------------------------------------------------------------ derived fiat (cross rates)
-
-    /** Every fiat code the app may derive (built-ins + live-config extras), so one dated file serves all. */
-    private fun allFxCodes(): Set<String> {
-        val cfg = LiveConfigRegistry.currentConfig()
-        return buildSet {
-            MarketPriceMapper.SUPPORTED_FIATS.forEach { add((cfg.assetOverrides.firstOrNull { o -> o.id == it.id }?.fxCode ?: it.fxCode).uppercase()) }
-            cfg.extraAssets.filter { it.category == AssetCategory.FIAT }.forEach { add((it.fxCode ?: it.symbol).uppercase()) }
-        }
-    }
-
-    private fun fxCodeFor(asset: MarketAsset): String {
-        val cfg = LiveConfigRegistry.currentConfig()
-        cfg.assetOverrides.firstOrNull { it.id == asset.id }?.fxCode?.let { return it.uppercase() }
-        MarketPriceMapper.SUPPORTED_FIATS.firstOrNull { it.id == asset.id }?.let { return it.fxCode.uppercase() }
-        cfg.extraAssets.firstOrNull { it.id == asset.id }?.fxCode?.let { return it.uppercase() }
-        return asset.symbol.uppercase()
-    }
-
-    /** The newest table known without the network: this instance's memo or the stored snapshot. */
-    private fun bestKnownCrossRates(
-        codeById: Map<String, String>,
-        cachedAssetsById: Map<String, MarketAsset>,
-        nowMillis: Long
-    ): FxRateTable? {
-        val memo = lastFxTable?.takeIf { nowMillis - it.dateMillis <= FiatCrossRates.MAX_CACHED_RATE_AGE_MILLIS }
-        val stored = FiatCrossRates.tableFromCachedAssets(cachedAssetsById, codeById, nowMillis)
-        return listOfNotNull(memo, stored).maxWithOrNull(compareBy<FxRateTable>({ it.date }, { it.fetchedAtMillis }))
-    }
-
     /**
-     * Cross rates for this refresh: the known table while it is younger than
-     * [FiatCrossRates.REFRESH_INTERVAL_MILLIS]; otherwise the primary mirror, then the fallback
-     * ([ForeignFxCrossRateService.fetchUsdTable]); when both fail, the known table (any age up to
-     * [FiatCrossRates.MAX_CACHED_RATE_AGE_MILLIS]). The previous day's table is attached for the 24h change.
+     * Gold coins: TGJU's daily archive. Fewer than two points is not a chart, so the caller's device samples
+     * stay in place; the live quote is appended as the last point so the line ends on the price on screen.
      */
-    private suspend fun resolveCrossRates(
-        codeById: Map<String, String>,
-        known: FxRateTable?,
+    private suspend fun tgjuCoinHistory(
+        asset: MarketAsset,
+        range: TimeRange,
         nowMillis: Long
-    ): FxRateTable? {
-        val wanted = codeById.values.map { it.uppercase() }.toSet()
-        if (wanted.isEmpty()) return known
-        val covers = known != null && wanted.count { it in known.unitsPerUsd } * 2 >= wanted.size
-        if (covers && FiatCrossRates.isFreshEnough(known, nowMillis)) return known
-        val latest = fxApi.fetchUsdTable(ForeignFxCrossRateService.LATEST, wanted) ?: return known
-        val latestDay = FiatCrossRates.epochDayOf(latest.date) ?: return known
-        val prevDate = FiatCrossRates.dateOfEpochDay(latestDay - 1L)
-        val previous = when {
-            known != null && known.date == latest.date && known.previous?.date == prevDate -> known.previous
-            known != null && known.date == prevDate -> known.copy(previous = null)
-            else -> fxApi.fetchUsdTable(prevDate, wanted, tracked = false)
+    ): AssetHistoryResult {
+        val points = runCatching { tgjuApi.fetchCoinSeries(asset.id, range, asset.category) }
+            .getOrElse { emptyList() }
+        if (points.size < 2) return emptyHistory()
+        val ended = if (asset.priceToman > 0.0 && points.last().priceToman != asset.priceToman) {
+            points + AssetHistoryPoint(nowMillis / 1000L, asset.priceToman)
+        } else {
+            points
         }
-        val table = latest.copy(previous = previous)
-        lastFxTable = table
-        return table
+        return AssetHistoryResult(
+            points = ended,
+            sourceLabel = TgjuCoinOverrides.SOURCE_LABEL,
+            isRealData = true
+        )
     }
+
+    // ------------------------------------------------------------------ derived fiat (cross rates)
+    // The codes, the known table and the refresh live in FxCrossRateResolver; the history below uses them.
 
     /**
      * History of a derived fiat: the dollar's USDT/TMN candles (Wallex, else Bitpin, else Nobitex) divided by
      * the cross rate published for each candle's UTC day (weekly samples for 1Y). Days are fetched once per
-     * process ([DATED_FX_CACHE]). Empty when the cross rates or the dollar history are unavailable.
+     * process (see [FxCrossRateResolver]). Empty when the cross rates or the dollar history are unavailable.
      */
     private suspend fun derivedFiatHistory(asset: MarketAsset, range: TimeRange, nowMillis: Long): AssetHistoryResult {
-        val code = fxCodeFor(asset)
-        val wanted = allFxCodes() + code
-        val latest = lastFxTable?.takeIf { FiatCrossRates.isFreshEnough(it, nowMillis) && code in it.unitsPerUsd }
-            ?: fxApi.fetchUsdTable(ForeignFxCrossRateService.LATEST, wanted, tracked = false)
-            ?: return emptyHistory()
+        val code = fx.codeFor(asset)
+        val wanted = fx.allFxCodes() + code
+        val latest = fx.latestFor(code, wanted, nowMillis) ?: return emptyHistory()
         if (code !in latest.unitsPerUsd) return emptyHistory()
         val usd = tomanPairHistory("USDT", AssetCategory.FIAT, range, nowMillis)
         if (usd.points.size < 2) return emptyHistory()
@@ -596,18 +578,7 @@ class MarketRemoteDataSource(
                 d += step
             }
         }
-        val semaphore = Semaphore(HISTORY_FX_PARALLELISM)
-        val dated = coroutineScope {
-            days.map { day ->
-                async {
-                    val date = FiatCrossRates.dateOfEpochDay(day)
-                    DATED_FX_CACHE[date]?.let { return@async it }
-                    semaphore.withPermit {
-                        fxApi.fetchUsdTable(date, wanted, tracked = false)
-                    }?.also { table -> rememberDated(table) }
-                }
-            }.awaitAll()
-        }
+        val dated = fx.datedTables(days, wanted)
         val byDay = java.util.TreeMap<Long, Double>()
         (dated.filterNotNull() + latest).forEach { table ->
             val day = FiatCrossRates.epochDayOf(table.date) ?: return@forEach
@@ -748,16 +719,6 @@ class MarketRemoteDataSource(
 
         /** Most cross-rate days one chart may ask for (1M daily = 31, 1Y weekly = 53). */
         private const val MAX_HISTORY_FX_DAYS = 60
-        private const val HISTORY_FX_PARALLELISM = 6
-        private const val MAX_DATED_FX_ENTRIES = 400
-
-        /** Past days never change: a fetched dated table is kept for the life of the process. */
-        private val DATED_FX_CACHE = java.util.concurrent.ConcurrentHashMap<String, FxRateTable>()
-
-        private fun rememberDated(table: FxRateTable) {
-            if (DATED_FX_CACHE.size >= MAX_DATED_FX_ENTRIES) DATED_FX_CACHE.clear()
-            DATED_FX_CACHE[table.date] = table
-        }
 
         /**
          * Nobitex's USDT/Toman `(priceToman, observedAtMillis)` from its `/market/stats` quotes: the `usdt-rls`

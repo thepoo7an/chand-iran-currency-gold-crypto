@@ -2,6 +2,13 @@ name: CI
 
 on:
   pull_request:
+  # A merge is the one push that never had a test run of its own: pull_request checks ran on the merge base,
+  # so a semantic conflict that only appears on main went unnoticed. Running on main closes that gap, and
+  # `scripts/apply-branch-protection.sh` makes this job a required check.
+  push:
+    branches:
+      - main
+      - master
   workflow_dispatch:
 
 permissions:
@@ -15,10 +22,16 @@ jobs:
   ci:
     name: Test, Lint & Build Debug + Release APK
     runs-on: ubuntu-latest
+    # A wedged runner once sat in the test step for an hour with no log; the cap turns that into a fast,
+    # visible failure. A full green run takes 5-25 minutes.
+    timeout-minutes: 45
 
     steps:
       - name: Checkout repository
         uses: actions/checkout@v7
+        with:
+          # Nothing after the checkout needs the job token; keep it out of .git/config.
+          persist-credentials: false
 
       # A commit authored where the POSIX executable bit is not tracked (Windows, a web editor, an
       # archive upload) silently turns `./gradlew` into a 644 file, and every Gradle step then dies
@@ -57,6 +70,11 @@ jobs:
       # on the first real release.
       - name: Run publish policy self-tests
         run: bash scripts/test-publish-policy.sh
+
+      # The release body names its baseline tag; the regression this covers shipped a body that compared
+      # against a throwaway `test-build-*` pre-release.
+      - name: Run release notes self-tests
+        run: bash scripts/test-release-notes.sh
 
       - name: Prepare debug keystore
         run: |
@@ -106,26 +124,71 @@ jobs:
           set -o pipefail
           ./gradlew :app:testGithubDebugUnitTest --stacktrace 2>&1 | tee "$RUNNER_TEMP/gradle-tests.log"
 
+      # A wedged Gradle test worker is an infrastructure failure, not a test failure: roughly one run in
+      # three, in a different class each time (ChandAppRobolectricTest, BitpinTickersContractTest, ...),
+      # the task sits until its own timeout. Retry once - and **only** when the log says the task timed out,
+      # so an assertion or a compile error still fails the job on the first attempt.
+      - name: Retry the suite once if the worker timed out
+        id: unit_tests_retry
+        if: steps.unit_tests.outcome == 'failure'
+        continue-on-error: true
+        run: |
+          if ! grep -q "Timeout has been exceeded" "$RUNNER_TEMP/gradle-tests.log"; then
+            echo "The first attempt did not time out; not retrying."
+            exit 0
+          fi
+          set -o pipefail
+          ./gradlew :app:testGithubDebugUnitTest --stacktrace 2>&1 | tee "$RUNNER_TEMP/gradle-tests-retry.log"
+
       # Raw job logs are not always retrievable through the API; surface the actionable
       # compiler/test errors as annotations so a failure is diagnosable from the PR page.
       - name: Summarise test failures as annotations
-        if: steps.unit_tests.outcome == 'failure'
+        if: steps.unit_tests.outcome == 'failure' && steps.unit_tests_retry.outcome == 'failure'
         run: |
-          # JUnit XML carries the assertion message/stack, which Gradle's console summary omits.
-          for x in app/build/test-results/testGithubDebugUnitTest/TEST-*.xml; do
+          RESULTS=app/build/test-results/testGithubDebugUnitTest
+          LOG="$RUNNER_TEMP/gradle-tests.log"
+          if [ -f "$RUNNER_TEMP/gradle-tests-retry.log" ]; then LOG="$RUNNER_TEMP/gradle-tests-retry.log"; fi
+          # `<error>` is a test that threw (NoClassDefFoundError, a missing mock, a timeout) - as much a
+          # failure as `<failure>`, and the three dependency bumps that failed in November were all this:
+          # the build died before a single test with an empty annotation list to show for it.
+          ANNOTATED=0
+          for x in "$RESULTS"/TEST-*.xml; do
             [ -f "$x" ] || continue
             awk '/<testcase / { if (match($0, /name="[^"]*"/)) n = substr($0, RSTART + 6, RLENGTH - 7) }
-                 /<failure /  { if (match($0, /message="[^"]*"/)) {
+                 (index($0, "<failure ") || index($0, "<error ")) { if (match($0, /message="[^"]*"/)) {
                                   m = substr($0, RSTART + 9, RLENGTH - 10)
                                   gsub(/[\r\n]+/, " ", m)
                                   print n " :: " m } }' "$x"
           done | head -8 | cut -c1-1200 | sed 's/%/%25/g' | sed 's/^/::error::/'
+          if grep -qE "<(failure|error) " "$RESULTS"/TEST-*.xml 2>/dev/null; then ANNOTATED=1; fi
+
           # The message alone is often "java.lang.AssertionError"; the first frames say where and why.
-          for x in app/build/test-results/testGithubDebugUnitTest/TEST-*.xml; do
+          for x in "$RESULTS"/TEST-*.xml; do
             [ -f "$x" ] || continue
-            awk '/<failure / { inside = 1; next } /<\/failure>/ { inside = 0 } inside && match($0, /^[[:space:]]*at /) && frames < 4 { print; frames++ }' "$x"
+            awk 'index($0, "<failure ") || index($0, "<error ") { inside = 1; next }
+                 index($0, "</failure>") || index($0, "</error>") { inside = 0 }
+                 inside && match($0, /^[[:space:]]*at /) && frames < 4 { print; frames++ }' "$x"
           done | head -12 | cut -c1-400 | sed 's/%/%25/g' | sed 's/^/::error::/'
-          grep -E "^e: " "$RUNNER_TEMP/gradle-tests.log" | head -3 | sed 's/%/%25/g' | sed 's/^/::error::/'
+
+          grep -E "^e: " "$LOG" | head -3 | sed 's/%/%25/g' | sed 's/^/::error::/'
+          if grep -qE "^e: " "$LOG" 2>/dev/null; then ANNOTATED=1; fi
+
+          # No XML and no compiler error means the build never reached the tests: Gradle stopped while
+          # configuring (an unresolvable plugin or dependency, an incompatible compileSdk). Its own message
+          # is the only useful thing here, so print that instead of an empty list.
+          if [ "$ANNOTATED" = 0 ]; then
+            echo "::error::No test ran: Gradle stopped before the test task. What went wrong:"
+            awk '/^\* What went wrong:/{ f = 1; next } f && /^\* /{ f = 0 } f && NF' "$LOG" 2>/dev/null \
+              | head -10 | cut -c1-600 | sed 's/%/%25/g' | sed 's/^/::error::/'
+          fi
+
+          # A test that hung is not an assertion failure: no XML exists for it. The last test Gradle STARTED
+          # is the one that never finished, so name it.
+          echo "::error::Last tests started (the last one is where the run stopped):"
+          grep -E "> Starting test|> Running test|Test > .* STARTED" "$LOG" | tail -5 \
+            | sed 's/%/%25/g' | sed 's/^/::error::/'
+          echo "::error::Tail of the Gradle test log:"
+          tail -n 15 "$LOG" | sed 's/%/%25/g' | sed 's/^/::error::/'
           exit 1
 
       # The store flavor has its own tests (src/testStore); the shared suite already ran above on the

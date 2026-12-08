@@ -1,6 +1,7 @@
 package ir.thepoo7an.chand.network
 
 import android.util.Base64
+import ir.thepoo7an.chand.BuildConfig
 import ir.thepoo7an.chand.util.AppLog
 import java.security.KeyFactory
 import java.security.Signature
@@ -37,6 +38,13 @@ sealed class LiveConfigSignatureCheck {
  *
  * `scripts/live_config_canonical.py` implements the exact same rules for the signing tooling, and
  * `LiveConfigSignatureTest` cross-checks this implementation against the committed config file.
+ *
+ * **Release builds are fail-closed.** The live config carries endpoints, kill switches and minimum app
+ * versions, so unsigned-and-therefore-unauthenticated JSON must not be able to change them on a shipped
+ * build: in a `release` build a missing signature or a missing trust store is [LiveConfigSignatureCheck.Invalid]
+ * (a fork that ships without keys therefore loses the remote config, loudly, instead of silently trusting
+ * the network). Debug builds keep the lenient behaviour so the signing tooling and forks stay usable; a
+ * caller can always state the policy explicitly through [verify]'s `requireTrustedSignature`.
  */
 object LiveConfigSignature {
 
@@ -77,9 +85,13 @@ object LiveConfigSignature {
             .toString()
     }
 
+    /** True when this build must reject an unsigned live config (release builds; see the class note). */
+    val requiresTrustedSignature: Boolean get() = BuildConfig.BUILD_TYPE == "release"
+
     fun verify(
         rawJson: String,
-        trustedKeys: Map<String, String>
+        trustedKeys: Map<String, String>,
+        requireTrustedSignature: Boolean = requiresTrustedSignature
     ): LiveConfigSignatureCheck {
         val root = runCatching { json.parseToJsonElement(rawJson.trim()) }.getOrNull() as? JsonObject
             ?: return LiveConfigSignatureCheck.Invalid("invalid_json")
@@ -87,10 +99,21 @@ object LiveConfigSignature {
         val signatureB64 = root.stringMember(SIGNATURE_FIELD)
         val keyId = root.stringMember(KEY_ID_FIELD)
         if (signatureB64.isNullOrBlank() || keyId.isNullOrBlank()) {
-            return LiveConfigSignatureCheck.Unsigned
+            return if (requireTrustedSignature) {
+                LiveConfigSignatureCheck.Invalid("missing_signature")
+            } else {
+                LiveConfigSignatureCheck.Unsigned
+            }
         }
-        // No configured trust store means the build opted out of signature enforcement.
-        if (trustedKeys.isEmpty()) return LiveConfigSignatureCheck.Unsigned
+        // A release build is only allowed to trust a config it can verify, so an empty trust store there is a
+        // rejection (the build is misconfigured), not an opt-out. Debug builds keep the opt-out.
+        if (trustedKeys.isEmpty()) {
+            return if (requireTrustedSignature) {
+                LiveConfigSignatureCheck.Invalid("missing_trust_store")
+            } else {
+                LiveConfigSignatureCheck.Unsigned
+            }
+        }
 
         val publicKeyB64 = trustedKeys[keyId]
             ?: return LiveConfigSignatureCheck.Invalid("unknown_key")

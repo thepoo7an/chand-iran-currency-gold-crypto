@@ -1,24 +1,11 @@
 package ir.thepoo7an.chand.widget
 
-import android.app.job.JobInfo
-import android.app.job.JobScheduler
 import android.appwidget.AppWidgetManager
 import android.content.ComponentName
 import android.content.Context
-import android.net.ConnectivityManager
-import android.net.Network
-import android.net.NetworkCapabilities
 import android.os.SystemClock
 import androidx.glance.GlanceId
-import androidx.work.BackoffPolicy
-import androidx.work.Constraints
-import androidx.work.ExistingPeriodicWorkPolicy
-import androidx.work.NetworkType
-import androidx.work.PeriodicWorkRequestBuilder
-import androidx.work.WorkManager
-import androidx.glance.appwidget.GlanceAppWidget
 import androidx.glance.appwidget.GlanceAppWidgetManager
-import androidx.glance.appwidget.GlanceAppWidgetReceiver
 import androidx.glance.appwidget.updateAll
 import ir.thepoo7an.chand.data.PreferencesRepository
 import ir.thepoo7an.chand.data.SnapshotPolicy
@@ -37,12 +24,8 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.SharedFlow
-import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.launch
-import java.util.concurrent.TimeUnit
-import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicLong
 
 /**
@@ -54,13 +37,10 @@ import java.util.concurrent.atomic.AtomicLong
  */
 object WidgetSyncCoordinator {
 
-    const val CONNECTIVITY_JOB_ID = 7401
-    const val PERIODIC_WORK_NAME = "chand_widget_periodic_sync"
-    /**
-     * Background widget refresh period; 15 minutes is WorkManager's minimum periodic interval. The data
-     * saver stretches it to an hour (see [schedulePeriodicWidgetSync] and [shouldSkipBackgroundRefresh]).
-     */
-    internal const val PERIODIC_SYNC_INTERVAL_MINUTES = DataSaverPolicy.NORMAL_BACKGROUND_INTERVAL_MINUTES
+    val CONNECTIVITY_JOB_ID: Int get() = WidgetSyncSchedule.CONNECTIVITY_JOB_ID
+    val PERIODIC_WORK_NAME: String get() = WidgetSyncSchedule.PERIODIC_WORK_NAME
+    internal val PERIODIC_SYNC_INTERVAL_MINUTES: Long
+        get() = WidgetSyncSchedule.PERIODIC_SYNC_INTERVAL_MINUTES
     /**
      * Floor between two **successful** widget syncs.
      *
@@ -73,110 +53,42 @@ object WidgetSyncCoordinator {
      */
     private const val MIN_SYNC_GAP_MS = 60_000L
 
-    private data class WidgetBinding(
-        val receiverClass: Class<out GlanceAppWidgetReceiver>,
-        val widgetClass: Class<out GlanceAppWidget>,
-        val createWidget: () -> GlanceAppWidget
-    )
-
-    private val widgetBindings = listOf(
-        WidgetBinding(
-            ChandSingleWidgetReceiver::class.java,
-            ChandSingleAssetWidget::class.java,
-            ::ChandSingleAssetWidget
-        ),
-        WidgetBinding(
-            ChandWidgetReceiver::class.java,
-            ChandWideListWidget::class.java,
-            ::ChandWideListWidget
-        ),
-        WidgetBinding(
-            ChandCryptoWidgetReceiver::class.java,
-            ChandCompactCryptoWidget::class.java,
-            ::ChandCompactCryptoWidget
-        ),
-        WidgetBinding(
-            ChandCompact2x1WidgetReceiver::class.java,
-            ChandCompact2x1Widget::class.java,
-            ::ChandCompact2x1Widget
-        ),
-        WidgetBinding(
-            ChandLockScreenWidgetReceiver::class.java,
-            ChandLockScreenWidget::class.java,
-            ::ChandLockScreenWidget
-        )
-    )
-
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val syncDeduplicator = InFlightRequestDeduplicator<String, Boolean>()
     private val lastSyncElapsedMs = AtomicLong(0L)
-    private val monitorRegistered = AtomicBoolean(false)
-    private val wasOffline = AtomicBoolean(false)
+    /** Emitted when the device comes back from offline; the in-app polling loop collects it. */
+    val networkRestoredEvents: SharedFlow<Long> get() = WidgetConnectivity.networkRestoredEvents
 
-    private val _networkRestoredEvents = MutableSharedFlow<Long>(extraBufferCapacity = 4)
-    val networkRestoredEvents: SharedFlow<Long> = _networkRestoredEvents.asSharedFlow()
-
-    fun isOnline(context: Context): Boolean {
-        val cm = context.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
-            ?: return false
-        val activeNetwork = cm.activeNetwork ?: return false
-        val caps = cm.getNetworkCapabilities(activeNetwork) ?: return false
-        return caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
-    }
+    fun isOnline(context: Context): Boolean = WidgetConnectivity.isOnline(context)
 
     fun registerConnectivityMonitor(context: Context) {
-        if (!monitorRegistered.compareAndSet(false, true)) return
-        val appContext = context.applicationContext
-        val cm = appContext.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
-            ?: return
-
-        runCatching {
-            wasOffline.set(!isOnline(appContext))
-            cm.registerDefaultNetworkCallback(object : ConnectivityManager.NetworkCallback() {
-                override fun onAvailable(network: Network) {
-                    handleNetworkConnected(appContext)
-                }
-
-                override fun onCapabilitiesChanged(
-                    network: Network,
-                    networkCapabilities: NetworkCapabilities
-                ) {
-                    if (networkCapabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)) {
-                        handleNetworkConnected(appContext)
-                    }
-                }
-
-                override fun onLost(network: Network) {
-                    if (!isOnline(appContext)) {
-                        wasOffline.set(true)
-                        schedulePendingConnectivitySync(appContext)
-                    }
-                }
-            })
-        }
+        WidgetConnectivity.register(context, connectivityListener)
     }
 
-    private fun handleNetworkConnected(appContext: Context) {
-        val transitionedFromOffline = wasOffline.getAndSet(false)
-        // Only announce a genuine offline -> online transition. Emitting on every capability
-        // change made flaky networks trigger a refresh chain on the in-app polling loop.
-        if (transitionedFromOffline) {
-            _networkRestoredEvents.tryEmit(System.currentTimeMillis())
+    /**
+     * A genuine offline -> online transition forces a sync; a capability change on a network that was
+     * already up only revalidates, and the data saver still gets its say on that one.
+     */
+    private val connectivityListener = object : WidgetConnectivity.Listener {
+        override fun onConnected(appContext: Context, restoredFromOffline: Boolean) {
+            scope.launch {
+                val prefsRepo = PreferencesRepository(appContext)
+                val snapshot = prefsRepo.loadCachedSnapshot()
+
+                if (restoredFromOffline) {
+                    syncWidgetsNow(appContext, force = true)
+                } else if (
+                    SnapshotPolicy.shouldRevalidate(snapshot?.updatedAtMillis, System.currentTimeMillis()) &&
+                    // A capability change on mobile data is not a reason to spend it: the saver's hourly rule applies.
+                    !shouldSkipBackgroundRefresh(appContext, prefsRepo, snapshot?.updatedAtMillis)
+                ) {
+                    syncWidgetsNow(appContext, force = false)
+                }
+            }
         }
 
-        scope.launch {
-            val prefsRepo = PreferencesRepository(appContext)
-            val snapshot = prefsRepo.loadCachedSnapshot()
-
-            if (transitionedFromOffline) {
-                syncWidgetsNow(appContext, force = true)
-            } else if (
-                SnapshotPolicy.shouldRevalidate(snapshot?.updatedAtMillis, System.currentTimeMillis()) &&
-                // A capability change on mobile data is not a reason to spend it: the saver's hourly rule applies.
-                !shouldSkipBackgroundRefresh(appContext, prefsRepo, snapshot?.updatedAtMillis)
-            ) {
-                syncWidgetsNow(appContext, force = false)
-            }
+        override fun onLost(appContext: Context) {
+            schedulePendingConnectivitySync(appContext)
         }
     }
 
@@ -214,7 +126,11 @@ object WidgetSyncCoordinator {
     fun hydrateLiveConfigAsync(context: Context) {
         val appContext = context.applicationContext
         scope.launch {
-            runCatching { PreferencesRepository(appContext).hydrateLiveConfig() }
+            val prefsRepo = PreferencesRepository(appContext)
+            runCatching { prefsRepo.hydrateLiveConfig() }
+            // The schedulers read DataSaverModeHolder synchronously, so it is filled here instead of as a
+            // side effect of every preferences emission.
+            runCatching { prefsRepo.hydrateDataSaverMode() }
         }
     }
 
@@ -223,6 +139,7 @@ object WidgetSyncCoordinator {
         scope.launch {
             val prefsRepo = PreferencesRepository(appContext)
             runCatching { prefsRepo.hydrateLiveConfig() }
+            runCatching { prefsRepo.hydrateDataSaverMode() }
             if (!hasAnyActiveWidgets(appContext)) return@launch
             // Paint from cache first, then decide whether the cache is still worth trusting.
             updateAllWidgets(appContext)
@@ -239,7 +156,7 @@ object WidgetSyncCoordinator {
     suspend fun syncWidgetsNow(context: Context, force: Boolean = false): Boolean {
         val appContext = context.applicationContext
         if (!force && !isOnline(appContext)) {
-            wasOffline.set(true)
+            WidgetConnectivity.markOffline()
             schedulePendingConnectivitySync(appContext)
             return false
         }
@@ -344,109 +261,32 @@ object WidgetSyncCoordinator {
         AppLog.w("Could not record the widget refresh outcome", it)
     }.getOrDefault(false)
 
-    suspend fun hasAnyActiveWidgets(context: Context): Boolean {
-        val appContext = context.applicationContext
-        val appWidgetManager = runCatching { AppWidgetManager.getInstance(appContext) }.getOrNull()
-        if (appWidgetManager != null) {
-            val hasBound = runCatching {
-                widgetBindings.any { binding ->
-                    appWidgetManager.getAppWidgetIds(ComponentName(appContext, binding.receiverClass)).isNotEmpty()
-                }
-            }.getOrDefault(false)
-            if (hasBound) return true
-        }
+    suspend fun hasAnyActiveWidgets(context: Context): Boolean =
+        WidgetSyncSchedule.hasAnyActiveWidgets(context)
 
-        val manager = GlanceAppWidgetManager(appContext)
-        return runCatching {
-            widgetBindings.any { binding ->
-                manager.getGlanceIds(binding.widgetClass).isNotEmpty()
-            }
-        }.getOrDefault(false)
-    }
+    fun schedulePendingConnectivitySync(context: Context) =
+        WidgetSyncSchedule.schedulePendingConnectivitySync(context)
 
-    fun schedulePendingConnectivitySync(context: Context) {
-        val scheduler = context.getSystemService(Context.JOB_SCHEDULER_SERVICE) as? JobScheduler
-            ?: return
-        val existing = scheduler.getPendingJob(CONNECTIVITY_JOB_ID)
-        if (existing != null) return
+    fun cancelPendingConnectivitySync(context: Context) =
+        WidgetSyncSchedule.cancelPendingConnectivitySync(context)
 
-        val jobInfo = JobInfo.Builder(
-            CONNECTIVITY_JOB_ID,
-            ComponentName(context.applicationContext, WidgetConnectivityJobService::class.java)
-        )
-            .setRequiredNetworkType(JobInfo.NETWORK_TYPE_ANY)
-            .setBackoffCriteria(15_000L, JobInfo.BACKOFF_POLICY_EXPONENTIAL)
-            .build()
-
-        runCatching { scheduler.schedule(jobInfo) }
-    }
-
-    fun cancelPendingConnectivitySync(context: Context) {
-        val scheduler = context.getSystemService(Context.JOB_SCHEDULER_SERVICE) as? JobScheduler
-            ?: return
-        runCatching { scheduler.cancel(CONNECTIVITY_JOB_ID) }
-    }
-
-    /**
-     * Schedules the 15-minute background widget refresh through WorkManager so it is persisted
-     * across reboots and app upgrades (`JobScheduler` with `setPersisted(false)` is not).
-     * `ExistingPeriodicWorkPolicy.UPDATE` keeps the enqueued work (and its timing) but applies the
-     * current period, so an install upgraded from the 30-minute schedule moves to 15 minutes instead
-     * of keeping the old request forever (`KEEP` would). With the data saver set to "always" the period
-     * is an hour ([DataSaverPolicy.backgroundIntervalMinutes]); "automatic" keeps 15 minutes and each run
-     * skips the network on a metered connection until an hour has passed.
-     */
     fun schedulePeriodicWidgetSync(
         context: Context,
         dataSaverMode: DataSaverMode = DataSaverModeHolder.lastKnown
-    ) {
-        val appContext = context.applicationContext
-        runCatching {
-            val constraints = Constraints.Builder()
-                .setRequiredNetworkType(NetworkType.CONNECTED)
-                .build()
-            val request = PeriodicWorkRequestBuilder<WidgetPeriodicSyncWorker>(
-                DataSaverPolicy.backgroundIntervalMinutes(dataSaverMode),
-                TimeUnit.MINUTES
-            )
-                .setConstraints(constraints)
-                .setBackoffCriteria(BackoffPolicy.EXPONENTIAL, 15L, TimeUnit.MINUTES)
-                .build()
+    ) = WidgetSyncSchedule.schedulePeriodicWidgetSync(context, dataSaverMode)
 
-            WorkManager.getInstance(appContext).enqueueUniquePeriodicWork(
-                PERIODIC_WORK_NAME,
-                ExistingPeriodicWorkPolicy.UPDATE,
-                request
-            )
-        }
-    }
+    fun cancelPeriodicWidgetSync(context: Context) =
+        WidgetSyncSchedule.cancelPeriodicWidgetSync(context)
 
-    fun cancelPeriodicWidgetSync(context: Context) {
-        runCatching {
-            WorkManager.getInstance(context.applicationContext)
-                .cancelUniqueWork(PERIODIC_WORK_NAME)
-        }
-    }
-
-    fun ensurePeriodicSyncIfWidgetsExist(context: Context) {
-        val appContext = context.applicationContext
-        scope.launch {
-            if (hasAnyActiveWidgets(appContext)) {
-                val mode = runCatching { PreferencesRepository(appContext).getPreferences().dataSaverMode }
-                    .getOrDefault(DataSaverModeHolder.lastKnown)
-                schedulePeriodicWidgetSync(appContext, mode)
-            } else {
-                cancelPeriodicWidgetSync(appContext)
-            }
-        }
-    }
+    fun ensurePeriodicSyncIfWidgetsExist(context: Context) =
+        WidgetSyncSchedule.ensurePeriodicSyncIfWidgetsExist(context)
 
     suspend fun updateAllWidgets(context: Context) {
         val appContext = context.applicationContext
         val appWidgetManager = runCatching { AppWidgetManager.getInstance(appContext) }.getOrNull()
         val glanceManager = GlanceAppWidgetManager(appContext)
 
-        widgetBindings.forEach { binding ->
+        WidgetBindings.all.forEach { binding ->
             val widget = binding.createWidget()
             val updatedIds = linkedSetOf<GlanceId>()
 

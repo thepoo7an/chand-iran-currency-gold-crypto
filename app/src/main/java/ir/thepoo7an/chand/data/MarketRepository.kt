@@ -35,6 +35,7 @@ import ir.thepoo7an.chand.network.ProviderHealth
 import ir.thepoo7an.chand.network.ProviderHealthRecord
 import ir.thepoo7an.chand.network.ProviderHealthRegistry
 import ir.thepoo7an.chand.network.RemoteConfigService
+import ir.thepoo7an.chand.network.RemoteFetchResult
 import ir.thepoo7an.chand.util.AppLog
 import ir.thepoo7an.chand.network.RemoteConfigSyncResult
 import ir.thepoo7an.chand.widget.WidgetSyncCoordinator
@@ -142,6 +143,9 @@ class MarketRepository(
             providerHealth?.grantManualAttempts()
         }
         prefsRepo.hydrateLiveConfig()
+        // Both holders are process-wide and are read where no coroutine is available (widget, alerts).
+        runCatching { prefsRepo.hydrateDataSaverMode() }
+            .onFailure { AppLog.w("Could not hydrate the data saver mode", it) }
         val cached = prefsRepo.loadCachedSnapshot()
         val cachedAssetsById = cached?.assets?.associateBy { it.id }.orEmpty()
         val lastKnownUsd = cachedAssetsById["USD"]?.priceToman?.takeIf { it > 1_000.0 }
@@ -150,47 +154,7 @@ class MarketRepository(
             cachedAssetsById = cachedAssetsById
         )
         if (result.isLive && result.assets.isNotEmpty()) {
-            // Gold/coin quotes are cross-checked against the XAU/USD benchmark before anything is
-            // published: a unit mix-up must be visible, never silently displayed as a real price.
-            val checkedAssets = GoldUnitBenchmark.flagUnitMixups(result.assets)
-                .map { it.copy(servedFromCacheAtMillis = 0L) }
-            // Record what this refresh observed, then give every row without a source series its own recorded
-            // 24h line. A row whose series could not be fetched keeps the line it showed (never blanked).
-            val nowSec = clockMillis() / 1000L
-            val samples = runCatching { priceSampleStore.record(checkedAssets, nowSec) }
-                .onFailure { AppLog.w("Could not record price samples", it) }
-                .getOrElse { priceSampleStore.cached().orEmpty() }
-            val verifiedAssets = PriceSamplePolicy.withSparklines(checkedAssets, samples, cachedAssetsById, nowSec)
-            val snapshot = CachedMarketSnapshot(
-                assets = verifiedAssets,
-                updatedAtMillis = result.fetchedAtMillis,
-                sourceSummary = result.sourceSummary,
-                freshness = result.freshness
-            )
-            prefsRepo.saveCachedSnapshot(snapshot)
-            SpreadSamplePolicy.pairFrom(verifiedAssets, result.fetchedAtMillis)?.let { pair ->
-                runCatching { spreadStore.record(pair, nowMillis = clockMillis()) }
-                    .onFailure { AppLog.w("Could not record the USD/USDT spread sample", it) }
-            }
-            // Any live snapshot proves the active (possibly remote) config still works.
-            runCatching { prefsRepo.recordMarketRefreshOutcome(success = true) }
-                .onFailure { AppLog.w("Could not reset the live-config failure streak", it) }
-            evaluateAndNotifyAlerts(verifiedAssets)
-            if (awaitWidgetUpdate) {
-                updateAllWidgets()
-            } else {
-                // The snapshot is already saved, so a widget redraw started now reads these prices.
-                backgroundScope.launch {
-                    runCatching { updateAllWidgets() }
-                        .onFailure { AppLog.w("Background widget update failed", it) }
-                }
-            }
-            return MarketSyncResult(
-                assets = verifiedAssets,
-                updatedAtMillis = result.fetchedAtMillis,
-                sourceSummary = result.sourceSummary,
-                freshness = result.freshness
-            )
+            return publishLiveSnapshot(result, cachedAssetsById, awaitWidgetUpdate)
         }
 
         if (result.freshness == DataFreshness.CACHED && result.assets.isNotEmpty()) {
@@ -203,27 +167,7 @@ class MarketRepository(
         }
 
         if (cached != null && cached.assets.isNotEmpty()) {
-            val cachedMarked = cached.assets.map { asset ->
-                // The quotes keep their own verdict; that this price was served from a stored snapshot is
-                // recorded separately, so a stale quote cannot become "CACHED" (which reads as "fine") and
-                // a fresh-looking row cannot be implied.
-                val evidence = PriceEvidence.derive(
-                    asset = asset,
-                    nowMillis = clockMillis(),
-                    maxAgeMillis = MarketValidationConfig.liveMaxAgeMillisFor(asset.category),
-                    servedFromCacheAtMillis = cached.updatedAtMillis
-                )
-                asset.copy(
-                    freshness = evidence.status,
-                    servedFromCacheAtMillis = cached.updatedAtMillis
-                )
-            }
-            return MarketSyncResult(
-                assets = cachedMarked,
-                updatedAtMillis = cached.updatedAtMillis,
-                sourceSummary = cached.sourceSummary,
-                freshness = DataFreshness.CACHED
-            )
+            return markStoredSnapshot(cached)
         }
 
         // Nothing live and no usable cache: count it, and roll back a remote config that keeps
@@ -242,6 +186,88 @@ class MarketRepository(
             sourceSummary = fallback.sourceSummary,
             freshness = DataFreshness.UNAVAILABLE
         )
+    }
+
+    /**
+     * A live answer: check the gold and coin rows against the benchmark, record this refresh's observations,
+     * give every row without a source series its own recorded 24h line, persist the snapshot, record the
+     * spread pair, reset the live-config failure streak, then tell the alerts and repaint the widgets.
+     */
+    private suspend fun publishLiveSnapshot(
+        result: RemoteFetchResult,
+        cachedAssetsById: Map<String, MarketAsset>,
+        awaitWidgetUpdate: Boolean
+    ): MarketSyncResult {
+        // Gold/coin quotes are cross-checked against the XAU/USD benchmark before anything is
+        // published: a unit mix-up must be visible, never silently displayed as a real price.
+        val checkedAssets = GoldUnitBenchmark.flagUnitMixups(result.assets)
+            .map { it.copy(servedFromCacheAtMillis = 0L) }
+        // Record what this refresh observed, then give every row without a source series its own recorded
+        // 24h line. A row whose series could not be fetched keeps the line it showed (never blanked).
+        val nowSec = clockMillis() / 1000L
+        val samples = runCatching { priceSampleStore.record(checkedAssets, nowSec) }
+            .onFailure { AppLog.w("Could not record price samples", it) }
+            .getOrElse { priceSampleStore.cached().orEmpty() }
+        val verifiedAssets = PriceSamplePolicy.withSparklines(checkedAssets, samples, cachedAssetsById, nowSec)
+        val snapshot = CachedMarketSnapshot(
+            assets = verifiedAssets,
+            updatedAtMillis = result.fetchedAtMillis,
+            sourceSummary = result.sourceSummary,
+            freshness = result.freshness
+        )
+        prefsRepo.saveCachedSnapshot(snapshot)
+        SpreadSamplePolicy.pairFrom(verifiedAssets, result.fetchedAtMillis)?.let { pair ->
+            runCatching { spreadStore.record(pair, nowMillis = clockMillis()) }
+                .onFailure { AppLog.w("Could not record the USD/USDT spread sample", it) }
+    }
+    // Any live snapshot proves the active (possibly remote) config still works.
+    runCatching { prefsRepo.recordMarketRefreshOutcome(success = true) }
+        .onFailure { AppLog.w("Could not reset the live-config failure streak", it) }
+    evaluateAndNotifyAlerts(verifiedAssets)
+    if (awaitWidgetUpdate) {
+        updateAllWidgets()
+    } else {
+        // The snapshot is already saved, so a widget redraw started now reads these prices.
+        backgroundScope.launch {
+            runCatching { updateAllWidgets() }
+                .onFailure { AppLog.w("Background widget update failed", it) }
+        }
+    }
+    return MarketSyncResult(
+        assets = verifiedAssets,
+        updatedAtMillis = result.fetchedAtMillis,
+        sourceSummary = result.sourceSummary,
+        freshness = result.freshness
+    )
+    }
+
+    /**
+     * No live answer, but a stored snapshot worth showing: every row is marked as served from it, and the
+     * quotes keep their own verdict - a stale quote must not become "CACHED" (which reads as "fine") and a
+     * fresh-looking row must not be implied.
+     */
+    private fun markStoredSnapshot(cached: CachedMarketSnapshot): MarketSyncResult {
+        val cachedMarked = cached.assets.map { asset ->
+            // The quotes keep their own verdict; that this price was served from a stored snapshot is
+            // recorded separately, so a stale quote cannot become "CACHED" (which reads as "fine") and
+            // a fresh-looking row cannot be implied.
+            val evidence = PriceEvidence.derive(
+                asset = asset,
+                nowMillis = clockMillis(),
+                maxAgeMillis = MarketValidationConfig.liveMaxAgeMillisFor(asset.category),
+                servedFromCacheAtMillis = cached.updatedAtMillis
+            )
+            asset.copy(
+                freshness = evidence.status,
+                servedFromCacheAtMillis = cached.updatedAtMillis
+            )
+    }
+    return MarketSyncResult(
+        assets = cachedMarked,
+        updatedAtMillis = cached.updatedAtMillis,
+        sourceSummary = cached.sourceSummary,
+        freshness = DataFreshness.CACHED
+    )
     }
 
     /**
