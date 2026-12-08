@@ -5,9 +5,6 @@ import android.app.job.JobScheduler
 import android.appwidget.AppWidgetManager
 import android.content.ComponentName
 import android.content.Context
-import android.net.ConnectivityManager
-import android.net.Network
-import android.net.NetworkCapabilities
 import android.os.SystemClock
 import androidx.glance.GlanceId
 import androidx.work.BackoffPolicy
@@ -37,12 +34,9 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.SharedFlow
-import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.launch
 import java.util.concurrent.TimeUnit
-import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicLong
 
 /**
@@ -110,73 +104,39 @@ object WidgetSyncCoordinator {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val syncDeduplicator = InFlightRequestDeduplicator<String, Boolean>()
     private val lastSyncElapsedMs = AtomicLong(0L)
-    private val monitorRegistered = AtomicBoolean(false)
-    private val wasOffline = AtomicBoolean(false)
+    /** Emitted when the device comes back from offline; the in-app polling loop collects it. */
+    val networkRestoredEvents: SharedFlow<Long> get() = WidgetConnectivity.networkRestoredEvents
 
-    private val _networkRestoredEvents = MutableSharedFlow<Long>(extraBufferCapacity = 4)
-    val networkRestoredEvents: SharedFlow<Long> = _networkRestoredEvents.asSharedFlow()
-
-    fun isOnline(context: Context): Boolean {
-        val cm = context.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
-            ?: return false
-        val activeNetwork = cm.activeNetwork ?: return false
-        val caps = cm.getNetworkCapabilities(activeNetwork) ?: return false
-        return caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
-    }
+    fun isOnline(context: Context): Boolean = WidgetConnectivity.isOnline(context)
 
     fun registerConnectivityMonitor(context: Context) {
-        if (!monitorRegistered.compareAndSet(false, true)) return
-        val appContext = context.applicationContext
-        val cm = appContext.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
-            ?: return
-
-        runCatching {
-            wasOffline.set(!isOnline(appContext))
-            cm.registerDefaultNetworkCallback(object : ConnectivityManager.NetworkCallback() {
-                override fun onAvailable(network: Network) {
-                    handleNetworkConnected(appContext)
-                }
-
-                override fun onCapabilitiesChanged(
-                    network: Network,
-                    networkCapabilities: NetworkCapabilities
-                ) {
-                    if (networkCapabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)) {
-                        handleNetworkConnected(appContext)
-                    }
-                }
-
-                override fun onLost(network: Network) {
-                    if (!isOnline(appContext)) {
-                        wasOffline.set(true)
-                        schedulePendingConnectivitySync(appContext)
-                    }
-                }
-            })
-        }
+        WidgetConnectivity.register(context, connectivityListener)
     }
 
-    private fun handleNetworkConnected(appContext: Context) {
-        val transitionedFromOffline = wasOffline.getAndSet(false)
-        // Only announce a genuine offline -> online transition. Emitting on every capability
-        // change made flaky networks trigger a refresh chain on the in-app polling loop.
-        if (transitionedFromOffline) {
-            _networkRestoredEvents.tryEmit(System.currentTimeMillis())
+    /**
+     * A genuine offline -> online transition forces a sync; a capability change on a network that was
+     * already up only revalidates, and the data saver still gets its say on that one.
+     */
+    private val connectivityListener = object : WidgetConnectivity.Listener {
+        override fun onConnected(appContext: Context, restoredFromOffline: Boolean) {
+            scope.launch {
+                val prefsRepo = PreferencesRepository(appContext)
+                val snapshot = prefsRepo.loadCachedSnapshot()
+
+                if (restoredFromOffline) {
+                    syncWidgetsNow(appContext, force = true)
+                } else if (
+                    SnapshotPolicy.shouldRevalidate(snapshot?.updatedAtMillis, System.currentTimeMillis()) &&
+                    // A capability change on mobile data is not a reason to spend it: the saver's hourly rule applies.
+                    !shouldSkipBackgroundRefresh(appContext, prefsRepo, snapshot?.updatedAtMillis)
+                ) {
+                    syncWidgetsNow(appContext, force = false)
+                }
+            }
         }
 
-        scope.launch {
-            val prefsRepo = PreferencesRepository(appContext)
-            val snapshot = prefsRepo.loadCachedSnapshot()
-
-            if (transitionedFromOffline) {
-                syncWidgetsNow(appContext, force = true)
-            } else if (
-                SnapshotPolicy.shouldRevalidate(snapshot?.updatedAtMillis, System.currentTimeMillis()) &&
-                // A capability change on mobile data is not a reason to spend it: the saver's hourly rule applies.
-                !shouldSkipBackgroundRefresh(appContext, prefsRepo, snapshot?.updatedAtMillis)
-            ) {
-                syncWidgetsNow(appContext, force = false)
-            }
+        override fun onLost(appContext: Context) {
+            schedulePendingConnectivitySync(appContext)
         }
     }
 
@@ -244,7 +204,7 @@ object WidgetSyncCoordinator {
     suspend fun syncWidgetsNow(context: Context, force: Boolean = false): Boolean {
         val appContext = context.applicationContext
         if (!force && !isOnline(appContext)) {
-            wasOffline.set(true)
+            WidgetConnectivity.markOffline()
             schedulePendingConnectivitySync(appContext)
             return false
         }
