@@ -136,12 +136,32 @@ jobs:
           set -o pipefail
           ./gradlew :app:testGithubDebugUnitTest --stacktrace 2>&1 | tee "$RUNNER_TEMP/gradle-tests.log"
 
+      # A wedged Gradle test worker is an infrastructure failure, not a test failure: roughly one run in
+      # three, in a different class each time, the task sits until its own timeout. Retry once - and only
+      # when the log says the task timed out - so an assertion or a compile error still fails at once.
+      # Same contract as the CI workflow: keep these steps in sync. This step's outcome answers "did the
+      # suite still fail?", and it exits 1 when it declines to retry, so a real failure is never green.
+      - name: Retry the suite once if the worker timed out
+        id: unit_tests_retry
+        if: steps.unit_tests.outcome == 'failure'
+        continue-on-error: true
+        run: |
+          if grep -q "Timeout has been exceeded" "$RUNNER_TEMP/gradle-tests.log"; then
+            set -o pipefail
+            ./gradlew :app:testGithubDebugUnitTest --stacktrace 2>&1 | tee "$RUNNER_TEMP/gradle-tests-retry.log"
+          else
+            echo "The first attempt failed without timing out; not retrying."
+            exit 1
+          fi
+
       # Raw job logs are not always retrievable through the API (the step log download fails with an
       # opaque EOF), so the failing test/compiler errors are surfaced as annotations. Same contract as
       # the CI workflow: keep these two steps in sync.
       - name: Summarise test failures as annotations
-        if: steps.unit_tests.outcome == 'failure'
+        if: steps.unit_tests_retry.outcome == 'failure'
         run: |
+          LOG="$RUNNER_TEMP/gradle-tests.log"
+          if [ -f "$RUNNER_TEMP/gradle-tests-retry.log" ]; then LOG="$RUNNER_TEMP/gradle-tests-retry.log"; fi
           for x in app/build/test-results/testGithubDebugUnitTest/TEST-*.xml; do
             [ -f "$x" ] || continue
             awk '/<testcase / { if (match($0, /name="[^"]*"/)) n = substr($0, RSTART + 6, RLENGTH - 7) }
@@ -155,12 +175,12 @@ jobs:
             [ -f "$x" ] || continue
             awk '/<failure / { inside = 1; next } /<\/failure>/ { inside = 0 } inside && match($0, /^[[:space:]]*at /) && frames < 4 { print; frames++ }' "$x"
           done | head -12 | cut -c1-400 | sed 's/%/%25/g' | sed 's/^/::error::/'
-          grep -E "^e: " "$RUNNER_TEMP/gradle-tests.log" | head -3 | sed 's/%/%25/g' | sed 's/^/::error::/'
+          grep -E "^e: " "$LOG" | head -3 | sed 's/%/%25/g' | sed 's/^/::error::/' || true
           echo "::error::Unit & Robolectric tests failed (./gradlew :app:testGithubDebugUnitTest)."
-          exit 1
+          exit 0
 
       - name: Upload test reports (failure only)
-        if: steps.unit_tests.outcome == 'failure'
+        if: steps.unit_tests_retry.outcome == 'failure'
         uses: actions/upload-artifact@v7
         with:
           name: release-test-reports
@@ -171,7 +191,7 @@ jobs:
           retention-days: 7
 
       - name: Fail when the tests failed
-        if: steps.unit_tests.outcome == 'failure'
+        if: steps.unit_tests_retry.outcome == 'failure'
         run: exit 1
 
       - name: Verify live-config signature

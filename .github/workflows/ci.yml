@@ -133,17 +133,22 @@ jobs:
         if: steps.unit_tests.outcome == 'failure'
         continue-on-error: true
         run: |
-          if ! grep -q "Timeout has been exceeded" "$RUNNER_TEMP/gradle-tests.log"; then
-            echo "The first attempt did not time out; not retrying."
-            exit 0
+          # This step's outcome is the answer to "did the suite still fail?": it passes only when a
+          # timeout was retried and the retry passed. A failure without the timeout marker exits 1 so
+          # the gate below still fires - an earlier version exited 0 here, which would have turned a
+          # real test failure green.
+          if grep -q "Timeout has been exceeded" "$RUNNER_TEMP/gradle-tests.log"; then
+            set -o pipefail
+            ./gradlew :app:testGithubDebugUnitTest --stacktrace 2>&1 | tee "$RUNNER_TEMP/gradle-tests-retry.log"
+          else
+            echo "The first attempt failed without timing out; not retrying."
+            exit 1
           fi
-          set -o pipefail
-          ./gradlew :app:testGithubDebugUnitTest --stacktrace 2>&1 | tee "$RUNNER_TEMP/gradle-tests-retry.log"
 
       # Raw job logs are not always retrievable through the API; surface the actionable
       # compiler/test errors as annotations so a failure is diagnosable from the PR page.
       - name: Summarise test failures as annotations
-        if: steps.unit_tests.outcome == 'failure' && steps.unit_tests_retry.outcome == 'failure'
+        if: steps.unit_tests_retry.outcome == 'failure'
         run: |
           RESULTS=app/build/test-results/testGithubDebugUnitTest
           LOG="$RUNNER_TEMP/gradle-tests.log"
