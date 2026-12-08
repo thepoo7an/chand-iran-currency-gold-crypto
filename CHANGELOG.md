@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.4.0] - 2026-12-08
+
 ### Security
 - **The signing passwords no longer travel through `$GITHUB_ENV`.** That file is readable by every later step of the release job, including the third-party upload/release actions, so the keystore passwords outlived the one step that needed them. They now go to a `0600` file in `$RUNNER_TEMP` (written with `printf %q` quoting, so a password with spaces or quotes still arrives byte-for-byte), which the build step sources and immediately deletes; only the non-secret `RELEASE_SIGNING_READY` flag stays in `$GITHUB_ENV`.
 - **Release builds refuse an unauthenticated live config.** `LiveConfigSignature.verify` defaults `requireTrustedSignature` to `BuildConfig.BUILD_TYPE == "release"`, so a shipped build turns a missing signature into `Invalid("missing_signature")` and an empty trust store into `Invalid("missing_trust_store")` — the file decides endpoints, kill switches and the minimum supported version, and an unsigned one is a remote-settings takeover for anyone on the network path. `RemoteConfigService` already rejects `Invalid` (last good config is kept). Debug builds keep the lenient behaviour for the signing tooling and forks, and `app/build.gradle.kts` now **fails a release build** whose `LIVE_CONFIG_PUBLIC_KEYS` is empty, instead of shipping an APK whose remote config can never apply.
