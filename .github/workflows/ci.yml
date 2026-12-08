@@ -124,13 +124,30 @@ jobs:
           set -o pipefail
           ./gradlew :app:testGithubDebugUnitTest --stacktrace 2>&1 | tee "$RUNNER_TEMP/gradle-tests.log"
 
+      # A wedged Gradle test worker is an infrastructure failure, not a test failure: roughly one run in
+      # three, in a different class each time (ChandAppRobolectricTest, BitpinTickersContractTest, ...),
+      # the task sits until its own timeout. Retry once - and **only** when the log says the task timed out,
+      # so an assertion or a compile error still fails the job on the first attempt.
+      - name: Retry the suite once if the worker timed out
+        id: unit_tests_retry
+        if: steps.unit_tests.outcome == 'failure'
+        continue-on-error: true
+        run: |
+          if ! grep -q "Timeout has been exceeded" "$RUNNER_TEMP/gradle-tests.log"; then
+            echo "The first attempt did not time out; not retrying."
+            exit 0
+          fi
+          set -o pipefail
+          ./gradlew :app:testGithubDebugUnitTest --stacktrace 2>&1 | tee "$RUNNER_TEMP/gradle-tests-retry.log"
+
       # Raw job logs are not always retrievable through the API; surface the actionable
       # compiler/test errors as annotations so a failure is diagnosable from the PR page.
       - name: Summarise test failures as annotations
-        if: steps.unit_tests.outcome == 'failure'
+        if: steps.unit_tests.outcome == 'failure' && steps.unit_tests_retry.outcome == 'failure'
         run: |
           RESULTS=app/build/test-results/testGithubDebugUnitTest
           LOG="$RUNNER_TEMP/gradle-tests.log"
+          [ -f "$RUNNER_TEMP/gradle-tests-retry.log" ] && LOG="$RUNNER_TEMP/gradle-tests-retry.log"
           # `<error>` is a test that threw (NoClassDefFoundError, a missing mock, a timeout) - as much a
           # failure as `<failure>`, and the three dependency bumps that failed in November were all this:
           # the build died before a single test with an empty annotation list to show for it.
