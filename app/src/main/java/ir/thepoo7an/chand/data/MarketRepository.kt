@@ -35,6 +35,7 @@ import ir.thepoo7an.chand.network.ProviderHealth
 import ir.thepoo7an.chand.network.ProviderHealthRecord
 import ir.thepoo7an.chand.network.ProviderHealthRegistry
 import ir.thepoo7an.chand.network.RemoteConfigService
+import ir.thepoo7an.chand.network.RemoteFetchResult
 import ir.thepoo7an.chand.util.AppLog
 import ir.thepoo7an.chand.network.RemoteConfigSyncResult
 import ir.thepoo7an.chand.widget.WidgetSyncCoordinator
