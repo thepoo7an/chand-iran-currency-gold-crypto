@@ -299,6 +299,11 @@ class MarketRemoteDataSource(
         val usdChangePct = resolvedUsd.usdChangePct
         val usdChangeToman = resolvedUsd.usdChangeToman
         val usdtChangePct = resolvedUsd.usdtChangePct
+        // A source that answered with nothing is a failed source, exactly as the refresh records it above.
+        val wallexFailed = gathered.wallex.isEmpty()
+        val bitpinFailed = gathered.bitpin.isEmpty()
+        val nobitexFailed = gathered.nobitexUsdt == null
+        val nobitexStatsFailed = gathered.nobitexStats.isEmpty()
         val assets = mutableListOf<MarketAsset>()
 
         val cachedUsdFetchMillis = cachedAssetsById["USD"]
