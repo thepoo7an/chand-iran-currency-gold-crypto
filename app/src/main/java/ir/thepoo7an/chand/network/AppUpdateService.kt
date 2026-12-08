@@ -328,6 +328,26 @@ class AppUpdateService(
      * SHA-256 checksum, full ZIP/APK structure, package name, versionCode upgrade monotonicity,
      * and production release signing certificate before atomically committing [destinationFile].
      */
+    /**
+     * What the caller claims it is installing. The guards run **before** a byte is fetched, and the same
+     * object is what the downloaded bytes are checked against afterwards.
+     */
+    private class ApkExpectations(
+        val expectedSizeBytes: Long,
+        val expectedSha256: String,
+        val expectedPackageName: String,
+        val expectedVersionCode: Int?,
+        val currentVersionCode: Int,
+        val expectedReleaseCertSha256: String,
+        val apkInspector: ApkPackageInspector
+    )
+
+    /** How much arrived, so the last progress update can report a real total. */
+    private class DownloadOutcome(
+        val downloadedBytes: Long,
+        val totalBytes: Long
+    )
+
     suspend fun downloadApk(
         downloadUrl: String,
         destinationFile: File,
@@ -341,7 +361,55 @@ class AppUpdateService(
         onProgress: (downloadedBytes: Long, totalBytes: Long) -> Unit = { _, _ -> }
     ): File = withContext(Dispatchers.IO) {
         UpdateSecurityValidator.validateHttpsUrl(downloadUrl, trustedHosts)
+        val expectations = expectationsFor(
+            expectedSizeBytes = expectedSizeBytes,
+            expectedSha256 = expectedSha256,
+            expectedPackageName = expectedPackageName,
+            expectedVersionCode = expectedVersionCode,
+            currentVersionCode = currentVersionCode,
+            expectedReleaseCertSha256 = expectedReleaseCertSha256,
+            apkInspector = apkInspector
+        )
 
+        destinationFile.parentFile?.mkdirs()
+        UpdateSecurityValidator.checkAvailableStorage(destinationFile.parentFile, expectedSizeBytes)
+
+        val tempFile = File(destinationFile.parentFile, "${destinationFile.name}.part")
+        if (tempFile.exists()) tempFile.delete()
+
+        try {
+            val outcome = streamApkToTemp(
+                downloadUrl = downloadUrl,
+                tempFile = tempFile,
+                expectations = expectations,
+                onProgress = onProgress
+            )
+            commitVerifiedApk(
+                tempFile = tempFile,
+                destinationFile = destinationFile,
+                outcome = outcome,
+                expectations = expectations,
+                onProgress = onProgress
+            )
+        } catch (ce: CancellationException) {
+            tempFile.delete()
+            throw ce
+        } catch (t: Throwable) {
+            tempFile.delete()
+            throw mapThrowableToUpdateError(t)
+        }
+    }
+
+    /** The refusals that need no network: a bad URL, checksum, package, version, size, or no inspector. */
+    private fun expectationsFor(
+        expectedSizeBytes: Long,
+        expectedSha256: String,
+        expectedPackageName: String,
+        expectedVersionCode: Int?,
+        currentVersionCode: Int,
+        expectedReleaseCertSha256: String,
+        apkInspector: ApkPackageInspector?
+    ): ApkExpectations {
         if (!UpdateSecurityValidator.isValidSha256Hex(expectedSha256)) {
             throw AppUpdateException(
                 UpdateErrorReason.METADATA_INVALID,
@@ -372,134 +440,156 @@ class AppUpdateService(
             UpdateErrorReason.CORRUPTED_APK,
             "APK package inspector is required for pre-install verification"
         )
+        return ApkExpectations(
+            expectedSizeBytes = expectedSizeBytes,
+            expectedSha256 = expectedSha256,
+            expectedPackageName = expectedPackageName,
+            expectedVersionCode = expectedVersionCode,
+            currentVersionCode = currentVersionCode,
+            expectedReleaseCertSha256 = expectedReleaseCertSha256,
+            apkInspector = inspector
+        )
+    }
 
-        destinationFile.parentFile?.mkdirs()
-        UpdateSecurityValidator.checkAvailableStorage(destinationFile.parentFile, expectedSizeBytes)
-
-        val tempFile = File(destinationFile.parentFile, "${destinationFile.name}.part")
-        if (tempFile.exists()) tempFile.delete()
-
-        try {
-            transport.execute(
-                url = downloadUrl,
-                acceptHeader = "application/vnd.android.package-archive, application/octet-stream"
-            ).use { response ->
-                if (!response.isSuccessful) {
-                    throw AppUpdateException(
-                        UpdateErrorReason.NETWORK_FAILURE,
-                        "HTTP ${response.code} downloading update"
-                    )
-                }
-                val body = response.body ?: throw AppUpdateException(
-                    UpdateErrorReason.INCOMPLETE_DOWNLOAD,
-                    "Empty response body"
+    /**
+     * Fetches the APK into [tempFile] and reports progress while it does. Everything here is "did the bytes
+     * arrive": the HTTP status, the announced length against the size limits, and the loop's own count
+     * against that length. Whether the bytes are *the right* APK is [commitVerifiedApk]'s question.
+     */
+    private suspend fun streamApkToTemp(
+        downloadUrl: String,
+        tempFile: File,
+        expectations: ApkExpectations,
+        onProgress: (downloadedBytes: Long, totalBytes: Long) -> Unit
+    ): DownloadOutcome = transport.execute(
+            url = downloadUrl,
+            acceptHeader = "application/vnd.android.package-archive, application/octet-stream"
+        ).use { response ->
+            if (!response.isSuccessful) {
+                throw AppUpdateException(
+                    UpdateErrorReason.NETWORK_FAILURE,
+                    "HTTP ${response.code} downloading update"
                 )
-                val rawContentLength = body.contentLength()
-                if (rawContentLength == 0L) {
-                    throw AppUpdateException(
-                        UpdateErrorReason.INCOMPLETE_DOWNLOAD,
-                        "Server returned 0-byte APK response"
-                    )
-                }
-                if (rawContentLength > UpdateSecurityValidator.MAX_APK_SIZE_BYTES) {
-                    throw AppUpdateException(
-                        UpdateErrorReason.UNREASONABLE_FILE_SIZE,
-                        "Reported Content-Length ($rawContentLength) exceeds maximum allowed APK size"
-                    )
-                }
-                if (rawContentLength in 1L until UpdateSecurityValidator.MIN_APK_SIZE_BYTES) {
-                    throw AppUpdateException(
-                        UpdateErrorReason.INCOMPLETE_DOWNLOAD,
-                        "Reported Content-Length ($rawContentLength) is smaller than valid APK minimum"
-                    )
-                }
-                val headerLen = rawContentLength.takeIf { it > 0L } ?: 0L
-                val totalBytes = if (headerLen > 0L) headerLen else expectedSizeBytes.coerceAtLeast(0L)
-                UpdateSecurityValidator.checkAvailableStorage(destinationFile.parentFile, totalBytes)
+            }
+            val body = response.body ?: throw AppUpdateException(
+                UpdateErrorReason.INCOMPLETE_DOWNLOAD,
+                "Empty response body"
+            )
+            val rawContentLength = body.contentLength()
+            if (rawContentLength == 0L) {
+                throw AppUpdateException(
+                    UpdateErrorReason.INCOMPLETE_DOWNLOAD,
+                    "Server returned 0-byte APK response"
+                )
+            }
+            if (rawContentLength > UpdateSecurityValidator.MAX_APK_SIZE_BYTES) {
+                throw AppUpdateException(
+                    UpdateErrorReason.UNREASONABLE_FILE_SIZE,
+                    "Reported Content-Length ($rawContentLength) exceeds maximum allowed APK size"
+                )
+            }
+            if (rawContentLength in 1L until UpdateSecurityValidator.MIN_APK_SIZE_BYTES) {
+                throw AppUpdateException(
+                    UpdateErrorReason.INCOMPLETE_DOWNLOAD,
+                    "Reported Content-Length ($rawContentLength) is smaller than valid APK minimum"
+                )
+            }
+            val headerLen = rawContentLength.takeIf { it > 0L } ?: 0L
+            val totalBytes = if (headerLen > 0L) headerLen else expectations.expectedSizeBytes.coerceAtLeast(0L)
+            UpdateSecurityValidator.checkAvailableStorage(tempFile.parentFile, totalBytes)
 
-                var downloadedBytes = 0L
-                var lastReportedBytes = 0L
-                onProgress(0L, totalBytes)
+            var downloadedBytes = 0L
+            var lastReportedBytes = 0L
+            onProgress(0L, totalBytes)
 
-                try {
-                    body.byteStream().use { input ->
-                        FileOutputStream(tempFile).use { output ->
-                            val buffer = ByteArray(DEFAULT_DOWNLOAD_BUFFER_SIZE)
-                            while (true) {
-                                currentCoroutineContext().ensureActive()
-                                val read = input.read(buffer)
-                                if (read < 0) break
-                                if (read > 0) {
-                                    downloadedBytes += read
-                                    if (downloadedBytes > UpdateSecurityValidator.MAX_APK_SIZE_BYTES) {
-                                        throw AppUpdateException(
-                                            UpdateErrorReason.UNREASONABLE_FILE_SIZE,
-                                            "Stream exceeded maximum allowed APK size"
-                                        )
-                                    }
-                                    output.write(buffer, 0, read)
-                                    if (downloadedBytes - lastReportedBytes >= PROGRESS_REPORT_STEP_BYTES) {
-                                        lastReportedBytes = downloadedBytes
-                                        onProgress(downloadedBytes, totalBytes)
-                                    }
+            try {
+                body.byteStream().use { input ->
+                    FileOutputStream(tempFile).use { output ->
+                        val buffer = ByteArray(DEFAULT_DOWNLOAD_BUFFER_SIZE)
+                        while (true) {
+                            currentCoroutineContext().ensureActive()
+                            val read = input.read(buffer)
+                            if (read < 0) break
+                            if (read > 0) {
+                                downloadedBytes += read
+                                if (downloadedBytes > UpdateSecurityValidator.MAX_APK_SIZE_BYTES) {
+                                    throw AppUpdateException(
+                                        UpdateErrorReason.UNREASONABLE_FILE_SIZE,
+                                        "Stream exceeded maximum allowed APK size"
+                                    )
+                                }
+                                output.write(buffer, 0, read)
+                                if (downloadedBytes - lastReportedBytes >= PROGRESS_REPORT_STEP_BYTES) {
+                                    lastReportedBytes = downloadedBytes
+                                    onProgress(downloadedBytes, totalBytes)
                                 }
                             }
-                            output.flush()
                         }
-                    }
-                } catch (ce: CancellationException) {
-                    throw ce
-                } catch (t: Throwable) {
-                    throw mapThrowableToUpdateError(t)
-                }
-
-                if (downloadedBytes == 0L || downloadedBytes < UpdateSecurityValidator.MIN_APK_SIZE_BYTES) {
-                    throw AppUpdateException(
-                        UpdateErrorReason.INCOMPLETE_DOWNLOAD,
-                        "Downloaded APK is empty or truncated ($downloadedBytes bytes)"
-                    )
-                }
-                if (headerLen > 0L && downloadedBytes != headerLen) {
-                    throw AppUpdateException(
-                        UpdateErrorReason.INCOMPLETE_DOWNLOAD,
-                        "Incomplete download ($downloadedBytes / $headerLen bytes)"
-                    )
-                }
-
-                UpdateSecurityValidator.verifyDownloadedApkForInstall(
-                    apkFile = tempFile,
-                    expectedSha256 = expectedSha256,
-                    expectedSizeBytes = expectedSizeBytes,
-                    expectedPackageName = expectedPackageName,
-                    expectedVersionCode = expectedVersionCode,
-                    currentVersionCode = currentVersionCode,
-                    expectedReleaseCertSha256 = expectedReleaseCertSha256,
-                    apkInspector = inspector
-                )
-
-                onProgress(downloadedBytes, if (totalBytes > 0L) totalBytes else downloadedBytes)
-
-                if (destinationFile.exists()) {
-                    destinationFile.delete()
-                }
-                if (!tempFile.renameTo(destinationFile)) {
-                    try {
-                        tempFile.copyTo(destinationFile, overwrite = true)
-                        tempFile.delete()
-                    } catch (t: Throwable) {
-                        destinationFile.delete()
-                        throw mapThrowableToUpdateError(t)
+                        output.flush()
                     }
                 }
-                destinationFile
+            } catch (ce: CancellationException) {
+                throw ce
+            } catch (t: Throwable) {
+                throw mapThrowableToUpdateError(t)
             }
-        } catch (ce: CancellationException) {
-            tempFile.delete()
-            throw ce
-        } catch (t: Throwable) {
-            tempFile.delete()
-            throw mapThrowableToUpdateError(t)
+
+            if (downloadedBytes == 0L || downloadedBytes < UpdateSecurityValidator.MIN_APK_SIZE_BYTES) {
+                throw AppUpdateException(
+                    UpdateErrorReason.INCOMPLETE_DOWNLOAD,
+                    "Downloaded APK is empty or truncated ($downloadedBytes bytes)"
+                )
+            }
+            if (headerLen > 0L && downloadedBytes != headerLen) {
+                throw AppUpdateException(
+                    UpdateErrorReason.INCOMPLETE_DOWNLOAD,
+                    "Incomplete download ($downloadedBytes / $headerLen bytes)"
+                )
+            }
+            DownloadOutcome(downloadedBytes = downloadedBytes, totalBytes = totalBytes)
         }
+
+    /**
+     * The other question: are these bytes the release we asked for? Checksum, size, ZIP/APK structure,
+     * package name, version monotonicity and the release signing certificate, and only then the temp file
+     * becomes the real one.
+     */
+    private fun commitVerifiedApk(
+        tempFile: File,
+        destinationFile: File,
+        outcome: DownloadOutcome,
+        expectations: ApkExpectations,
+        onProgress: (downloadedBytes: Long, totalBytes: Long) -> Unit
+    ): File {
+        UpdateSecurityValidator.verifyDownloadedApkForInstall(
+            apkFile = tempFile,
+            expectedSha256 = expectations.expectedSha256,
+            expectedSizeBytes = expectations.expectedSizeBytes,
+            expectedPackageName = expectations.expectedPackageName,
+            expectedVersionCode = expectations.expectedVersionCode,
+            currentVersionCode = expectations.currentVersionCode,
+            expectedReleaseCertSha256 = expectations.expectedReleaseCertSha256,
+            apkInspector = expectations.apkInspector
+        )
+
+        onProgress(
+            outcome.downloadedBytes,
+            if (outcome.totalBytes > 0L) outcome.totalBytes else outcome.downloadedBytes
+        )
+
+        if (destinationFile.exists()) {
+            destinationFile.delete()
+        }
+        if (!tempFile.renameTo(destinationFile)) {
+            try {
+                tempFile.copyTo(destinationFile, overwrite = true)
+                tempFile.delete()
+            } catch (t: Throwable) {
+                destinationFile.delete()
+                throw mapThrowableToUpdateError(t)
+            }
+        }
+        return destinationFile
     }
 
     private fun findMetadataAsset(assets: List<GitHubReleaseAssetDto>): GitHubReleaseAssetDto? =
