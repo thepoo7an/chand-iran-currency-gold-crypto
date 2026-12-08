@@ -380,8 +380,8 @@ class AppUpdateService(
         if (tempFile.exists()) tempFile.delete()
 
         try {
-            executeHttpsGetWithVerifiedRedirects(
-                initialUrl = downloadUrl,
+            transport.execute(
+                url = downloadUrl,
                 acceptHeader = "application/vnd.android.package-archive, application/octet-stream"
             ).use { response ->
                 if (!response.isSuccessful) {

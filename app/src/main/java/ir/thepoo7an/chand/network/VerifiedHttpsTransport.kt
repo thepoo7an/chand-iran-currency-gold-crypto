@@ -50,6 +50,12 @@ internal class VerifiedHttpsTransport(
         }
     }
 
+    /**
+     * The raw response for [url] - the APK download streams from it - under the same rules: trusted hosts
+     * only, redirects validated, final URL re-validated. The caller owns closing it.
+     */
+    suspend fun execute(url: String, acceptHeader: String): Response = executeGet(url, acceptHeader)
+
     private suspend fun executeGet(
         initialUrl: String,
         acceptHeader: String
