@@ -10,10 +10,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
-import okhttp3.HttpUrl
 import okhttp3.OkHttpClient
-import okhttp3.Request
-import okhttp3.Response
 import retrofit2.Retrofit
 import retrofit2.converter.moshi.MoshiConverterFactory
 import retrofit2.http.GET
@@ -314,75 +311,14 @@ class AppUpdateService(
         }
     }
 
-    private suspend fun fetchHttpsText(url: String): String {
-        val response = executeHttpsGetWithVerifiedRedirects(
-            initialUrl = url,
-            acceptHeader = "application/json, text/plain;q=0.9"
-        )
-        return response.use { resp ->
-            if (!resp.isSuccessful) {
-                throw AppUpdateException(
-                    UpdateErrorReason.NETWORK_FAILURE,
-                    "HTTP ${resp.code} fetching update metadata"
-                )
-            }
-            val body = resp.body?.string().orEmpty()
-            if (body.isBlank()) {
-                throw AppUpdateException(
-                    UpdateErrorReason.METADATA_INVALID,
-                    "Empty update metadata payload"
-                )
-            }
-            body
-        }
-    }
+    /** The metadata GET: an HTTPS request that refuses to follow a redirect off the trusted hosts. */
+    private suspend fun fetchHttpsText(url: String): String = transport.fetchText(url)
 
-    private suspend fun executeHttpsGetWithVerifiedRedirects(
-        initialUrl: String,
-        acceptHeader: String
-    ): Response {
-        var currentUrl: HttpUrl = UpdateSecurityValidator.validateHttpsUrl(initialUrl, trustedHosts)
-        var hops = 0
-        while (hops <= UpdateSecurityValidator.MAX_REDIRECT_HOPS) {
-            currentCoroutineContext().ensureActive()
-            val request = Request.Builder()
-                .url(currentUrl)
-                .header("Accept", acceptHeader)
-                .build()
-            val call = downloadClient.newCall(request)
-            val response = try {
-                call.execute()
-            } catch (ce: CancellationException) {
-                call.cancel()
-                throw ce
-            } catch (t: Throwable) {
-                throw mapThrowableToUpdateError(t)
-            }
-
-            if (response.code in REDIRECT_STATUS_CODES) {
-                val location = response.header("Location")
-                response.close()
-                currentUrl = UpdateSecurityValidator.resolveRedirectUrl(
-                    currentUrl = currentUrl,
-                    locationHeader = location,
-                    trustedHosts = trustedHosts
-                )
-                hops++
-                continue
-            }
-
-            // Re-validate final request URL after any transport/interceptor execution
-            return try {
-                UpdateSecurityValidator.validateHttpsUrl(response.request.url.toString(), trustedHosts)
-                response
-            } catch (t: Throwable) {
-                response.close()
-                throw t
-            }
-        }
-        throw AppUpdateException(
-            UpdateErrorReason.NETWORK_FAILURE,
-            "Exceeded maximum redirect hops (${UpdateSecurityValidator.MAX_REDIRECT_HOPS})"
+    private val transport by lazy {
+        VerifiedHttpsTransport(
+            client = downloadClient,
+            trustedHosts = trustedHosts,
+            onFailure = this::mapThrowableToUpdateError
         )
     }
 
@@ -611,7 +547,6 @@ class AppUpdateService(
     companion object {
         private const val DEFAULT_DOWNLOAD_BUFFER_SIZE = 16 * 1024
         private const val PROGRESS_REPORT_STEP_BYTES = 48 * 1024L
-        private val REDIRECT_STATUS_CODES = setOf(301, 302, 303, 307, 308)
 
         /** Artifact prefix published from the Nerkhnama rename onwards. */
         const val APK_PREFIX_CANONICAL = "Nerkhnama-"
