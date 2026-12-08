@@ -223,8 +223,12 @@ dependencies {
 // A test that never returns used to sit in the CI job until the job-level cap (45 minutes) with no
 // retrievable log, so nobody could tell which test it was. The task now gives up on its own, and on CI it
 // prints each test as it starts: the last "started" line in the log names the one that hung.
+//
+// 25 minutes, not 15: a cold runner needs to download the Robolectric android-all jar and boot the
+// Compose-heavy activity tests, and a full suite has been measured at ~13 minutes there. A cap that close
+// to the real runtime turns a slow-but-passing run into a failure - which is what 15 minutes did twice.
 tasks.withType<Test>().configureEach {
-  timeout.set(Duration.ofMinutes(15))
+  timeout.set(Duration.ofMinutes(25))
   if (System.getenv("CI") == "true") {
     testLogging {
       events("started", "failed")
