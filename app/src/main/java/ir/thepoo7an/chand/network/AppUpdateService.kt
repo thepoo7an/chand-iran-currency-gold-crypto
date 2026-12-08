@@ -153,37 +153,10 @@ class AppUpdateService(
         val updateProfile = NetworkConfig.RequestProfile.UPDATE_CHECK
 
         checkDeduplicator.execute(dedupeKey) {
-            var releaseListSucceeded = false
-            var lastFailure: Throwable? = null
-            val release = try {
-                NetworkConfig.retrySuspend(
-                    maxAttempts = updateProfile.defaultMaxAttempts,
-                    baseDelayMillis = updateProfile.baseDelayMillis,
-                    maxDelayMillis = updateProfile.maxDelayMillis
-                ) {
-                    api.getLatestRelease(owner, repo)
-                }.takeUnless { it.draft || it.prerelease }
-            } catch (ce: CancellationException) {
-                throw ce
-            } catch (t: Throwable) {
-                lastFailure = t
-                try {
-                    val list = NetworkConfig.retrySuspend(
-                        maxAttempts = updateProfile.defaultMaxAttempts,
-                        baseDelayMillis = updateProfile.baseDelayMillis,
-                        maxDelayMillis = updateProfile.maxDelayMillis
-                    ) {
-                        api.listReleases(owner, repo, perPage = 10)
-                    }
-                    releaseListSucceeded = true
-                    selectLatestStableRelease(list)
-                } catch (ce: CancellationException) {
-                    throw ce
-                } catch (inner: Throwable) {
-                    lastFailure = inner
-                    null
-                }
-            }
+            val lookup = lookUpRelease(owner, repo, updateProfile)
+            val release = lookup.release
+            val releaseListSucceeded = lookup.listSucceeded
+            val lastFailure = lookup.lastFailure
 
             if (release == null) {
                 return@execute if (releaseListSucceeded) {
@@ -235,46 +208,16 @@ class AppUpdateService(
                         reason = UpdateErrorReason.METADATA_INVALID
                     )
                 }
-                return@execute try {
-                    val rawMeta = fetchHttpsText(metadataAsset.browserDownloadUrl)
-                    val metadataDto = runCatching { metadataAdapter.fromJson(rawMeta) }.getOrNull()
-                        ?: throw AppUpdateException(
-                            UpdateErrorReason.METADATA_INVALID,
-                            "Malformed update metadata JSON"
-                        )
-                    val verifiedArtifact = UpdateSecurityValidator.validateAndBindArtifactMetadata(
-                        metadata = metadataDto,
-                        expectedApkName = apkAsset.name,
-                        expectedDownloadUrl = apkAsset.browserDownloadUrl,
-                        expectedAssetSizeBytes = apkAsset.size,
-                        expectedReleaseBuildCode = remoteBuild,
-                        currentVersionCode = currentVersionCode,
-                        trustedHosts = trustedHosts
-                    )
-                    val info = AppUpdateInfo(
-                        currentVersionName = currentVersionName,
-                        currentVersionCode = currentVersionCode,
-                        latestVersionName = metadataDto.versionName.ifBlank { remoteSemver },
-                        latestVersionCode = verifiedArtifact.versionCode,
-                        releaseTitle = release.name.ifBlank { release.tagName },
-                        releaseNotes = release.body.trim(),
-                        releasePageUrl = safeReleasePageUrl,
-                        downloadUrl = verifiedArtifact.downloadUrl,
-                        matchedApkName = apkAsset.name,
-                        matchedApkSizeBytes = verifiedArtifact.sizeBytes,
-                        publishedAtIso = release.publishedAt,
-                        hasDirectApkAsset = true,
-                        expectedPackageName = verifiedArtifact.packageName,
-                        expectedSha256 = verifiedArtifact.sha256,
-                        hasVerifiedMetadata = true
-                    )
-                    AppUpdateState.UpdateAvailable(info)
-                } catch (ce: CancellationException) {
-                    throw ce
-                } catch (t: Throwable) {
-                    val mapped = mapThrowableToUpdateError(t)
-                    AppUpdateState.Error(message = mapped.reason.code, reason = mapped.reason)
-                }
+                return@execute withVerifiedMetadata(
+                    release = release,
+                    apkAsset = apkAsset,
+                    metadataAsset = metadataAsset,
+                    remoteBuild = remoteBuild,
+                    remoteSemver = remoteSemver,
+                    currentVersionName = currentVersionName,
+                    currentVersionCode = currentVersionCode,
+                    safeReleasePageUrl = safeReleasePageUrl
+                )
             }
 
             if (apkAsset != null && apkAsset.browserDownloadUrl.trim().startsWith("http://", ignoreCase = true)) {
@@ -284,31 +227,162 @@ class AppUpdateService(
                 )
             }
 
-            val fallbackUrl = apkAsset?.browserDownloadUrl?.takeIf { it.isNotBlank() } ?: safeReleasePageUrl
-
-            AppUpdateState.UpdateAvailable(
-                AppUpdateInfo(
-                    currentVersionName = currentVersionName,
-                    currentVersionCode = currentVersionCode,
-                    latestVersionName = remoteSemver,
-                    latestVersionCode = remoteBuild,
-                    releaseTitle = release.name.ifBlank { release.tagName },
-                    releaseNotes = release.body.trim(),
-                    releasePageUrl = safeReleasePageUrl,
-                    downloadUrl = fallbackUrl,
-                    matchedApkName = apkAsset?.name ?: APK_NAME_PLACEHOLDER,
-                    matchedApkSizeBytes = apkAsset?.size ?: 0L,
-                    publishedAtIso = release.publishedAt,
-                    // No trusted `chand-update-metadata.json` in this release means there is no
-                    // SHA-256 checksum to verify against, so the APK is deliberately
-                    // browser-download only and never handed to the in-app installer.
-                    hasDirectApkAsset = false,
-                    expectedPackageName = UpdateSecurityValidator.EXPECTED_PACKAGE_NAME,
-                    expectedSha256 = "",
-                    hasVerifiedMetadata = false
-                )
+            browserOnlyUpdate(
+                release = release,
+                apkAsset = apkAsset,
+                remoteSemver = remoteSemver,
+                remoteBuild = remoteBuild,
+                currentVersionName = currentVersionName,
+                currentVersionCode = currentVersionCode,
+                safeReleasePageUrl = safeReleasePageUrl
             )
         }
+    }
+
+    /**
+     * The release publishes no `chand-update-metadata.json`, so there is no SHA-256 to verify against: the
+     * APK is offered as a browser download and is never handed to the in-app installer.
+     */
+    private fun browserOnlyUpdate(
+        release: GitHubReleaseDto,
+        apkAsset: GitHubReleaseAssetDto?,
+        remoteSemver: String,
+        remoteBuild: Int?,
+        currentVersionName: String,
+        currentVersionCode: Int,
+        safeReleasePageUrl: String
+    ): AppUpdateState = AppUpdateState.UpdateAvailable(
+        AppUpdateInfo(
+            currentVersionName = currentVersionName,
+            currentVersionCode = currentVersionCode,
+            latestVersionName = remoteSemver,
+            latestVersionCode = remoteBuild,
+            releaseTitle = release.name.ifBlank { release.tagName },
+            releaseNotes = release.body.trim(),
+            releasePageUrl = safeReleasePageUrl,
+            downloadUrl = apkAsset?.browserDownloadUrl?.takeIf { it.isNotBlank() } ?: safeReleasePageUrl,
+            matchedApkName = apkAsset?.name ?: APK_NAME_PLACEHOLDER,
+            matchedApkSizeBytes = apkAsset?.size ?: 0L,
+            publishedAtIso = release.publishedAt,
+            hasDirectApkAsset = false,
+            expectedPackageName = UpdateSecurityValidator.EXPECTED_PACKAGE_NAME,
+            expectedSha256 = "",
+            hasVerifiedMetadata = false
+        )
+    )
+
+    /** What the two release lookups produced, including *why* nothing came back. */
+    private class ReleaseLookup(
+        val release: GitHubReleaseDto?,
+        /** The list answered, so "no stable release" is a real answer rather than a network failure. */
+        val listSucceeded: Boolean,
+        val lastFailure: Throwable?
+    )
+
+    /**
+     * The release to consider: `releases/latest`, retried; and if that fails, the first page of releases
+     * filtered to stable ones. The two attempts are kept apart from the state machine that decides between
+     * "up to date" and "error", because only the second attempt's success can tell those apart.
+     */
+    private suspend fun lookUpRelease(
+        owner: String,
+        repo: String,
+        profile: NetworkConfig.RequestProfile
+    ): ReleaseLookup {
+        val latest: GitHubReleaseDto? = try {
+            NetworkConfig.retrySuspend(
+                maxAttempts = profile.defaultMaxAttempts,
+                baseDelayMillis = profile.baseDelayMillis,
+                maxDelayMillis = profile.maxDelayMillis
+            ) {
+                api.getLatestRelease(owner, repo)
+            }.takeUnless { it.draft || it.prerelease }
+        } catch (ce: CancellationException) {
+            throw ce
+        } catch (t: Throwable) {
+            // Only a failed request falls back to the list. A latest release that is a draft or a
+            // pre-release is an answer: it goes back as "nothing usable", not as another attempt.
+            return listFallback(owner, repo, profile, t)
+        }
+        return ReleaseLookup(latest, listSucceeded = false, lastFailure = null)
+    }
+
+    /** The second attempt, only after `releases/latest` failed. */
+    private suspend fun listFallback(
+        owner: String,
+        repo: String,
+        profile: NetworkConfig.RequestProfile,
+        latestFailure: Throwable
+    ): ReleaseLookup {
+        return try {
+            val list = NetworkConfig.retrySuspend(
+                maxAttempts = profile.defaultMaxAttempts,
+                baseDelayMillis = profile.baseDelayMillis,
+                maxDelayMillis = profile.maxDelayMillis
+            ) {
+                api.listReleases(owner, repo, perPage = 10)
+            }
+            ReleaseLookup(selectLatestStableRelease(list), listSucceeded = true, lastFailure = latestFailure)
+        } catch (ce: CancellationException) {
+            throw ce
+        } catch (t: Throwable) {
+            ReleaseLookup(null, listSucceeded = false, lastFailure = t)
+        }
+    }
+
+    /**
+     * The release publishes `chand-update-metadata.json`, so its APK has a checksum and a signer the
+     * installer can verify. Anything wrong here is a refusal (an error state), never a browser-download
+     * fallback: a release that claims metadata but fails to match it must not be offered at all.
+     */
+    private suspend fun withVerifiedMetadata(
+        release: GitHubReleaseDto,
+        apkAsset: GitHubReleaseAssetDto,
+        metadataAsset: GitHubReleaseAssetDto,
+        remoteBuild: Int?,
+        remoteSemver: String,
+        currentVersionName: String,
+        currentVersionCode: Int,
+        safeReleasePageUrl: String
+    ): AppUpdateState = try {
+        val rawMeta = fetchHttpsText(metadataAsset.browserDownloadUrl)
+        val metadataDto = runCatching { metadataAdapter.fromJson(rawMeta) }.getOrNull()
+            ?: throw AppUpdateException(
+                UpdateErrorReason.METADATA_INVALID,
+                "Malformed update metadata JSON"
+            )
+        val verifiedArtifact = UpdateSecurityValidator.validateAndBindArtifactMetadata(
+            metadata = metadataDto,
+            expectedApkName = apkAsset.name,
+            expectedDownloadUrl = apkAsset.browserDownloadUrl,
+            expectedAssetSizeBytes = apkAsset.size,
+            expectedReleaseBuildCode = remoteBuild,
+            currentVersionCode = currentVersionCode,
+            trustedHosts = trustedHosts
+        )
+        val info = AppUpdateInfo(
+            currentVersionName = currentVersionName,
+            currentVersionCode = currentVersionCode,
+            latestVersionName = metadataDto.versionName.ifBlank { remoteSemver },
+            latestVersionCode = verifiedArtifact.versionCode,
+            releaseTitle = release.name.ifBlank { release.tagName },
+            releaseNotes = release.body.trim(),
+            releasePageUrl = safeReleasePageUrl,
+            downloadUrl = verifiedArtifact.downloadUrl,
+            matchedApkName = apkAsset.name,
+            matchedApkSizeBytes = verifiedArtifact.sizeBytes,
+            publishedAtIso = release.publishedAt,
+            hasDirectApkAsset = true,
+            expectedPackageName = verifiedArtifact.packageName,
+            expectedSha256 = verifiedArtifact.sha256,
+            hasVerifiedMetadata = true
+        )
+        AppUpdateState.UpdateAvailable(info)
+    } catch (ce: CancellationException) {
+        throw ce
+    } catch (t: Throwable) {
+        val mapped = mapThrowableToUpdateError(t)
+        AppUpdateState.Error(message = mapped.reason.code, reason = mapped.reason)
     }
 
     /** The metadata GET: an HTTPS request that refuses to follow a redirect off the trusted hosts. */
