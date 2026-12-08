@@ -49,11 +49,8 @@ class MarketRemoteDataSource(
     private val liveMarketDeduplicator = InFlightRequestDeduplicator<String, RemoteFetchResult>()
     private val assetHistoryDeduplicator = InFlightRequestDeduplicator<String, AssetHistoryResult>()
 
-    private fun isAssetDisabled(id: String, cfg: ir.thepoo7an.chand.model.RemoteAppConfig): Boolean {
-        if (id == "USD") return false
-        if (id in cfg.disabledAssetIds) return true
-        return cfg.assetOverrides.firstOrNull { it.id == id }?.enabled == false
-    }
+    private fun isAssetDisabled(id: String, cfg: ir.thepoo7an.chand.model.RemoteAppConfig): Boolean =
+        AssetCatalog.isDisabled(id, cfg)
 
     private fun applyAssetOverride(
         asset: MarketAsset,
@@ -85,71 +82,8 @@ class MarketRemoteDataSource(
                     val nowSec = nowMillis / 1000L
                     val from24hSec = nowSec - 24L * 3600L
 
-                val effectiveFiats = buildList {
-                    MarketPriceMapper.SUPPORTED_FIATS.forEach { spec ->
-                        if (!isAssetDisabled(spec.id, liveConfig)) {
-                            val ov = liveConfig.assetOverrides.firstOrNull { it.id == spec.id }
-                            add(
-                                spec.copy(
-                                    symbol = ov?.symbol ?: spec.symbol,
-                                    nameFa = ov?.nameFa ?: spec.nameFa,
-                                    nameEn = ov?.nameEn ?: spec.nameEn,
-                                    badge = ov?.badgeText ?: spec.badge,
-                                    accentHex = ov?.accentHex ?: spec.accentHex,
-                                    fxCode = ov?.fxCode ?: spec.fxCode
-                                )
-                            )
-                        }
-                    }
-                    liveConfig.extraAssets
-                        .filter { it.category == AssetCategory.FIAT && !isAssetDisabled(it.id, liveConfig) }
-                        .forEach { extra ->
-                            if (none { it.id == extra.id }) {
-                                add(
-                                    MarketPriceMapper.FiatSpec(
-                                        id = extra.id,
-                                        symbol = extra.symbol,
-                                        nameFa = extra.nameFa,
-                                        nameEn = extra.nameEn,
-                                        badge = extra.badgeText,
-                                        accentHex = extra.accentHex,
-                                        fxCode = extra.fxCode ?: extra.symbol
-                                    )
-                                )
-                            }
-                        }
-                }
-
-                val effectiveCryptos = buildList {
-                    MarketPriceMapper.SUPPORTED_CRYPTOS.forEach { spec ->
-                        if (!isAssetDisabled(spec.id, liveConfig)) {
-                            val ov = liveConfig.assetOverrides.firstOrNull { it.id == spec.id }
-                            add(
-                                spec.copy(
-                                    nameFa = ov?.nameFa ?: spec.nameFa,
-                                    nameEn = ov?.nameEn ?: spec.nameEn,
-                                    badge = ov?.badgeText ?: spec.badge,
-                                    accentHex = ov?.accentHex ?: spec.accentHex
-                                )
-                            )
-                        }
-                    }
-                    liveConfig.extraAssets
-                        .filter { it.category == AssetCategory.CRYPTO && !isAssetDisabled(it.id, liveConfig) }
-                        .forEach { extra ->
-                            if (none { it.id == extra.id }) {
-                                add(
-                                    MarketPriceMapper.CryptoSpec(
-                                        id = extra.id,
-                                        nameFa = extra.nameFa,
-                                        nameEn = extra.nameEn,
-                                        badge = extra.badgeText,
-                                        accentHex = extra.accentHex
-                                    )
-                                )
-                            }
-                        }
-                }
+                val effectiveFiats = AssetCatalog.fiats(liveConfig)
+                val effectiveCryptos = AssetCatalog.cryptos(liveConfig)
 
                 // Iranian exchanges only (Wallex, Bitpin, Nobitex): every USD, gold and crypto price, change,
                 // sparkline and cross-check comes from them. The one exception (owner, 2026-12-06) is the daily
