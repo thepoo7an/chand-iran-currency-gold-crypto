@@ -72,6 +72,21 @@ OUT="$(run_notes build-91)"
 printf '%s\n' "$OUT" | grep -q 'Build only' || fail "a build-only run says it published nothing: $OUT"
 pass "build-only run publishes nothing and says so"
 
+# 4b. A hand-written highlight file is printed before the commit list; without one, no heading.
+mkdir -p "$WORK/docs/release-highlights"
+printf '1.4.0\n' > "$WORK/version.txt"
+printf '**Coins now have a real market price.**\n' > "$WORK/docs/release-highlights/1.4.0.md"
+OUT="$(run_notes build-91)"
+printf '%s\n' "$OUT" | grep -q "What's new" || fail "expected the highlights heading: $OUT"
+printf '%s\n' "$OUT" | grep -q 'Coins now have a real market price' || fail "expected the highlight text: $OUT"
+HIGHLINE="$(printf '%s\n' "$OUT" | grep -n 'Coins now have a real market price' | cut -d: -f1)"
+COMMITLINE="$(printf '%s\n' "$OUT" | grep -n 'Changes since' | cut -d: -f1)"
+[ "$HIGHLINE" -lt "$COMMITLINE" ] || fail "the summary must come before the commit list: $OUT"
+rm -f "$WORK/docs/release-highlights/1.4.0.md"
+OUT="$(run_notes build-91)"
+printf '%s\n' "$OUT" | grep -q "What's new" && fail "no highlight file, no heading: $OUT"
+pass "a version's highlight file is printed above the commit list, and only when it exists"
+
 # 5. No official tag at all: falls back to recent commits, still without a pre-release base.
 git -C "$WORK" tag -d build-89 build-90 v1.3.0 >/dev/null
 OUT="$(run_notes build-99)"

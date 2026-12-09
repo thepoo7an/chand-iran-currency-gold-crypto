@@ -64,6 +64,19 @@ else
 fi
 echo ""
 
+# A hand-written summary for this version, if the repository keeps one. Everything below is for
+# maintainers (commit subjects, hashes); this is the only part a user reads, so it goes first and the
+# commit list stays as the audit trail. `version.txt` names the file; `HIGHLIGHTS_FILE` overrides it.
+VERSION_NAME=""
+if [ -f version.txt ]; then VERSION_NAME="$(tr -d '[:space:]' < version.txt)"; fi
+HIGHLIGHTS_FILE="${HIGHLIGHTS_FILE:-docs/release-highlights/${VERSION_NAME}.md}"
+if [ -n "${HIGHLIGHTS_FILE:-}" ] && [ -f "$HIGHLIGHTS_FILE" ]; then
+  echo "### ✨ What's new / تازه‌ها"
+  echo ""
+  cat "$HIGHLIGHTS_FILE"
+  echo ""
+fi
+
 COMMITS=""
 if [ -n "$PREV_TAG" ]; then
   echo "### 📝 Changes since \`$PREV_TAG\`"
