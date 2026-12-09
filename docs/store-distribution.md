@@ -37,15 +37,18 @@ Consequences:
 ```
 
 Release signing env vars are the same for both (`KEYSTORE_PATH`, `STORE_PASSWORD`,
-`KEY_PASSWORD`). The release workflow still publishes only the github flavor; the GitHub Release
-assets keep their names (`Nerkhnama-universal-release.apk`, `Nerkhnama-arm64-v8a-release.apk`,
-`Nerkhnama-armeabi-v7a-release.apk`).
+`KEY_PASSWORD`). The release workflow publishes only the **github** flavor as GitHub Release assets,
+which keep their names (`Nerkhnama-universal-release.apk`, `Nerkhnama-arm64-v8a-release.apk`,
+`Nerkhnama-armeabi-v7a-release.apk`); the store APK it builds is an artifact, never an asset (that
+build has no updater, so it must not be handed to GitHub users).
 
 ## Releasing to Cafe Bazaar and Myket
 
-Nothing here is automated: the release workflow publishes only the github flavor, and no store
-SDK, upload API or store-specific build step exists in the project. A store release is a manual
-upload of the store APK.
+The **build** is automated; the upload is not. Every signed run of `release-apk.yml` builds the
+store flavor with the release key, refuses it if it declares `REQUEST_INSTALL_PACKAGES`, checks its
+signer against `CERT_SHA256`, and uploads it as the `nerkhnama-store-release` artifact. There is no
+store SDK, no upload API and no store-specific publishing step: putting that artifact on Bazaar and
+Myket is a manual step, by design.
 
 1. **Release from `main` first.** Cut the GitHub release as usual (`release-apk.yml`). The workflow
    computes the version with `scripts/compute-version.sh`: the **versionCode** is the CI run number
@@ -57,12 +60,18 @@ upload of the store APK.
    versionName is display text and may stay the same across builds.
 
    > Bump `version.txt` (e.g. `1.1.0` → `1.2.0`) in a commit on `main` before a user-facing release.
-2. **Build the store APK from that tag with the same version.** Only the versionName is stored in
-   the repo (`version.txt`); the versionCode is not, so a local build without it gets
-   `versionCode=1`, which no store or phone will accept as an update. Read the versionCode from the
-   release (its `chand-update-metadata.json`, or `aapt2 dump badging` on its universal APK) and pass
-   it in. The versionName defaults to `version.txt` at that tag; `-PversionName` still overrides it
-   if it ever has to. Use the same release keystore and env vars as above:
+2. **Take the store APK from that same run.** The release run builds and uploads it already:
+   **Actions → the `Build & Release Android APKs` run for the release → Artifacts →
+   `nerkhnama-store-release`**. It is signed with the release key, its signer is checked against
+   `CERT_SHA256`, and it carries **that run's** versionCode and versionName - which is exactly why it
+   must come from the release run and not from an ordinary `main` push (a later run has a later run
+   number, so its APK would be newer than the GitHub release and a store user could no longer install
+   the GitHub build over it).
+
+   Building it by hand is still possible, for a fork or a re-signed copy: only the versionName lives
+   in the repo (`version.txt`); the versionCode is not stored, so a local build without it gets
+   `versionCode=1`. Read it from the release (`chand-update-metadata.json`, or `aapt2 dump badging` on
+   the universal APK) and pass it in, with the same keystore and env vars as above:
 
    ```bash
    git checkout build-<run>
@@ -71,7 +80,7 @@ upload of the store APK.
    # -> app/build/outputs/apk/store/release/app-store-release.apk
    ```
 
-   Upload this file, never a `Nerkhnama-*-release.apk` from GitHub Releases: those are the github
+   Either way, upload this file and never a `Nerkhnama-*-release.apk` from GitHub Releases: those are the github
    flavor, with the updater and `REQUEST_INSTALL_PACKAGES`.
 3. **Check it before uploading:**
 

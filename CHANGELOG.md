@@ -12,6 +12,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **`docs/release-highlights/<version>.md`** puts a written summary at the top of the release body, above the commit list. `scripts/release-notes.sh` reads the file named by `version.txt` when it exists and prints nothing when it does not, and `scripts/test-release-notes.sh` proves both halves plus the ordering.
 
 ### Changed
+- **`docs/store-distribution.md` described a world that no longer exists.** It said "the release workflow publishes only the github flavor, and no store-specific build step exists in the project" and told the reader to build the store APK by hand with `-PversionCode=<n>` read out of the release metadata. The workflow now builds, checks and uploads it, so step 2 is "download the artifact from the release run" with the manual build kept as the fallback - plus the reason the artifact must come from the *release* run and not from an ordinary `main` push (a later run number would make the store build newer than the GitHub release, and a store user could then no longer install the GitHub build over it).
+- **`docs/store-listing/whats-new-1.4.0-fa.md`** holds the store console copy for this release: a one-line summary, the full change list, and the panel notes (which artifact, character budget, and the fact that the screenshots predate the coins).
+
 - **Release bodies are now written for users.** The v1.4.0 body opened with `- release: version 1.4.0 (de80291)` and thirty lines of commit subjects - accurate, and useless to anyone deciding whether to install. The feature that motivated the release never appeared in it.
 
 ## [1.4.0] - 2026-12-08
