@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- **The store APK is a release artifact now.** `assembleStoreRelease` ran on every CI push and its APK was thrown away, while the release workflow never built the flavor at all - so right after v1.4.0 was published there was no Bazaar/Myket build to upload, and a store user stays on the old version until someone builds one by hand. The release workflow now builds it with the same release key, refuses it when it declares `REQUEST_INSTALL_PACKAGES` (both stores reject self-updating apps), checks its signer against `CERT_SHA256`, and uploads it as the `nerkhnama-store-release` artifact. It is deliberately **not** a GitHub release asset: that build has no updater.
+- **`docs/release-highlights/<version>.md`** puts a written summary at the top of the release body, above the commit list. `scripts/release-notes.sh` reads the file named by `version.txt` when it exists and prints nothing when it does not, and `scripts/test-release-notes.sh` proves both halves plus the ordering.
+
+### Changed
+- **Release bodies are now written for users.** The v1.4.0 body opened with `- release: version 1.4.0 (de80291)` and thirty lines of commit subjects - accurate, and useless to anyone deciding whether to install. The feature that motivated the release never appeared in it.
+
 ## [1.4.0] - 2026-12-08
 
 ### Security

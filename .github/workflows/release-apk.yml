@@ -346,6 +346,10 @@ jobs:
             echo "::error::Release APK build failed (./gradlew :app:assembleGithubRelease -PenableAbiSplits=true). Expand this step log for details."
             exit 1
           fi
+          if ! ./gradlew :app:assembleStoreRelease --stacktrace; then
+            echo "::error::Store APK build failed (./gradlew :app:assembleStoreRelease). It is signed with the same release key and uploaded as an artifact for Cafe Bazaar / Myket."
+            exit 1
+          fi
           mkdir -p dist
           cp app/build/outputs/apk/github/debug/app-github-debug.apk dist/Nerkhnama-debug.apk
           cp app/build/outputs/apk/github/release/app-github-universal-release.apk dist/Nerkhnama-universal-release.apk
@@ -432,6 +436,58 @@ jobs:
             fi
           done
           echo "RELEASE_CERT_VERIFIED=$CERT_VERIFIED" >> "$GITHUB_ENV"
+
+      # The store build is deliberately not a GitHub release asset: it has no in-app updater (Bazaar and
+      # Myket reject self-updating apps), so handing it to GitHub users would give them a build that can
+      # never update itself. It still has to be signed with the release key - the store requires it, and a
+      # store user who later installs a GitHub APK must not hit a signature mismatch - so it is built,
+      # checked and uploaded as a workflow artifact to hand to the store console.
+      - name: Verify the store APK (signed, cannot self-update)
+        if: env.RELEASE_SIGNING_READY == 'true'
+        env:
+          CERT_SHA256: ${{ vars.CERT_SHA256 }}
+        run: |
+          SDK_ROOT=""
+          for candidate in "${ANDROID_HOME:-}" "${ANDROID_SDK_ROOT:-}"; do
+            if [ -n "$candidate" ] && [ -d "$candidate/build-tools" ]; then
+              SDK_ROOT="$candidate"
+              break
+            fi
+          done
+          if [ -z "$SDK_ROOT" ]; then
+            echo "::error::Android SDK build-tools directory not found."
+            exit 1
+          fi
+          BUILD_TOOLS_DIR="$(find "$SDK_ROOT/build-tools" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -n 1)"
+          STORE_APK=app/build/outputs/apk/store/release/app-store-release.apk
+          if [ ! -f "$STORE_APK" ]; then
+            echo "::error::store APK missing: $STORE_APK"
+            exit 1
+          fi
+          if "$BUILD_TOOLS_DIR/aapt2" dump permissions "$STORE_APK" | grep -q "REQUEST_INSTALL_PACKAGES"; then
+            echo "::error::the store APK declares REQUEST_INSTALL_PACKAGES; Bazaar and Myket reject self-updating apps"
+            exit 1
+          fi
+          CERT_OUTPUT="$("$BUILD_TOOLS_DIR/apksigner" verify --print-certs "$STORE_APK")"
+          ACTUAL_SHA="$(printf '%s\n' "$CERT_OUTPUT" | sed -n 's/.*certificate SHA-256 digest: //p' | head -n 1 | tr '[:upper:]' '[:lower:]' | tr -d ':[:space:]')"
+          EXPECTED_SHA="$(printf '%s' "${CERT_SHA256:-}" | tr '[:upper:]' '[:lower:]' | tr -d ':[:space:]')"
+          echo "store APK signer: ${ACTUAL_SHA:-unknown}"
+          if [ -n "$EXPECTED_SHA" ] && [ "$ACTUAL_SHA" != "$EXPECTED_SHA" ]; then
+            echo "::error::the store APK is not signed by the pinned release certificate (expected $EXPECTED_SHA)"
+            exit 1
+          fi
+          if [ -z "$EXPECTED_SHA" ]; then
+            echo "::warning::CERT_SHA256 is empty, so the store APK signer was not checked against a pinned value"
+          fi
+
+      - name: Upload the store APK artifact
+        if: env.RELEASE_SIGNING_READY == 'true'
+        uses: actions/upload-artifact@v7
+        with:
+          name: nerkhnama-store-release
+          path: app/build/outputs/apk/store/release/app-store-release.apk
+          if-no-files-found: error
+          retention-days: 30
 
       - name: Guard versionCode and signer continuity against latest release
         if: env.RELEASE_SIGNING_READY == 'true'
