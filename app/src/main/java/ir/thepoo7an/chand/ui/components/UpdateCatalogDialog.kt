@@ -296,10 +296,14 @@ fun UpdateCatalogDialog(
                             verticalArrangement = Arrangement.spacedBy(10.dp)
                         ) {
                             if (changelogSections.isEmpty()) {
+                                // No notes, or nothing but the maintainer footer: say where the details
+                                // are (the "view release" button is right below) instead of inventing a
+                                // list of improvements that may not exist.
                                 Text(
                                     text = strings.changelogEmptyFallback,
                                     style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.testTag("update_changelog_fallback")
                                 )
                             } else {
                                 changelogSections.forEach { section ->

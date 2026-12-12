@@ -743,6 +743,17 @@ class AppUpdateService(
          * Parses GitHub Release markdown notes into structured changelog sections, filtering out
          * redundant APK file-list boilerplate and Full Changelog URL lines while keeping clean
          * bilingual release bullets.
+         *
+         * Three kinds of text are deliberately dropped, because they are for maintainers and were
+         * reaching the update dialog as if they were release notes:
+         * - the download section (the dialog has its own download button),
+         * - the audit trail this repository's release body appends below it (`### Changes since
+         *   \`v1.4.0\`` with commit subjects and hashes) and the generated footer after the horizontal
+         *   rule (`- Version:`, `- Base:`, `- Commit:`, `- Generated:`),
+         * - markdown left-overs inside titles (backticks, bold, links).
+         *
+         * An empty result means "nothing worth showing", and the dialog prints its release-page
+         * fallback instead of a wall of hashes.
          */
         fun parseReleaseNotes(rawBody: String): List<ChangelogSection> {
             val normalized = rawBody.replace("\r\n", "\n").trim()
@@ -752,7 +763,7 @@ class AppUpdateService(
             val sections = mutableListOf<ChangelogSection>()
             var currentTitle: String? = null
             var currentItems = mutableListOf<String>()
-            var skippingDownloadBoilerplate = false
+            var skippingSection = false
 
             fun flushSection() {
                 if (currentItems.isNotEmpty()) {
@@ -765,23 +776,30 @@ class AppUpdateService(
                 val trimmed = rawLine.trim()
                 if (trimmed.isEmpty()) continue
 
+                // Everything after the horizontal rule is the footer our release workflow appends
+                // (base tag, commit, timestamp). A user reading "what changed" does not need it.
+                if (isHorizontalRule(trimmed)) break
+
                 if (trimmed.startsWith("#")) {
                     flushSection()
-                    val headingText = trimmed.trimStart('#').trim()
+                    val headingText = cleanMarkdownInline(trimmed.trimStart('#').trim())
                     val lower = headingText.lowercase()
-                    skippingDownloadBoilerplate = "download" in lower &&
-                        ("فایل نصب" in headingText || "📲" in headingText || headingText.equals("Download", ignoreCase = true))
-                    currentTitle = headingText.takeIf { it.isNotBlank() && !skippingDownloadBoilerplate }
+                    skippingSection = isDownloadHeading(headingText, lower) || isAuditTrailHeading(lower)
+                    currentTitle = headingText.takeIf { it.isNotBlank() && !skippingSection }
                     continue
                 }
 
-                if (skippingDownloadBoilerplate) {
+                if (skippingSection) {
                     continue
                 }
 
                 if (trimmed.startsWith("**Full Changelog**", ignoreCase = true) ||
                     trimmed.startsWith("Full Changelog:", ignoreCase = true)
                 ) {
+                    continue
+                }
+
+                if (isAuditTrailLine(trimmed)) {
                     continue
                 }
 
@@ -798,7 +816,7 @@ class AppUpdateService(
                     trimmed
                 }
 
-                val cleaned = cleanMarkdownInline(content)
+                val cleaned = cleanMarkdownInline(content).replace(TIDY_INLINE_SPACES, " ")
                 if (cleaned.isNotBlank()) {
                     currentItems.add(cleaned)
                 }
@@ -806,6 +824,31 @@ class AppUpdateService(
             flushSection()
             return sections
         }
+
+        /** Runs of spaces/tabs inside one line; a copy-pasted note should not keep its indentation. */
+        private val TIDY_INLINE_SPACES = Regex("""[ \t]{2,}""")
+
+        /** `---`, `***`, `___`: the separator the release body puts before its maintainer footer. */
+        private fun isHorizontalRule(line: String): Boolean =
+            line.length >= 3 && line.all { it == line[0] } && (line[0] == '-' || line[0] == '*' || line[0] == '_')
+
+        /** The APK file list. The dialog has its own download button, so these lines are noise there. */
+        private fun isDownloadHeading(headingText: String, lower: String): Boolean =
+            "download" in lower &&
+                ("فایل نصب" in headingText || "📲" in headingText || lower.startsWith("download"))
+
+        /**
+         * `### Changes since \`v1.4.0\`` / `### Recent commits`: the automatically generated commit
+         * list (`- fix(sources): ... (8abc236)`, including the reverts of the review round-trip).
+         * It duplicates the summary, and a hash means nothing to a user deciding whether to update.
+         */
+        private fun isAuditTrailHeading(lower: String): Boolean =
+            "changes since" in lower || "recent commits" in lower || lower == "commits" || lower == "commit list"
+
+        /** `- Version: v1.4.1` / `- Base: v1.4.0` / `- Commit: faab689` / `- Generated: ...` footer lines. */
+        private fun isAuditTrailLine(trimmed: String): Boolean =
+            Regex("""^[-*•]?\s*(version|base|commit|generated)\s*:""", RegexOption.IGNORE_CASE)
+                .containsMatchIn(trimmed)
 
         private fun cleanMarkdownInline(text: String): String {
             var out = text

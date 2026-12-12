@@ -129,36 +129,31 @@ fun AssetDetailSheet(
     val activePoint = scrubbedIndex?.let { idx -> preparedSeries.points.getOrNull(idx) }
     val displayPrimaryPrice = activePoint?.priceToman ?: asset.primaryPriceValue
 
-    val seriesSpanSec = (preparedSeries.maxTimestampSec - preparedSeries.minTimestampSec).coerceAtLeast(0L)
-    val useSeriesDelta = preparedSeries.hasSufficientHistory &&
-        (scrubbedIndex != null || selectedRange != TimeRange.H24 || seriesSpanSec >= 6L * 3600L)
-
-    val (rangeChangePrimary, rangeChangePct, hasDisplayChange, isPeriodChange) = remember(
+    // One rule for the whole app: 24 hours shows the provider's own change (the card's number), and only
+    // another range - or a scrubbed point - switches to the series, tagged so the label can say which.
+    val change = remember(
         preparedSeries,
-        useSeriesDelta,
+        selectedRange,
+        scrubbedIndex,
         asset.change24hToman,
         asset.change24hUsd,
         asset.change24hPercent,
         asset.isChange24hAvailable,
-        scrubbedIndex,
         isOilUsd
     ) {
-        if (useSeriesDelta) {
-            val first = preparedSeries.openPrice
-            val target = activePoint?.priceToman ?: preparedSeries.closePrice
-            val diff = target - first
-            val pct = if (first > 0.0) (diff / first) * 100.0 else asset.change24hPercent
-            listOf(diff, pct, true, true)
-        } else if (isOilUsd) {
-            listOf(asset.change24hUsd ?: 0.0, asset.change24hPercent, asset.isChange24hAvailable, false)
-        } else {
-            listOf(asset.change24hToman, asset.change24hPercent, asset.isChange24hAvailable, false)
-        }
+        AssetChangePresentation.forDetailSheet(
+            asset = asset,
+            selectedRange = selectedRange,
+            hasSufficientHistory = preparedSeries.hasSufficientHistory,
+            isScrubbing = scrubbedIndex != null,
+            chartOpenPrice = preparedSeries.openPrice,
+            chartTargetPrice = activePoint?.priceToman ?: preparedSeries.closePrice
+        )
     }
-    val deltaPrimaryValue = rangeChangePrimary as Double
-    val deltaPctValue = rangeChangePct as Double
-    val hasChangeBool = hasDisplayChange as Boolean
-    val isPeriodDelta = isPeriodChange as Boolean
+    val deltaPrimaryValue = change.amount
+    val deltaPctValue = change.percent
+    val hasChangeBool = change.isAvailable
+    val isPeriodDelta = change.isPeriodChange
 
     // Highest / lowest *recorded* price of the shown period (never an average): the real maximum and minimum
     // of the drawn points, widened by the source's own recorded extremes of the same period - the day's
@@ -349,10 +344,11 @@ fun AssetDetailSheet(
                     verticalArrangement = Arrangement.spacedBy(3.dp)
                 ) {
                     if (hasChangeBool) {
-                        val rangeLabelText = if (isPeriodDelta) {
-                            "${strings.periodChangeLabel} (${if (isFa) selectedRange.labelFa else selectedRange.labelEn})"
-                        } else {
-                            strings.change24hLabel
+                        val rangeLabelText = when {
+                            change.basis == ChangeBasis.CHART_POINT -> strings.chartPointChangeLabel
+                            isPeriodDelta ->
+                                "${strings.periodChangeLabel} (${if (isFa) selectedRange.labelFa else selectedRange.labelEn})"
+                            else -> strings.change24hLabel
                         }
                         Text(
                             text = rangeLabelText,
@@ -366,24 +362,13 @@ fun AssetDetailSheet(
                         modifier = Modifier.testTag("detail_trend_badge")
                     ) {
                         CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+                            // The same string the card chip prints (the percent used to be appended a
+                            // second time here, so one badge could read "-1.9% (1.9%)").
                             val badgeText = if (!hasChangeBool) {
                                 strings.change24hUnavailable
-                            } else if (isOilUsd) {
-                                val deltaStr = NumberFormatters.formatUsdDeltaWithArrow(
-                                    deltaPrimaryValue,
-                                    deltaPctValue,
-                                    prefs.usePersianDigits
-                                )
-                                val pctStr = NumberFormatters.formatPercent(deltaPctValue, prefs.usePersianDigits)
-                                "$deltaStr ($pctStr)"
                             } else {
-                                val deltaStr = NumberFormatters.formatDeltaWithArrow(
-                                    deltaPrimaryValue,
-                                    deltaPctValue,
-                                    prefs.usePersianDigits
-                                )
-                                val pctStr = NumberFormatters.formatPercent(deltaPctValue, prefs.usePersianDigits)
-                                "$deltaStr ($pctStr)"
+                                AssetChangePresentation.badgeText(asset, change, prefs.usePersianDigits)
+                                    ?: strings.change24hUnavailable
                             }
                             Text(
                                 text = badgeText,

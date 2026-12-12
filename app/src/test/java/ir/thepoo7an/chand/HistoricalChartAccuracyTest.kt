@@ -185,11 +185,13 @@ class HistoricalChartAccuracyTest {
         composeRule.onNodeWithTag("history_chart_${ChartDisplayMode.LINE.name}").assertExists()
         composeRule.onNodeWithTag("chart_mode_bar").performClick()
         composeRule.onNodeWithTag("history_chart_${ChartDisplayMode.BAR.name}").assertExists()
-        composeRule.onNodeWithText("Period Change (24H)").assertExists()
+        // 24 hours always prints the asset's own published change - the same number the card shows -
+        // instead of a series-derived "period change" that happened to be labelled 24H.
+        composeRule.onNodeWithText(EnStrings.change24hLabel).assertExists()
     }
 
     @Test
-    fun `AssetDetailSheet shows Jalali dates on 24H axis and keeps asset 24h delta when samples span under 6h`() {
+    fun `AssetDetailSheet shows Jalali dates on 24H axis and always keeps the asset's own 24h delta`() {
         // 2026-12-04 20:00 Tehran (13 Azar 1405) to 2026-12-05 11:00 Tehran (14 Azar 1405)
         val dec4At2000Tehran = 1_796_401_800L
         val fullDay = listOf(
@@ -222,7 +224,10 @@ class HistoricalChartAccuracyTest {
         composeRule.onNodeWithText("۱۳–۱۴ آذر ۱۴۰۵").assertExists()
         composeRule.onNodeWithText("۱۳ آذر").assertExists()
         assertTrue(composeRule.onAllNodesWithText("۱۴ آذر").fetchSemanticsNodes().isNotEmpty())
-        composeRule.onNodeWithText("تغییر بازه (۲۴ ساعت)").assertExists()
+        // A series that spans a full day used to switch the badge to the chart's own first-to-last move
+        // under a "period change (24H)" label; the card meanwhile printed the provider's number. The
+        // sheet now prints the provider's number too, so one asset shows one 24h change.
+        composeRule.onNodeWithText(FaStrings.change24hLabel).assertExists()
     }
 
     @Test

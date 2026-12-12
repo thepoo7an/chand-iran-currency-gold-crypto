@@ -198,6 +198,11 @@ data class ChandStrings(
     val chartGapDetectedNotice: String,
     val periodChangeLabel: String,
     val change24hLabel: String,
+    /**
+     * Label for a change measured from the start of the drawn range to the point the user is scrubbing.
+     * Deliberately not "24h change": the series' first sample is not the exchange's 24h open.
+     */
+    val chartPointChangeLabel: String,
     val supportDevCardTitle: String,
     val supportDevCardSubtitle: String,
     val supportDevOpenRepo: String,
@@ -393,7 +398,7 @@ val FaStrings = ChandStrings(
     laterButton = "بعداً",
     updateCatalogTitle = "کاتالوگ بروزرسانی",
     changelogTitle = "تغییرات نسخه جدید",
-    changelogEmptyFallback = "بهبود عملکرد، افزایش پایداری و رفع اشکالات جزئی.",
+    changelogEmptyFallback = "جزئیات کامل تغییرات این نسخه در صفحهٔ انتشار آن در دسترس است.",
     newVersionLabel = "نسخه جدید",
     downloadingUpdateLabel = "در حال دانلود فایل نصب داخل برنامه...",
     downloadCompleteLabel = "دانلود کامل شد و آماده نصب است",
@@ -488,6 +493,7 @@ val FaStrings = ChandStrings(
     chartGapDetectedNotice = "وقفه داده",
     periodChangeLabel = "تغییر بازه",
     change24hLabel = "تغییر ۲۴ساعت",
+    chartPointChangeLabel = "تغییر تا این نقطه",
     supportDevCardTitle = "حمایت از توسعه متن‌باز",
     supportDevCardSubtitle = "نرخ‌نما همیشه رایگان و بدون تبلیغات است. با ستاره در گیت‌هاب از توسعه پروژه حمایت کنید.",
     supportDevOpenRepo = "مشاهده مخزن گیت‌هاب",
@@ -662,7 +668,7 @@ val EnStrings = ChandStrings(
     laterButton = "Later",
     updateCatalogTitle = "Update Catalog",
     changelogTitle = "What's New in This Version",
-    changelogEmptyFallback = "Performance improvements, stability enhancements, and bug fixes.",
+    changelogEmptyFallback = "The full change list for this release is on its release page.",
     newVersionLabel = "New Version",
     downloadingUpdateLabel = "Downloading update inside app...",
     downloadCompleteLabel = "Download complete — ready to install",
@@ -757,6 +763,7 @@ val EnStrings = ChandStrings(
     chartGapDetectedNotice = "Data gap",
     periodChangeLabel = "Period Change",
     change24hLabel = "24h Change",
+    chartPointChangeLabel = "Change to this point",
     supportDevCardTitle = "Support Development",
     supportDevCardSubtitle = "Nerkhnama is 100% open-source with zero ads or trackers. Star the repository on GitHub.",
     supportDevOpenRepo = "Open GitHub Repo",
