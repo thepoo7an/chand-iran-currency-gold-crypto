@@ -109,7 +109,7 @@ private class TrafficCallListener : EventListener() {
         val registered = TrafficCallRegistry.stateOf(call)
         if (registered == null) TrafficEventListenerFactory.debugMissingState.incrementAndGet()
         val state = registered ?: decodedState
-        debugLastReportState.set(System.identityHashCode(state))
+        TrafficEventListenerFactory.debugLastReportState.set(System.identityHashCode(state))
         try {
             if (!NetworkTrafficRecorder.isEnabled) return
 
