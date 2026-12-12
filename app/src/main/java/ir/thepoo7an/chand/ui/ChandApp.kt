@@ -487,8 +487,7 @@ fun ChandApp(
                 prefs = prefs,
                 strings = strings,
                 onDismiss = viewModel::closeSourceBreakdown,
-                referenceNowMillis = referenceNowMillis,
-                providerHealth = providerHealth
+                referenceNowMillis = referenceNowMillis
             )
         }
 
