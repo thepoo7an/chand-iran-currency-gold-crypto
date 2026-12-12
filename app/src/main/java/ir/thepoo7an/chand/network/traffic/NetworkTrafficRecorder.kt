@@ -1,6 +1,7 @@
 package ir.thepoo7an.chand.network.traffic
 
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicLong
 import okhttp3.Call
 
@@ -23,8 +24,8 @@ object NoopNetworkTrafficSink : NetworkTrafficSink {
  * real sink; nothing is written to disk here.
  *
  * **Strictly best-effort.** [record] swallows every failure: a broken or slow sink must never change a
- * response, fail a price refresh or add latency to a call. It is called from OkHttp's threads *after* the
- * call ended, so even a throwing sink cannot corrupt the payload the caller is about to read.
+ * response, fail a price refresh or add latency to a call. It is called after the call and its body ended,
+ * so even a throwing sink cannot corrupt the payload the caller is about to read.
  */
 object NetworkTrafficRecorder {
 
@@ -59,28 +60,74 @@ object NetworkTrafficRecorder {
 }
 
 /**
- * The decoded bytes one in-flight call has produced so far.
+ * One call, shared by the two halves of the measurement.
  *
- * The encoded count lives in the call's [okhttp3.EventListener]; the decoded count can only be observed
- * where the application reads the body, i.e. in an interceptor. Both are joined into one
- * [NetworkTrafficSample] by the listener when the call ends, so one call is always exactly one sample.
+ * The encoded bytes, the status and the call's end come from the [okhttp3.EventListener]; the decoded
+ * bytes come from the interceptor's body wrapper, which lives further up the chain. They cannot report
+ * independently without either double-counting the call or reporting it before its body was read, so this
+ * object joins them:
+ *
+ * - the listener hands in the finished call as a sample whose decoded count is still zero
+ *   ([onCallFinished]);
+ * - the wrapper marks the body as wrapped ([onBodyWrapped]) and, once the body is closed or read to its
+ *   end, as finished ([onBodyFinished]) - that is the moment the decoded count is final;
+ * - whichever half arrives second emits the single sample.
+ *
+ * This ordering matters and is not an accident of timing: OkHttp fires `callEnd` *inside* the read that
+ * completes the body (the exchange completes the response source, which notifies the listener before the
+ * bytes are handed back up to us), so a listener that reported on its own would always be one read behind.
+ * A call whose body is never closed emits nothing - which is also a call that leaks its connection.
  */
 internal class CallTrafficState {
+
     private val decoded = AtomicLong(0L)
+    private val reported = AtomicBoolean(false)
+
+    @Volatile
+    private var finishedCall: NetworkTrafficSample? = null
+
+    @Volatile
+    private var bodyWrapped = false
+
+    @Volatile
+    private var bodyFinished = false
+
+    val decodedBodyBytes: Long get() = decoded.get()
 
     fun addDecodedBytes(count: Long) {
         if (count > 0L) decoded.addAndGet(count)
     }
 
-    val decodedBodyBytes: Long get() = decoded.get()
+    /** The interceptor wrapped this call's response body, so its end is still to come. */
+    fun onBodyWrapped() {
+        bodyWrapped = true
+    }
+
+    /** The body was closed or read to its end: from here on the decoded count is final. */
+    fun onBodyFinished() {
+        bodyFinished = true
+        flush()
+    }
+
+    /** The call itself ended. [sample] carries everything except the decoded count. */
+    fun onCallFinished(sample: NetworkTrafficSample) {
+        finishedCall = sample
+        flush()
+    }
+
+    private fun flush() {
+        val sample = finishedCall ?: return
+        if (bodyWrapped && !bodyFinished) return
+        if (!reported.compareAndSet(false, true)) return
+        NetworkTrafficRecorder.record(sample.copy(decodedBodyBytes = decoded.get()))
+    }
 }
 
 /**
  * Looks a call up while it is in flight.
  *
- * Entries are created by the event listener and removed when the call ends; [MAX_TRACKED_CALLS] is a
- * belt-and-braces cap so a call whose terminal event never fires (a badly behaved sink, a cancelled
- * process) cannot grow the map forever.
+ * Entries are removed when the call ends; [MAX_TRACKED_CALLS] is a belt-and-braces cap so a call whose
+ * terminal event never fires cannot grow the map forever.
  */
 internal object TrafficCallRegistry {
 
@@ -88,10 +135,10 @@ internal object TrafficCallRegistry {
 
     private val states = ConcurrentHashMap<Call, CallTrafficState>()
 
+    /** Attaches [state] to [call] unless another half already did. */
     fun register(call: Call, state: CallTrafficState) {
         if (!NetworkTrafficRecorder.isEnabled) return
         if (states.size >= MAX_TRACKED_CALLS) states.clear()
-        // Never replace a state another half already attached: both halves must end up with the same object.
         states.putIfAbsent(call, state)
     }
 
@@ -100,7 +147,7 @@ internal object TrafficCallRegistry {
      *
      * The interceptor and the listener run on different threads and OkHttp does not promise which of them
      * reaches the call first, so neither may assume the other went first: the first one to arrive wins and
-     * the second one attaches to the same object.
+     * the second attaches to the same object.
      */
     fun stateFor(call: Call): CallTrafficState? {
         if (!NetworkTrafficRecorder.isEnabled) return null
@@ -109,11 +156,7 @@ internal object TrafficCallRegistry {
         return states.putIfAbsent(call, created) ?: created
     }
 
-    fun stateOf(call: Call): CallTrafficState? = states[call]
-
     fun unregister(call: Call) {
         states.remove(call)
     }
-
-    internal val debugSize: Int get() = states.size
 }

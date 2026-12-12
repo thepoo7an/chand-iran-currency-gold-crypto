@@ -12,7 +12,8 @@ import okhttp3.Response
  * The encoded half of the measurement: what OkHttp itself saw while the call was on the wire.
  *
  * One [EventListener] instance is created per call by OkHttp, so per-call state can live in plain fields;
- * the listener reports exactly one [NetworkTrafficSample] when the call ends.
+ * the listener hands the finished call to [CallTrafficState], which joins it with the decoded count and
+ * emits exactly one sample (see [CallTrafficState] for why the two halves cannot report separately).
  *
  * Why [NetworkTrafficSample.encodedBodyBytes] is "encoded" and not "network usage" - verified against the
  * OkHttp 4.10.0 source this project compiles against, and pinned by a test:
@@ -35,14 +36,6 @@ import okhttp3.Response
  */
 internal class TrafficEventListenerFactory : EventListener.Factory {
     override fun create(call: Call): EventListener = TrafficCallListener()
-
-    internal companion object {
-        val debugStarts = java.util.concurrent.atomic.AtomicInteger()
-        val debugCallEnds = java.util.concurrent.atomic.AtomicInteger()
-        val debugMissingState = java.util.concurrent.atomic.AtomicInteger()
-        val debugLastReportState = java.util.concurrent.atomic.AtomicInteger()
-        val debugReportDecoded = java.util.concurrent.atomic.AtomicLong()
-    }
 }
 
 /**
@@ -55,8 +48,11 @@ private class TrafficCallListener : EventListener() {
     private val startedNanos = System.nanoTime()
     private val encodedBytes = AtomicLong(0L)
     private val requestLegs = AtomicInteger(0)
-    private val decodedState = CallTrafficState()
     private val reported = AtomicBoolean(false)
+
+    /** Set in [callStart]; the same object the interceptor counts decoded bytes into. */
+    @Volatile
+    private var state: CallTrafficState = CallTrafficState()
 
     @Volatile
     private var statusCode: Int? = null
@@ -65,8 +61,9 @@ private class TrafficCallListener : EventListener() {
     private var cancelled = false
 
     override fun callStart(call: Call) {
-        TrafficEventListenerFactory.debugStarts.incrementAndGet()
-        TrafficCallRegistry.register(call, decodedState)
+        // Adopt the registry's state when the interceptor already created one, so both halves count into and
+        // read from the same object.
+        state = TrafficCallRegistry.stateFor(call) ?: state
     }
 
     override fun requestHeadersStart(call: Call) {
@@ -105,13 +102,6 @@ private class TrafficCallListener : EventListener() {
 
     private fun report(call: Call, failureOutcome: NetworkTrafficOutcome?) {
         if (!reported.compareAndSet(false, true)) return
-        TrafficEventListenerFactory.debugCallEnds.incrementAndGet()
-        // Read the shared state before dropping the entry: whichever half created it holds the counts.
-        val registered = TrafficCallRegistry.stateOf(call)
-        if (registered == null) TrafficEventListenerFactory.debugMissingState.incrementAndGet()
-        val state = registered ?: decodedState
-        TrafficEventListenerFactory.debugLastReportState.set(System.identityHashCode(state))
-        TrafficEventListenerFactory.debugReportDecoded.set(state.decodedBodyBytes)
         try {
             if (!NetworkTrafficRecorder.isEnabled) return
 
@@ -128,7 +118,7 @@ private class TrafficCallListener : EventListener() {
                     NetworkTrafficOutcome.HTTP_ERROR
                 }
 
-            NetworkTrafficRecorder.record(
+            state.onCallFinished(
                 NetworkTrafficSample(
                     providerId = tags?.providerId ?: ProviderAttribution.providerFor(host, route),
                     host = host,
@@ -138,7 +128,9 @@ private class TrafficCallListener : EventListener() {
                     attempt = tags?.attempt ?: 1,
                     redirectHops = (requestLegs.get() - 1).coerceAtLeast(0),
                     encodedBodyBytes = encodedBytes.get(),
-                    decodedBodyBytes = state.decodedBodyBytes,
+                    // Filled in by CallTrafficState once the body is finished: at this instant OkHttp has not
+                    // returned the last chunk to the application yet.
+                    decodedBodyBytes = 0L,
                     durationMillis = (System.nanoTime() - startedNanos) / 1_000_000L,
                     outcome = outcome,
                     startedAtEpochMillis = startedAtEpochMillis

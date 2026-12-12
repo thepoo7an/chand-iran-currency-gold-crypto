@@ -64,16 +64,6 @@ class NetworkTrafficInstrumentationTest {
     @Before
     fun installRecorder() {
         samples.clear()
-        // Per-test diagnostics: these counters are static in the main code and would otherwise carry the
-        // whole class run (and earlier classes) into the message.
-        ir.thepoo7an.chand.network.traffic.DecodedBodyCountingInterceptor.debugWraps.set(0)
-        ir.thepoo7an.chand.network.traffic.DecodedBodyCountingInterceptor.debugErrors.set(0)
-        ir.thepoo7an.chand.network.traffic.DecodedBodyCountingInterceptor.debugReads.set(0)
-        ir.thepoo7an.chand.network.traffic.DecodedBodyCountingInterceptor.debugReadBytes.set(0)
-        ir.thepoo7an.chand.network.traffic.TrafficEventListenerFactory.debugStarts.set(0)
-        ir.thepoo7an.chand.network.traffic.TrafficEventListenerFactory.debugCallEnds.set(0)
-        ir.thepoo7an.chand.network.traffic.TrafficEventListenerFactory.debugMissingState.set(0)
-        ir.thepoo7an.chand.network.traffic.TrafficEventListenerFactory.debugReportDecoded.set(0)
         NetworkTrafficRecorder.install(NetworkTrafficSink { sample -> samples.add(sample) })
     }
 
@@ -103,20 +93,7 @@ class NetworkTrafficInstrumentationTest {
         assertEquals("/v1/markets", sample.route)
         // No Content-Encoding: what went over the connection is what the app read.
         assertEquals(7L, sample.encodedBodyBytes)
-        val diag = "enabled=" + NetworkTrafficRecorder.isEnabled +
-            " starts=" + ir.thepoo7an.chand.network.traffic.TrafficEventListenerFactory.debugStarts.get() +
-            " ends=" + ir.thepoo7an.chand.network.traffic.TrafficEventListenerFactory.debugCallEnds.get() +
-            " wraps=" + ir.thepoo7an.chand.network.traffic.DecodedBodyCountingInterceptor.debugWraps.get() +
-            " wrapErrors=" + ir.thepoo7an.chand.network.traffic.DecodedBodyCountingInterceptor.debugErrors.get() +
-            " missingState=" + ir.thepoo7an.chand.network.traffic.TrafficEventListenerFactory.debugMissingState.get() +
-            " registry=" + ir.thepoo7an.chand.network.traffic.TrafficCallRegistry.debugSize +
-            " reads=" + ir.thepoo7an.chand.network.traffic.DecodedBodyCountingInterceptor.debugReads.get() +
-            " readBytes=" + ir.thepoo7an.chand.network.traffic.DecodedBodyCountingInterceptor.debugReadBytes.get() +
-            " wrapState=" + ir.thepoo7an.chand.network.traffic.DecodedBodyCountingInterceptor.debugLastWrapState.get() +
-            " reportState=" + ir.thepoo7an.chand.network.traffic.TrafficEventListenerFactory.debugLastReportState.get() +
-            " reportDecoded=" + ir.thepoo7an.chand.network.traffic.TrafficEventListenerFactory.debugReportDecoded.get() +
-            " decoded=" + sample.decodedBodyBytes
-        assertEquals(diag, 7L, sample.decodedBodyBytes)
+        assertEquals(7L, sample.decodedBodyBytes)
         assertEquals(1, server.requestCount)
     }
 

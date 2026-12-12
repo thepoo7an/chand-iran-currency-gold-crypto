@@ -37,23 +37,13 @@ internal class DecodedBodyCountingInterceptor : Interceptor {
         if (!NetworkTrafficRecorder.isEnabled) return response
         return try {
             val state = TrafficCallRegistry.stateFor(chain.call()) ?: return response
-            debugWraps.incrementAndGet()
-            debugLastWrapState.set(System.identityHashCode(state))
             val body = response.body ?: return response
+            state.onBodyWrapped()
             response.newBuilder().body(CountingResponseBody(body, state)).build()
         } catch (_: Throwable) {
             // Best-effort: never replace, delay or alter a response because of measurement.
-            debugErrors.incrementAndGet()
             response
         }
-    }
-
-    internal companion object {
-        val debugWraps = java.util.concurrent.atomic.AtomicInteger()
-        val debugErrors = java.util.concurrent.atomic.AtomicInteger()
-        val debugReads = java.util.concurrent.atomic.AtomicInteger()
-        val debugReadBytes = java.util.concurrent.atomic.AtomicLong()
-        val debugLastWrapState = java.util.concurrent.atomic.AtomicInteger()
     }
 }
 
@@ -73,6 +63,15 @@ private class CountingResponseBody(
     override fun contentLength(): Long = delegate.contentLength()
 
     override fun source(): BufferedSource = countingSource
+
+    override fun close() {
+        try {
+            super.close()
+        } finally {
+            // After the delegate closed: OkHttp has completed the exchange, so the decoded count is final.
+            state.onBodyFinished()
+        }
+    }
 }
 
 /**
@@ -88,10 +87,10 @@ private class CountingSource(
 
     override fun read(sink: Buffer, byteCount: Long): Long {
         val read = super.read(sink, byteCount)
-        if (read > 0L) {
-            state.addDecodedBytes(read)
-            DecodedBodyCountingInterceptor.debugReads.incrementAndGet()
-            DecodedBodyCountingInterceptor.debugReadBytes.addAndGet(read)
+        when {
+            read > 0L -> state.addDecodedBytes(read)
+            // A reader that stops at the end of the stream without closing it has still consumed the body.
+            read == -1L -> state.onBodyFinished()
         }
         return read
     }
