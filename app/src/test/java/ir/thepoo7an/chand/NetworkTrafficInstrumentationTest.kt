@@ -98,6 +98,7 @@ class NetworkTrafficInstrumentationTest {
             " ends=" + ir.thepoo7an.chand.network.traffic.TrafficEventListenerFactory.debugCallEnds.get() +
             " wraps=" + ir.thepoo7an.chand.network.traffic.DecodedBodyCountingInterceptor.debugWraps.get() +
             " wrapErrors=" + ir.thepoo7an.chand.network.traffic.DecodedBodyCountingInterceptor.debugErrors.get() +
+            " missingState=" + ir.thepoo7an.chand.network.traffic.TrafficEventListenerFactory.debugMissingState.get() +
             " registry=" + ir.thepoo7an.chand.network.traffic.TrafficCallRegistry.debugSize +
             " decoded=" + sample.decodedBodyBytes
         assertEquals(diag, 7L, sample.decodedBodyBytes)

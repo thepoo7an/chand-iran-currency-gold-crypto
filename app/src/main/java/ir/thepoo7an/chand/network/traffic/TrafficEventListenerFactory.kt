@@ -39,6 +39,7 @@ internal class TrafficEventListenerFactory : EventListener.Factory {
     internal companion object {
         val debugStarts = java.util.concurrent.atomic.AtomicInteger()
         val debugCallEnds = java.util.concurrent.atomic.AtomicInteger()
+        val debugMissingState = java.util.concurrent.atomic.AtomicInteger()
     }
 }
 
@@ -103,8 +104,11 @@ private class TrafficCallListener : EventListener() {
     private fun report(call: Call, failureOutcome: NetworkTrafficOutcome?) {
         if (!reported.compareAndSet(false, true)) return
         TrafficEventListenerFactory.debugCallEnds.incrementAndGet()
+        // Read the shared state before dropping the entry: whichever half created it holds the counts.
+        val registered = TrafficCallRegistry.stateOf(call)
+        if (registered == null) TrafficEventListenerFactory.debugMissingState.incrementAndGet()
+        val state = registered ?: decodedState
         try {
-            TrafficCallRegistry.unregister(call)
             if (!NetworkTrafficRecorder.isEnabled) return
 
             val request = call.request()
@@ -130,7 +134,7 @@ private class TrafficCallListener : EventListener() {
                     attempt = tags?.attempt ?: 1,
                     redirectHops = (requestLegs.get() - 1).coerceAtLeast(0),
                     encodedBodyBytes = encodedBytes.get(),
-                    decodedBodyBytes = (TrafficCallRegistry.stateOf(call) ?: decodedState).decodedBodyBytes,
+                    decodedBodyBytes = state.decodedBodyBytes,
                     durationMillis = (System.nanoTime() - startedNanos) / 1_000_000L,
                     outcome = outcome,
                     startedAtEpochMillis = startedAtEpochMillis

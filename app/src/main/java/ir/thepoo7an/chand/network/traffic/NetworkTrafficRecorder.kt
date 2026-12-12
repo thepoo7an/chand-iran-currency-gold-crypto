@@ -91,7 +91,8 @@ internal object TrafficCallRegistry {
     fun register(call: Call, state: CallTrafficState) {
         if (!NetworkTrafficRecorder.isEnabled) return
         if (states.size >= MAX_TRACKED_CALLS) states.clear()
-        states[call] = state
+        // Never replace a state another half already attached: both halves must end up with the same object.
+        states.putIfAbsent(call, state)
     }
 
     /**
@@ -110,9 +111,9 @@ internal object TrafficCallRegistry {
 
     fun stateOf(call: Call): CallTrafficState? = states[call]
 
-    internal val debugSize: Int get() = states.size
-
     fun unregister(call: Call) {
         states.remove(call)
     }
+
+    internal val debugSize: Int get() = states.size
 }
