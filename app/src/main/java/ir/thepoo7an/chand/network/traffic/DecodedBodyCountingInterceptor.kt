@@ -38,6 +38,7 @@ internal class DecodedBodyCountingInterceptor : Interceptor {
         return try {
             val state = TrafficCallRegistry.stateFor(chain.call()) ?: return response
             debugWraps.incrementAndGet()
+            debugLastWrapState.set(System.identityHashCode(state))
             val body = response.body ?: return response
             response.newBuilder().body(CountingResponseBody(body, state)).build()
         } catch (_: Throwable) {
@@ -50,6 +51,9 @@ internal class DecodedBodyCountingInterceptor : Interceptor {
     internal companion object {
         val debugWraps = java.util.concurrent.atomic.AtomicInteger()
         val debugErrors = java.util.concurrent.atomic.AtomicInteger()
+        val debugReads = java.util.concurrent.atomic.AtomicInteger()
+        val debugReadBytes = java.util.concurrent.atomic.AtomicLong()
+        val debugLastWrapState = java.util.concurrent.atomic.AtomicInteger()
     }
 }
 
@@ -84,7 +88,11 @@ private class CountingSource(
 
     override fun read(sink: Buffer, byteCount: Long): Long {
         val read = super.read(sink, byteCount)
-        if (read > 0L) state.addDecodedBytes(read)
+        if (read > 0L) {
+            state.addDecodedBytes(read)
+            DecodedBodyCountingInterceptor.debugReads.incrementAndGet()
+            DecodedBodyCountingInterceptor.debugReadBytes.addAndGet(read)
+        }
         return read
     }
 }

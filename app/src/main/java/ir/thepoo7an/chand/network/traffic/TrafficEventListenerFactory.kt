@@ -40,6 +40,7 @@ internal class TrafficEventListenerFactory : EventListener.Factory {
         val debugStarts = java.util.concurrent.atomic.AtomicInteger()
         val debugCallEnds = java.util.concurrent.atomic.AtomicInteger()
         val debugMissingState = java.util.concurrent.atomic.AtomicInteger()
+        val debugLastReportState = java.util.concurrent.atomic.AtomicInteger()
     }
 }
 
@@ -108,6 +109,7 @@ private class TrafficCallListener : EventListener() {
         val registered = TrafficCallRegistry.stateOf(call)
         if (registered == null) TrafficEventListenerFactory.debugMissingState.incrementAndGet()
         val state = registered ?: decodedState
+        debugLastReportState.set(System.identityHashCode(state))
         try {
             if (!NetworkTrafficRecorder.isEnabled) return
 
