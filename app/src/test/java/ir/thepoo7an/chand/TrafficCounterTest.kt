@@ -44,6 +44,7 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
+import org.robolectric.shadow.api.Shadow
 import org.robolectric.shadows.ShadowNetworkCapabilities
 import org.robolectric.shadows.ShadowSystemClock
 import java.util.concurrent.atomic.AtomicInteger
@@ -276,7 +277,9 @@ class TrafficCounterTest {
         shadow.setDefaultNetworkActive(true)
         val activeNetwork = requireNotNull(connectivity.activeNetwork) { "Robolectric has no active network" }
         val capabilities = ShadowNetworkCapabilities.newInstance()
-        capabilities.addCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
+        // `NetworkCapabilities.addCapability` is a hidden platform API, so the test goes through the shadow.
+        Shadow.extract<ShadowNetworkCapabilities>(capabilities)
+            .addCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
         shadow.setNetworkCapabilities(activeNetwork, capabilities)
         assertTrue("the test could not make the device online", WidgetSyncCoordinator.isOnline(context))
     }
