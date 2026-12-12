@@ -1227,7 +1227,15 @@ fun SettingsSheet(
                                         color = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
 
-                                    if (previewItems.isNotEmpty()) {
+                                    if (previewItems.isEmpty()) {
+                                        // Same rule as the dialog: no notes means "look at the release
+                                        // page", not a silent gap and not an invented changelog.
+                                        Text(
+                                            text = strings.changelogEmptyFallback,
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    } else {
                                         Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                                             Text(
                                                 text = strings.changelogTitle,

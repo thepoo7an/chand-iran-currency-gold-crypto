@@ -2,7 +2,6 @@ package ir.thepoo7an.chand.ui.components
 
 import ir.thepoo7an.chand.model.DataFreshness
 import ir.thepoo7an.chand.model.MarketAsset
-import ir.thepoo7an.chand.ui.strings.NumberFormatters
 
 /**
  * Single source of truth for "should this card show a trend at all?".
@@ -50,29 +49,17 @@ object AssetTrendPresentation {
         if (asset.freshness == DataFreshness.UNAVAILABLE || !asset.hasUsablePrimaryPrice) return null
         if (asset.freshness == DataFreshness.DELAYED) return null
         if (!hasDisplayChange) return null
-        val hasRealChange = if (asset.isUsdPerBarrel) {
-            (asset.change24hUsd ?: 0.0) != 0.0 || asset.change24hPercent != 0.0
-        } else {
-            asset.change24hToman != 0.0 || asset.change24hPercent != 0.0
-        }
+        // The number itself comes from the same place the detail sheet reads it from, so the chip and
+        // the sheet cannot disagree about the same snapshot (see AssetChangePresentation).
+        val published = AssetChangePresentation.published24h(asset)
+        val hasRealChange = published.isAvailable &&
+            (published.amount != 0.0 || published.percent != 0.0)
         return when {
-            hasRealChange -> if (asset.isUsdPerBarrel) {
-                NumberFormatters.formatUsdDeltaWithArrow(
-                    changeUsd = asset.change24hUsd,
-                    changePct = asset.change24hPercent,
-                    usePersianDigits = usePersianDigits
-                )
-            } else {
-                NumberFormatters.formatDeltaWithArrow(
-                    changeToman = asset.change24hToman,
-                    changePct = asset.change24hPercent,
-                    usePersianDigits = usePersianDigits
-                )
-            }
-            isFlatSeries(asset) -> NumberFormatters.formatDeltaWithArrow(
-                changeToman = 0.0,
-                changePct = 0.0,
-                usePersianDigits = usePersianDigits
+            hasRealChange -> AssetChangePresentation.badgeText(asset, published, usePersianDigits)
+            isFlatSeries(asset) -> AssetChangePresentation.badgeText(
+                asset,
+                AssetChange(amount = 0.0, percent = 0.0, isAvailable = true, basis = ChangeBasis.PUBLISHED_24H),
+                usePersianDigits
             )
             // No change value and no flat series: a `0` here would be an invented number.
             else -> null
