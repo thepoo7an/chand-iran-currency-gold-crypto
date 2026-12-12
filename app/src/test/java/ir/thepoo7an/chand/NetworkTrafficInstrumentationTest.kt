@@ -64,6 +64,16 @@ class NetworkTrafficInstrumentationTest {
     @Before
     fun installRecorder() {
         samples.clear()
+        // Per-test diagnostics: these counters are static in the main code and would otherwise carry the
+        // whole class run (and earlier classes) into the message.
+        ir.thepoo7an.chand.network.traffic.DecodedBodyCountingInterceptor.debugWraps.set(0)
+        ir.thepoo7an.chand.network.traffic.DecodedBodyCountingInterceptor.debugErrors.set(0)
+        ir.thepoo7an.chand.network.traffic.DecodedBodyCountingInterceptor.debugReads.set(0)
+        ir.thepoo7an.chand.network.traffic.DecodedBodyCountingInterceptor.debugReadBytes.set(0)
+        ir.thepoo7an.chand.network.traffic.TrafficEventListenerFactory.debugStarts.set(0)
+        ir.thepoo7an.chand.network.traffic.TrafficEventListenerFactory.debugCallEnds.set(0)
+        ir.thepoo7an.chand.network.traffic.TrafficEventListenerFactory.debugMissingState.set(0)
+        ir.thepoo7an.chand.network.traffic.TrafficEventListenerFactory.debugReportDecoded.set(0)
         NetworkTrafficRecorder.install(NetworkTrafficSink { sample -> samples.add(sample) })
     }
 
@@ -104,6 +114,7 @@ class NetworkTrafficInstrumentationTest {
             " readBytes=" + ir.thepoo7an.chand.network.traffic.DecodedBodyCountingInterceptor.debugReadBytes.get() +
             " wrapState=" + ir.thepoo7an.chand.network.traffic.DecodedBodyCountingInterceptor.debugLastWrapState.get() +
             " reportState=" + ir.thepoo7an.chand.network.traffic.TrafficEventListenerFactory.debugLastReportState.get() +
+            " reportDecoded=" + ir.thepoo7an.chand.network.traffic.TrafficEventListenerFactory.debugReportDecoded.get() +
             " decoded=" + sample.decodedBodyBytes
         assertEquals(diag, 7L, sample.decodedBodyBytes)
         assertEquals(1, server.requestCount)
