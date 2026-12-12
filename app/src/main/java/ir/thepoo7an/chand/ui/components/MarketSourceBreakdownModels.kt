@@ -217,7 +217,7 @@ object MarketSourceBreakdownBuilder {
     /**
      * The health record of the provider behind [sourceName], when one is tracked.
      *
-     * A candidate's `sourceName` is the provider's own label (`"Wallex"`, `"Wallex (USDT)"`, `"TGJU"`), and
+     * A candidate's `sourceName` is the provider's own label (`"Wallex"`, `"Wallex (USDT)"`, `"Nobitex"`), and
      * [ProviderHealthRecord.providerId] is exactly that label, so a failed provider is matched by id — never
      * by guessing a provider out of free-form row text.
      */
