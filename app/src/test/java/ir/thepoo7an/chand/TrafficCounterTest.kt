@@ -1,6 +1,8 @@
 package ir.thepoo7an.chand
 
 import android.content.Context
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
 import androidx.datastore.preferences.core.PreferenceDataStoreFactory
 import androidx.test.core.app.ApplicationProvider
 import ir.thepoo7an.chand.data.MarketRepository
@@ -42,6 +44,7 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
+import org.robolectric.shadows.ShadowNetworkCapabilities
 import org.robolectric.shadows.ShadowSystemClock
 import java.util.concurrent.atomic.AtomicInteger
 
@@ -143,7 +146,15 @@ class TrafficCounterTest {
         }
 
         assertEquals("the second series came from the disk cache", 1, fakeRemote.historyCalls)
-        assertEquals(listOf(TrafficCounter.HISTORY_CACHE_MISS, TrafficCounter.HISTORY_CACHE_HIT), counters())
+        assertEquals(
+            listOf(TrafficCounter.HISTORY_CACHE_MISS, TrafficCounter.HISTORY_CACHE_HIT),
+            counters().filter {
+                it == TrafficCounter.HISTORY_CACHE_MISS || it == TrafficCounter.HISTORY_CACHE_HIT
+            }
+        )
+        // Only the load that really fetched started a shared request; the cached one joined nothing.
+        assertEquals(1, counters().count { it == TrafficCounter.DEDUPE_LEADER })
+        assertFalse(counters().contains(TrafficCounter.DEDUPE_WAITER))
         assertTrue(
             "the counter says who paid for the chart",
             counters().isNotEmpty() && counterEvents().all { it.origin == TrafficOrigin.CHART_HISTORY }
@@ -230,8 +241,7 @@ class TrafficCounterTest {
     @Test
     fun `a widget sync inside the soft TTL counts a freshness skip instead of a fetch`() = runBlocking {
         val context = ApplicationProvider.getApplicationContext<Context>()
-        val connectivity = context.getSystemService(Context.CONNECTIVITY_SERVICE) as android.net.ConnectivityManager
-        shadowOf(connectivity).setDefaultNetworkActive(true)
+        goOnline(context)
         // Past the 60 s sync gap, so the only guard left is the freshness brake itself.
         ShadowSystemClock.advanceBy(Duration.ofMinutes(5))
 
@@ -246,7 +256,7 @@ class TrafficCounterTest {
 
         val result = WidgetSyncCoordinator.syncWidgetsNow(context, force = false)
 
-        assertTrue("a repaint from a fresh snapshot is a success", result)
+        assertTrue("a repaint from a fresh snapshot is a success; counters were ${counters()}", result)
         assertEquals(
             listOf(TrafficCounter.WIDGET_SYNC_SKIPPED, TrafficCounter.SNAPSHOT_FRESH_SKIPPED),
             counters()
@@ -255,6 +265,21 @@ class TrafficCounterTest {
     }
 
     // ------------------------------------------------------------------ helpers
+
+    /**
+     * Robolectric's default connectivity is a connected network **without** the internet capability, which
+     * the app (correctly) treats as offline. A test that needs the online branch has to grant it explicitly.
+     */
+    private fun goOnline(context: Context) {
+        val connectivity = context.getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
+        val shadow = shadowOf(connectivity)
+        shadow.setDefaultNetworkActive(true)
+        val activeNetwork = requireNotNull(connectivity.activeNetwork) { "Robolectric has no active network" }
+        val capabilities = ShadowNetworkCapabilities.newInstance()
+        capabilities.addCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
+        shadow.setNetworkCapabilities(activeNetwork, capabilities)
+        assertTrue("the test could not make the device online", WidgetSyncCoordinator.isOnline(context))
+    }
 
     private fun counterEvents(): List<TrafficEvent.Counter> =
         synchronized(events) { events.filterIsInstance<TrafficEvent.Counter>().toList() }

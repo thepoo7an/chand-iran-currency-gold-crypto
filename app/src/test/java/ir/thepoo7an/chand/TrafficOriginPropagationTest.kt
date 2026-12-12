@@ -235,8 +235,17 @@ class TrafficOriginPropagationTest {
         assertEquals(leaderOperationId.await(), sample.operationId)
 
         val counters = counterEvents()
-        assertEquals(TrafficOrigin.FOREGROUND_REFRESH, counters.single { it.counter == TrafficCounter.DEDUPE_LEADER }.origin)
-        assertEquals(TrafficOrigin.WIDGET_SYNC, counters.single { it.counter == TrafficCounter.DEDUPE_WAITER }.origin)
+        val leaders = counters.filter { it.counter == TrafficCounter.DEDUPE_LEADER }
+        val waiters = counters.filter { it.counter == TrafficCounter.DEDUPE_WAITER }
+        // The transport has a single-flight of its own, so the leader may be counted twice: once for the
+        // market refresh and once for the shared GET. Both belong to the caller that started the work.
+        assertTrue("someone led the work", leaders.isNotEmpty())
+        assertTrue(
+            "nobody who joined became the leader",
+            leaders.all { it.origin == TrafficOrigin.FOREGROUND_REFRESH }
+        )
+        assertEquals("exactly one caller joined", 1, waiters.size)
+        assertEquals(TrafficOrigin.WIDGET_SYNC, waiters.single().origin)
     }
 
     @Test
