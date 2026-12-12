@@ -35,6 +35,11 @@ import okhttp3.Response
  */
 internal class TrafficEventListenerFactory : EventListener.Factory {
     override fun create(call: Call): EventListener = TrafficCallListener()
+
+    internal companion object {
+        val debugStarts = java.util.concurrent.atomic.AtomicInteger()
+        val debugCallEnds = java.util.concurrent.atomic.AtomicInteger()
+    }
 }
 
 /**
@@ -57,6 +62,7 @@ private class TrafficCallListener : EventListener() {
     private var cancelled = false
 
     override fun callStart(call: Call) {
+        TrafficEventListenerFactory.debugStarts.incrementAndGet()
         TrafficCallRegistry.register(call, decodedState)
     }
 
@@ -96,6 +102,7 @@ private class TrafficCallListener : EventListener() {
 
     private fun report(call: Call, failureOutcome: NetworkTrafficOutcome?) {
         if (!reported.compareAndSet(false, true)) return
+        TrafficEventListenerFactory.debugCallEnds.incrementAndGet()
         try {
             TrafficCallRegistry.unregister(call)
             if (!NetworkTrafficRecorder.isEnabled) return
@@ -123,7 +130,7 @@ private class TrafficCallListener : EventListener() {
                     attempt = tags?.attempt ?: 1,
                     redirectHops = (requestLegs.get() - 1).coerceAtLeast(0),
                     encodedBodyBytes = encodedBytes.get(),
-                    decodedBodyBytes = decodedState.decodedBodyBytes,
+                    decodedBodyBytes = (TrafficCallRegistry.stateOf(call) ?: decodedState).decodedBodyBytes,
                     durationMillis = (System.nanoTime() - startedNanos) / 1_000_000L,
                     outcome = outcome,
                     startedAtEpochMillis = startedAtEpochMillis

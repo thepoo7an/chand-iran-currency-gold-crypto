@@ -93,7 +93,14 @@ class NetworkTrafficInstrumentationTest {
         assertEquals("/v1/markets", sample.route)
         // No Content-Encoding: what went over the connection is what the app read.
         assertEquals(7L, sample.encodedBodyBytes)
-        assertEquals(7L, sample.decodedBodyBytes)
+        val diag = "enabled=" + NetworkTrafficRecorder.isEnabled +
+            " starts=" + ir.thepoo7an.chand.network.traffic.TrafficEventListenerFactory.debugStarts.get() +
+            " ends=" + ir.thepoo7an.chand.network.traffic.TrafficEventListenerFactory.debugCallEnds.get() +
+            " wraps=" + ir.thepoo7an.chand.network.traffic.DecodedBodyCountingInterceptor.debugWraps.get() +
+            " wrapErrors=" + ir.thepoo7an.chand.network.traffic.DecodedBodyCountingInterceptor.debugErrors.get() +
+            " registry=" + ir.thepoo7an.chand.network.traffic.TrafficCallRegistry.debugSize +
+            " decoded=" + sample.decodedBodyBytes
+        assertEquals(diag, 7L, sample.decodedBodyBytes)
         assertEquals(1, server.requestCount)
     }
 

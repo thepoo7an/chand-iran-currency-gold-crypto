@@ -36,13 +36,20 @@ internal class DecodedBodyCountingInterceptor : Interceptor {
         val response = chain.proceed(chain.request())
         if (!NetworkTrafficRecorder.isEnabled) return response
         return try {
-            val state = TrafficCallRegistry.stateOf(chain.call()) ?: return response
+            val state = TrafficCallRegistry.stateFor(chain.call()) ?: return response
+            debugWraps.incrementAndGet()
             val body = response.body ?: return response
             response.newBuilder().body(CountingResponseBody(body, state)).build()
         } catch (_: Throwable) {
             // Best-effort: never replace, delay or alter a response because of measurement.
+            debugErrors.incrementAndGet()
             response
         }
+    }
+
+    internal companion object {
+        val debugWraps = java.util.concurrent.atomic.AtomicInteger()
+        val debugErrors = java.util.concurrent.atomic.AtomicInteger()
     }
 }
 

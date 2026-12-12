@@ -94,7 +94,23 @@ internal object TrafficCallRegistry {
         states[call] = state
     }
 
+    /**
+     * The state for [call], creating one when the listener has not registered it yet.
+     *
+     * The interceptor and the listener run on different threads and OkHttp does not promise which of them
+     * reaches the call first, so neither may assume the other went first: the first one to arrive wins and
+     * the second one attaches to the same object.
+     */
+    fun stateFor(call: Call): CallTrafficState? {
+        if (!NetworkTrafficRecorder.isEnabled) return null
+        states[call]?.let { return it }
+        val created = CallTrafficState()
+        return states.putIfAbsent(call, created) ?: created
+    }
+
     fun stateOf(call: Call): CallTrafficState? = states[call]
+
+    internal val debugSize: Int get() = states.size
 
     fun unregister(call: Call) {
         states.remove(call)
