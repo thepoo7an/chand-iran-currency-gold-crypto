@@ -55,6 +55,7 @@ import ir.thepoo7an.chand.model.AppLanguage
 import ir.thepoo7an.chand.model.AppPreferences
 import ir.thepoo7an.chand.model.DataFreshness
 import ir.thepoo7an.chand.model.MarketAsset
+import ir.thepoo7an.chand.network.ProviderHealthRecord
 import ir.thepoo7an.chand.ui.strings.ChandStrings
 import ir.thepoo7an.chand.ui.strings.NumberFormatters
 import ir.thepoo7an.chand.ui.theme.LocalMarketColors
@@ -68,17 +69,20 @@ fun MarketSourceBreakdownSheet(
     onDismiss: () -> Unit,
     // Remembered rather than read per frame: a moving "now" invalidated the `remember(model)` below on
     // every recomposition, rebuilding every row while the sheet was still animating open.
-    referenceNowMillis: Long = remember { System.currentTimeMillis() }
+    referenceNowMillis: Long = remember { System.currentTimeMillis() },
+    /** Provider health of the current cycle: turns "no provider response" into the reason it is down. */
+    providerHealth: List<ProviderHealthRecord> = emptyList()
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val isFa = prefs.language == AppLanguage.FA
-    val model = remember(asset, isFa, prefs.usePersianDigits, strings, referenceNowMillis) {
+    val model = remember(asset, isFa, prefs.usePersianDigits, strings, referenceNowMillis, providerHealth) {
         MarketSourceBreakdownBuilder.build(
             asset = asset,
             isFa = isFa,
             usePersianDigits = prefs.usePersianDigits,
             strings = strings,
-            referenceNowMillis = referenceNowMillis
+            referenceNowMillis = referenceNowMillis,
+            providerHealth = providerHealth
         )
     }
 

@@ -50,7 +50,31 @@ degrading across the whole app.
 | Wallex | **active** | `WallexMarketService` (quotes + UDF history, incl. USDT/BTC/ETH sparklines), fixtures `fixtures/wallex/{markets,udf_history,udf_btctmn_ohlc}.json` |
 | Nobitex | **active** | `NobitexMarketService` (Rial→Toman `apiv2` v3 orderbook, `/market/stats` USDT + PAXG/XAUT + crypto stats, UDF history in Toman or USDT), fixtures `fixtures/nobitex/{orderbook_v3,orderbook,udf_history,udf_history_paxgusdt,market_stats,market_stats_invalid_currency}.json` |
 | Crude oil (`OilApiService`) | **empty batch** | No live Iranian oil source exists (`EMPTY_BATCH`); cached Brent is preserved with `CACHED` status and the card prints the `CACHED` badge, never the LIVE chip. The cached row keeps the `fetchedAtMillis` of the fetch that produced it (rewriting it made a stored price report "updated just now"), and the moment of the read is recorded in `servedFromCacheAtMillis`. With no cache the row is `UNAVAILABLE`: no USD value, no Toman value, no sparkline, no 24h change. |
-| Foreign providers & TGJU | **removed** | `FinancialApiService`, `BinanceMarketService`, `CoinGeckoMarketService`, and `TgjuMarketService` were removed so only Iranian exchanges are contacted |
+| TGJU | **active (coins only)** | `TgjuMarketService` (`/ajax.json` for the CBI coin board, `/v1/market/indicator/summary-table-data/{slug}` for the daily coin archive), fixtures `fixtures/tgju/{ajax_coins,summary_table_sekee}.json`. The Iranian aggregator was removed once and came back for the five coins under the owner's narrow exception (`docs/iran-first.md`, "Coins"): no Iranian exchange lists them. Nothing else is priced from it. |
+| Foreign providers | **removed** | `FinancialApiService`, `BinanceMarketService` and `CoinGeckoMarketService` were removed so no price comes from a foreign host. The only foreign requests left are the signed live config, the updater, and the daily USD cross rate of fiats that have no Iranian source (`ForeignFxCrossRateService`), all documented in `docs/iran-first.md`. |
+
+## What an outage looks like, for every provider
+
+Every provider is fetched through `NetworkConfig.executeGetWithRetry(providerId, health)`, so the same table
+holds for Wallex, Bitpin, Nobitex and TGJU — there is no provider-specific error handling to drift:
+
+| The provider says | `ProviderFailureKind` | Retried? | Cooldown |
+| --- | --- | --- | --- |
+| 403 / 451, or a Cloudflare challenge (also one served as 200) | `BLOCKED` | no | 30 minutes |
+| 429 with `Retry-After` (seconds or HTTP-date) | `RATE_LIMITED` | no | `Retry-After`, clamped to 1–30 minutes; 5 minutes when absent |
+| 500 / 503 | `HTTP_5XX` | yes, the profile's budget | none |
+| any other 4xx | `UNKNOWN` | no | none |
+| 200 with an empty or blank body | `EMPTY` | no | none |
+| 200 with unparseable / unusable JSON | `MALFORMED` | no | none |
+| read timeout, or the live-fetch budget cancelling the call | `TIMEOUT` | no | none (not an unreachable strike) |
+| connect timeout, TLS failure, refused connection, DNS failure | `UNREACHABLE` | no | 3 strikes (2 for a foreign host) → 10 minutes; relabelled `OFFLINE` by an all-offline cycle |
+
+Rules that hold across all four: a 200 is **not** a success — the success stamp, and with it the clearing of a
+cooldown, happens only after the parser produced a usable payload; a failed fetch yields an empty map/list, never
+a zero price; the rows that survive are painted from the stored snapshot with `CACHED` freshness; and a rejected
+candidate never enters the median. The user-visible half is in one place too: the sources sheet's outage section
+and each `PROVIDER_FAILURE` row in the breakdown sheet print the same wording for the same kind
+(`strings.outageReason`), with the provider's last success and, while it is parked, when it will be retried.
 
 ## Iranian-exchanges-only pricing rules
 
