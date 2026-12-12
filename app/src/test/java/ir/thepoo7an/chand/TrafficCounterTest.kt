@@ -15,9 +15,9 @@ import ir.thepoo7an.chand.model.MarketAsset
 import ir.thepoo7an.chand.model.TimeRange
 import ir.thepoo7an.chand.network.LiveExtrasMemo
 import ir.thepoo7an.chand.network.MarketDataSource
-import ir.thepoo7an.chand.network.NetworkTrafficRecorder
 import ir.thepoo7an.chand.network.RemoteFetchResult
 import ir.thepoo7an.chand.network.TomanRateBasis
+import ir.thepoo7an.chand.network.traffic.NetworkTrafficRecorder
 import ir.thepoo7an.chand.network.traffic.TrafficContext
 import ir.thepoo7an.chand.network.traffic.TrafficCounter
 import ir.thepoo7an.chand.network.traffic.TrafficEvent
