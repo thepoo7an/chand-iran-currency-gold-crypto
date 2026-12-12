@@ -161,14 +161,17 @@ class TrafficCounterTest {
             counters().isNotEmpty() && counterEvents().all { it.origin == TrafficOrigin.CHART_HISTORY }
         )
 
-        // Both loads are logical operations, including the one the cache answered: the cache saved a call,
-        // it did not cancel the load. The fake source makes no HTTP call, so both records show zero calls.
+        // Only the load that had to fetch is an operation: a series the disk cache answered never starts
+        // one, exactly like a widget sync that a fresh snapshot skipped. Operations are work that can cost
+        // traffic; hits and skips are counters. The fake source makes no HTTP call, so this record shows
+        // zero calls - which is what "operations and calls are separate numbers" means in practice.
         val loads = operations()
-        assertEquals(2, loads.size)
-        assertTrue(loads.all { it.kind == TrafficOperationKind.HISTORY_LOAD })
-        assertTrue(loads.all { it.outcome == TrafficOperationOutcome.COMPLETED })
-        assertTrue(loads.all { it.origin == TrafficOrigin.CHART_HISTORY })
-        assertTrue("operations and calls are counted separately", loads.all { it.callCount == 0 })
+        assertEquals(1, loads.size)
+        val load = loads.single()
+        assertEquals(TrafficOperationKind.HISTORY_LOAD, load.kind)
+        assertEquals(TrafficOperationOutcome.COMPLETED, load.outcome)
+        assertEquals(TrafficOrigin.CHART_HISTORY, load.origin)
+        assertEquals(0, load.callCount)
     }
 
     // ------------------------------------------------------------------ market cycles, per origin
@@ -258,8 +261,13 @@ class TrafficCounterTest {
         val result = WidgetSyncCoordinator.syncWidgetsNow(context, force = false)
 
         assertTrue("a repaint from a fresh snapshot is a success; counters were ${counters()}", result)
+        // The sync took the single-flight slot before it decided to skip, so the leader is counted too.
         assertEquals(
-            listOf(TrafficCounter.WIDGET_SYNC_SKIPPED, TrafficCounter.SNAPSHOT_FRESH_SKIPPED),
+            listOf(
+                TrafficCounter.DEDUPE_LEADER,
+                TrafficCounter.WIDGET_SYNC_SKIPPED,
+                TrafficCounter.SNAPSHOT_FRESH_SKIPPED
+            ),
             counters()
         )
         assertFalse(counters().contains(TrafficCounter.WIDGET_SYNC_EXECUTED))
