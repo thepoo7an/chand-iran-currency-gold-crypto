@@ -34,7 +34,7 @@ import okhttp3.Response
  * under-report the network and make a flaky provider look cheap.
  */
 internal class TrafficEventListenerFactory : EventListener.Factory {
-    override fun newCall(call: Call): EventListener = TrafficCallListener()
+    override fun create(call: Call): EventListener = TrafficCallListener()
 }
 
 /**
