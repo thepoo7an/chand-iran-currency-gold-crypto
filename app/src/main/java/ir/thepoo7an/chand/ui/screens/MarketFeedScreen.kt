@@ -868,6 +868,12 @@ private fun ChandBentoCard(
         asset.unitMismatch -> strings.checkUnitLabel
         asset.disputed -> strings.disputedLabel
         asset.freshness == DataFreshness.UNAVAILABLE -> strings.unavailableBadge
+        // Crude oil has no live Iranian source, so a stored quote is its normal state, and the card says
+        // so on every oil card instead of only once the age chip looks old: the age gate above exists to
+        // avoid "CACHED next to 'just now'", and for oil that gate was the gap through which a cached
+        // price reached the LIVE chip below.
+        isOilUsd && asset.freshness == DataFreshness.CACHED -> strings.cachedBadge
+        isOilUsd && asset.freshness == DataFreshness.DELAYED -> strings.delayedBadge
         (asset.freshness == DataFreshness.DELAYED || asset.freshness == DataFreshness.CACHED) &&
             ageTier != FreshnessAgeTier.NORMAL ->
             if (asset.freshness == DataFreshness.DELAYED) strings.delayedBadge else strings.cachedBadge
@@ -1037,7 +1043,9 @@ private fun ChandBentoCard(
                                 maxLines = 1,
                                 modifier = Modifier.testTag("status_badge_${asset.id}")
                             )
-                        } else if (isOilUsd) {
+                        } else if (isOilUsd && asset.freshness == DataFreshness.LIVE) {
+                            // Only a quote that was fetched live may say so. This branch used to be the
+                            // fallback for "no badge", which made every cached oil card claim LIVE.
                             Spacer(modifier = Modifier.width(4.dp))
                             Text(
                                 text = strings.liveBadge,
@@ -1222,10 +1230,14 @@ private fun MarketAssetListRow(
         asset.unitMismatch -> strings.checkUnitLabel
         asset.disputed -> strings.disputedLabel
         asset.freshness == DataFreshness.UNAVAILABLE -> strings.unavailableBadge
+        // Same rule as the grid card: oil has no live Iranian source, so its normal state is a stored
+        // quote and the row says so instead of falling through to the LIVE label.
+        isOilUsd && asset.freshness == DataFreshness.CACHED -> strings.cachedBadge
+        isOilUsd && asset.freshness == DataFreshness.DELAYED -> strings.delayedBadge
         (asset.freshness == DataFreshness.DELAYED || asset.freshness == DataFreshness.CACHED) &&
             ageTier != FreshnessAgeTier.NORMAL ->
             if (asset.freshness == DataFreshness.DELAYED) strings.delayedBadge else strings.cachedBadge
-        isOilUsd -> strings.liveBadge
+        isOilUsd && asset.freshness == DataFreshness.LIVE -> strings.liveBadge
         else -> null
     }
 

@@ -286,7 +286,13 @@ object OilPriceMapper {
                 priceToman = if (hasUsdToman) cachedUsd * usdToman else 0.0,
                 primaryUnit = PriceDisplayUnit.USD_PER_BARREL,
                 freshness = DataFreshness.CACHED,
-                fetchedAtMillis = nowMillis,
+                // Nothing was fetched this refresh, so `fetchedAtMillis` keeps the time of the fetch that
+                // actually produced this price. It used to be overwritten with `nowMillis`, and every age
+                // label in the UI reads that field through `FreshnessTimeFormatter`: a months-old stored
+                // quote reported "updated just now", its age tier came out NORMAL - which suppressed the
+                // cached badge - and the card then fell through to the LIVE chip. The moment of *this read*
+                // belongs in `servedFromCacheAtMillis`, which is exactly what that field is for.
+                servedFromCacheAtMillis = nowMillis,
                 candidates = rejectionRecords.ifEmpty { cached.candidates }
             )
         }

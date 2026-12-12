@@ -4,6 +4,7 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -14,6 +15,7 @@ import ir.thepoo7an.chand.model.AssetCategory
 import ir.thepoo7an.chand.model.DataFreshness
 import ir.thepoo7an.chand.model.MarketAsset
 import ir.thepoo7an.chand.model.MarketUiState
+import ir.thepoo7an.chand.model.PriceDisplayUnit
 import ir.thepoo7an.chand.model.RemoteLiveNotice
 import ir.thepoo7an.chand.network.LiveConfigRegistry
 import ir.thepoo7an.chand.ui.screens.MarketFeedScreen
@@ -81,6 +83,28 @@ class MarketFeedInteractionsTest {
         updatedAtMillis = NOW - 60_000,
         fetchedAtMillis = NOW - 60_000,
         freshness = DataFreshness.LIVE
+    )
+
+    /** A crude-oil row: USD per barrel, so the card renders the oil branch (USD unit, LIVE/CACHED chip). */
+    private fun oilAsset(freshness: DataFreshness, fetchedAtMillis: Long) = MarketAsset(
+        id = "BRENT",
+        symbol = "BRENT",
+        nameFa = "نفت خام برنت",
+        nameEn = "Brent Crude",
+        category = AssetCategory.OIL,
+        badgeText = "BRENT",
+        accentHex = 0xFF1F2937,
+        priceToman = 93.55 * 294_050.0,
+        priceUsd = 93.55,
+        change24hPercent = 0.8,
+        change24hToman = 900_000.0,
+        sourceLabel = "Wallex",
+        updatedAtMillis = fetchedAtMillis,
+        fetchedAtMillis = fetchedAtMillis,
+        freshness = freshness,
+        primaryUnit = PriceDisplayUnit.USD_PER_BARREL,
+        isChange24hAvailable = true,
+        change24hUsd = 0.55
     )
 
     private fun render(
@@ -257,6 +281,42 @@ class MarketFeedInteractionsTest {
 
         assertNull(dismissedId)
         composeRule.onNodeWithTag("live_notice_banner").assertDoesNotExist()
+    }
+
+
+    @Test
+    fun `a cached oil card says CACHED and never claims to be live`() {
+        render(listOf(oilAsset(DataFreshness.CACHED, fetchedAtMillis = NOW - 60_000)))
+
+        val strings = stringsFor(AppLanguage.FA)
+        composeRule.onNodeWithText(strings.cachedBadge).assertExists()
+        assertTrue(
+            "a stored oil quote must not print the live chip",
+            composeRule.onAllNodesWithText(strings.liveBadge).fetchSemanticsNodes().isEmpty()
+        )
+    }
+
+    @Test
+    fun `a cached oil row in list mode says CACHED too`() {
+        render(
+            listOf(oilAsset(DataFreshness.CACHED, fetchedAtMillis = NOW - 60_000)),
+            isGridView = false
+        )
+
+        val strings = stringsFor(AppLanguage.FA)
+        composeRule.onNodeWithTag("asset_row_BRENT").assertExists()
+        composeRule.onNodeWithText(strings.cachedBadge).assertExists()
+        assertTrue(
+            "the list row had the same LIVE fallback as the grid card",
+            composeRule.onAllNodesWithText(strings.liveBadge).fetchSemanticsNodes().isEmpty()
+        )
+    }
+
+    @Test
+    fun `a live oil card keeps its live chip`() {
+        render(listOf(oilAsset(DataFreshness.LIVE, fetchedAtMillis = NOW - 30_000)))
+
+        composeRule.onNodeWithText(stringsFor(AppLanguage.FA).liveBadge).assertExists()
     }
 
     @Test
