@@ -43,6 +43,24 @@ object ProviderAttribution {
     fun hostOf(url: HttpUrl): String = url.host.trimEnd('.').lowercase(Locale.US)
 
     /**
+     * Origin for a call that carries none, derived from the route when the route can only mean one thing.
+     *
+     * Only the update host qualifies: `api.github.com/.../releases` is the update check and an APK asset is
+     * the download, whatever the coroutine was doing. Everything else returns `null` - a market quote is
+     * fetched by the screen, a widget and the alert worker, and inventing an origin would be a lie.
+     */
+    fun originFor(host: String, path: String): TrafficOrigin? {
+        val h = host.trimEnd('.').lowercase(Locale.US)
+        val p = path.lowercase(Locale.US)
+        if ("github" !in h) return null
+        return if (p.endsWith(".apk") || "/releases/download/" in p) {
+            TrafficOrigin.UPDATE_DOWNLOAD
+        } else {
+            TrafficOrigin.UPDATE_CHECK
+        }
+    }
+
+    /**
      * Provider or subsystem for a call that was not tagged with a provider.
      *
      * The market services are matched by host fragment, the updater and the config/rate mirrors by host

@@ -37,8 +37,13 @@ internal class DecodedBodyCountingInterceptor : Interceptor {
         if (!NetworkTrafficRecorder.isEnabled) return response
         return try {
             val state = TrafficCallRegistry.stateFor(chain.call()) ?: return response
-            val body = response.body ?: return response
-            state.onBodyWrapped()
+            val body = response.body
+            if (body == null) {
+                // A response with no body object at all: zero bytes that were never offered.
+                state.onBodyAbsent()
+                return response
+            }
+            state.onBodyWrapped(body.contentLength())
             response.newBuilder().body(CountingResponseBody(body, state)).build()
         } catch (_: Throwable) {
             // Best-effort: never replace, delay or alter a response because of measurement.
@@ -89,8 +94,12 @@ private class CountingSource(
         val read = super.read(sink, byteCount)
         when {
             read > 0L -> state.addDecodedBytes(read)
-            // A reader that stops at the end of the stream without closing it has still consumed the body.
-            read == -1L -> state.onBodyFinished()
+            // A reader that stops at the end of the stream without closing it has still consumed the body,
+            // and an end with no bytes at all is an empty body rather than an unread one.
+            read == -1L -> {
+                state.onBodyEndOfStream()
+                state.onBodyFinished()
+            }
         }
         return read
     }

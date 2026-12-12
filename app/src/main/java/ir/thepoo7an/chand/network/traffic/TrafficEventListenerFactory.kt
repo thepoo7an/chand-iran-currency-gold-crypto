@@ -74,6 +74,8 @@ private class TrafficCallListener : EventListener() {
     override fun responseHeadersEnd(call: Call, response: Response) {
         // The last leg wins: a followed redirect reports its final status here.
         statusCode = response.code
+        // From here on "no body" and "an unread body" are different answers.
+        state.onResponseArrived()
     }
 
     override fun responseBodyEnd(call: Call, byteCount: Long) {
@@ -125,6 +127,10 @@ private class TrafficCallListener : EventListener() {
                     route = route,
                     method = request.method,
                     statusCode = code,
+                    // A request we build carries its origin in the tag; one we do not build (the Retrofit
+                    // release lookup) is identified by host and path instead of being guessed.
+                    origin = tags?.origin ?: ProviderAttribution.originFor(host, route),
+                    operationId = tags?.operationId,
                     attempt = tags?.attempt ?: 1,
                     redirectHops = (requestLegs.get() - 1).coerceAtLeast(0),
                     encodedBodyBytes = encodedBytes.get(),

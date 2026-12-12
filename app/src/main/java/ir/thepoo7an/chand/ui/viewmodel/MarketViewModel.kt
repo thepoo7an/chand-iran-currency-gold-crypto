@@ -40,6 +40,8 @@ import ir.thepoo7an.chand.network.LiveConfigRegistry
 import ir.thepoo7an.chand.network.RemoteConfigSyncResult
 import ir.thepoo7an.chand.network.RemoteConfigUiState
 import ir.thepoo7an.chand.network.TomanRateBasis
+import ir.thepoo7an.chand.network.traffic.TrafficContext
+import ir.thepoo7an.chand.network.traffic.TrafficOrigin
 import ir.thepoo7an.chand.util.AppLog
 import ir.thepoo7an.chand.widget.WidgetSyncCoordinator
 import kotlinx.coroutines.CancellationException
@@ -470,9 +472,14 @@ class MarketViewModel(
 
         refreshJob = viewModelScope.launch {
             try {
+                // Silent means the polling loop asked; a visible refresh is the user pressing refresh.
+                // The origin is the only thing added: the timing and the call itself are untouched.
+                val origin = if (silent) TrafficOrigin.FOREGROUND_REFRESH else TrafficOrigin.USER_MANUAL
                 val sync = try {
                     // The list shows the new prices as soon as they are saved; widgets redraw in the background.
-                    repository.refreshMarket(manualBypass = !silent, awaitWidgetUpdate = false)
+                    TrafficContext.withOrigin(origin) {
+                        repository.refreshMarket(manualBypass = !silent, awaitWidgetUpdate = false)
+                    }
                 } catch (ce: CancellationException) {
                     throw ce
                 } catch (t: Throwable) {
@@ -867,12 +874,16 @@ class MarketViewModel(
         historyJob = viewModelScope.launch {
             _isHistoryLoading.value = true
             try {
-                val result = repository.fetchHistory(
-                    asset,
-                    range,
-                    forceRefresh = forceRefresh,
-                    allowNetwork = allowNetwork
-                )
+                // Chart bytes are their own origin: they are history, not quotes, and a range change must not
+                // look like a price refresh in the totals.
+                val result = TrafficContext.withOrigin(TrafficOrigin.CHART_HISTORY) {
+                    repository.fetchHistory(
+                        asset,
+                        range,
+                        forceRefresh = forceRefresh,
+                        allowNetwork = allowNetwork
+                    )
+                }
                 // The sheet may have moved on (another asset or range) while this was loading.
                 if (_selectedAssetForDetail.value?.id != asset.id || _selectedTimeRange.value != range) return@launch
                 if (!allowNetwork) {

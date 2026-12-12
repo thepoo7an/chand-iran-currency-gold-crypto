@@ -1,5 +1,8 @@
 package ir.thepoo7an.chand.network
 
+import ir.thepoo7an.chand.network.traffic.NetworkTrafficRecorder
+import ir.thepoo7an.chand.network.traffic.TrafficContext
+import ir.thepoo7an.chand.network.traffic.TrafficCounter
 import java.util.concurrent.ConcurrentHashMap
 
 /**
@@ -46,11 +49,13 @@ class LiveExtrasMemo(private val clock: () -> Long = { System.currentTimeMillis(
         entries[key]?.let { entry ->
             val age = now - entry.storedAtMillis
             if (age in 0L until entry.ttlMillis) {
+                NetworkTrafficRecorder.count(TrafficCounter.LIVE_EXTRAS_MEMO_HIT, TrafficContext.origin())
                 @Suppress("UNCHECKED_CAST")
                 return entry.value as T
             }
             entries.remove(key, entry)
         }
+        NetworkTrafficRecorder.count(TrafficCounter.LIVE_EXTRAS_MEMO_MISS, TrafficContext.origin())
         val value = fetch()
         val empty = isEmpty(value)
         if (!empty) {
@@ -59,6 +64,8 @@ class LiveExtrasMemo(private val clock: () -> Long = { System.currentTimeMillis(
             lastGood[key]?.let { good ->
                 val age = clock() - good.storedAtMillis
                 if (age in 0L until keepLastGoodMillis) {
+                    // Served from memory: no request, so it counts as a hit even though the fetch ran.
+                    NetworkTrafficRecorder.count(TrafficCounter.LIVE_EXTRAS_MEMO_HIT, TrafficContext.origin())
                     @Suppress("UNCHECKED_CAST")
                     return good.value as T
                 }

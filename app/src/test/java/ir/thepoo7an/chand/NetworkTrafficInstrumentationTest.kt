@@ -6,7 +6,8 @@ import ir.thepoo7an.chand.network.ProviderHealth
 import ir.thepoo7an.chand.network.traffic.NetworkTrafficOutcome
 import ir.thepoo7an.chand.network.traffic.NetworkTrafficRecorder
 import ir.thepoo7an.chand.network.traffic.NetworkTrafficSample
-import ir.thepoo7an.chand.network.traffic.NetworkTrafficSink
+import ir.thepoo7an.chand.network.traffic.TrafficEvent
+import ir.thepoo7an.chand.network.traffic.TrafficEventSink
 import ir.thepoo7an.chand.network.traffic.NetworkTrafficTags
 import ir.thepoo7an.chand.network.traffic.ProviderAttribution
 import ir.thepoo7an.chand.network.traffic.summarizeTraffic
@@ -64,7 +65,10 @@ class NetworkTrafficInstrumentationTest {
     @Before
     fun installRecorder() {
         samples.clear()
-        NetworkTrafficRecorder.install(NetworkTrafficSink { sample -> samples.add(sample) })
+        // S1 widened the sink to every measured fact; these S0 tests care about the calls only.
+        NetworkTrafficRecorder.install(
+            TrafficEventSink { event -> (event as? TrafficEvent.Call)?.let { samples.add(it.sample) } }
+        )
     }
 
     @After
@@ -328,7 +332,7 @@ class NetworkTrafficInstrumentationTest {
 
     @Test
     fun `a sink that throws cannot change the response the caller receives`() = runBlocking {
-        NetworkTrafficRecorder.install(NetworkTrafficSink { throw IllegalStateException("sink is broken") })
+        NetworkTrafficRecorder.install(TrafficEventSink { throw IllegalStateException("sink is broken") })
         server.enqueue(MockResponse().setResponseCode(200).setBody("{\"price\":42}"))
 
         val outcome = NetworkConfig.executeGetWithRetry(

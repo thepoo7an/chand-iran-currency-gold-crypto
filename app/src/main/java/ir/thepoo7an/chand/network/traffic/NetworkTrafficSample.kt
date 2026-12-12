@@ -23,7 +23,30 @@ enum class NetworkTrafficOutcome {
 }
 
 /**
- * Per-call tags the transport reads back when it reports the call.
+ * What happened to the response body, because "zero bytes" means four different things.
+ *
+ * A 404 whose body nobody read costs the server a body the app discarded; a 204 genuinely has nothing to
+ * send. Reporting both as "0 bytes" would hide the first and credit the app for the second.
+ */
+enum class BodyReadState {
+    /** No response arrived, or the response had no body object at all. */
+    ABSENT,
+
+    /** The body existed and was empty: the stream ended without a byte (204, `Content-Length: 0`). */
+    EMPTY,
+
+    /** Bytes may have arrived, but the application never read them - a discarded error body. */
+    UNREAD,
+
+    /** The application read the body (through the counting wrapper). */
+    READ,
+
+    /** A response arrived but the measurement could not wrap the body; its state is simply unknown. */
+    UNKNOWN
+}
+
+/**
+ * Per-call tags the transport reads back when it reports a call.
  *
  * They are attached to the [okhttp3.Request] before it is sent, because an [okhttp3.EventListener] and an
  * [okhttp3.Interceptor] both run on OkHttp's own threads and cannot see the caller's coroutine context.
@@ -33,8 +56,16 @@ enum class NetworkTrafficOutcome {
  *   value is not a hole: [ProviderAttribution] resolves those by host and path.
  * @param attempt 1 for the first attempt, 2 for the first retry, and so on (see
  *   [ir.thepoo7an.chand.network.NetworkConfig.executeGetWithRetry]).
+ * @param origin who asked for this call, when the caller declared it (see [TrafficOrigin]).
+ * @param operationId the logical operation this call belongs to, when it was started through
+ *   [TrafficContext.withOperation].
  */
-data class NetworkTrafficTags(val providerId: String?, val attempt: Int)
+data class NetworkTrafficTags(
+    val providerId: String?,
+    val attempt: Int,
+    val origin: TrafficOrigin? = null,
+    val operationId: Long? = null
+)
 
 /**
  * What one HTTP call moved, measured as best the public OkHttp API allows.
@@ -50,8 +81,8 @@ data class NetworkTrafficTags(val providerId: String?, val attempt: Int)
  * - [decodedBodyBytes] is what the application actually read after decompression, counted by our own
  *   `ResponseBody` wrapper (see `DecodedBodyCountingInterceptor`).
  *
- * A call that failed before a response has `encodedBodyBytes = 0` and `decodedBodyBytes = 0`; that is a
- * measurement of "nothing arrived", not an error.
+ * A call that failed before a response has `encodedBodyBytes = 0` and `decodedBodyBytes = 0`; [bodyState]
+ * says whether that means "nothing arrived" or "a body arrived and was thrown away".
  */
 data class NetworkTrafficSample(
     val providerId: String,
@@ -68,7 +99,12 @@ data class NetworkTrafficSample(
     val decodedBodyBytes: Long,
     val durationMillis: Long,
     val outcome: NetworkTrafficOutcome,
-    val startedAtEpochMillis: Long
+    val startedAtEpochMillis: Long,
+    /** Who asked for this call; `null` when nothing in scope declared an origin. */
+    val origin: TrafficOrigin? = null,
+    /** The logical operation this call was made for, when it had one. */
+    val operationId: Long? = null,
+    val bodyState: BodyReadState = BodyReadState.UNKNOWN
 )
 
 /** Totals over a list of samples; the shape a later stage will persist and show. */
@@ -77,7 +113,8 @@ data class NetworkTrafficSummary(
     val failed: Int,
     val encodedBodyBytes: Long,
     val decodedBodyBytes: Long,
-    val callsByProvider: Map<String, Int>
+    val callsByProvider: Map<String, Int>,
+    val callsByOrigin: Map<TrafficOrigin, Int>
 )
 
 /**
@@ -90,17 +127,20 @@ fun summarizeTraffic(samples: List<NetworkTrafficSample>): NetworkTrafficSummary
     var encoded = 0L
     var decoded = 0L
     val byProvider = LinkedHashMap<String, Int>()
+    val byOrigin = LinkedHashMap<TrafficOrigin, Int>()
     samples.forEach { sample ->
         if (sample.outcome != NetworkTrafficOutcome.SUCCESS) failed++
         encoded += sample.encodedBodyBytes
         decoded += sample.decodedBodyBytes
         byProvider[sample.providerId] = (byProvider[sample.providerId] ?: 0) + 1
+        sample.origin?.let { origin -> byOrigin[origin] = (byOrigin[origin] ?: 0) + 1 }
     }
     return NetworkTrafficSummary(
         calls = samples.size,
         failed = failed,
         encodedBodyBytes = encoded,
         decodedBodyBytes = decoded,
-        callsByProvider = byProvider
+        callsByProvider = byProvider,
+        callsByOrigin = byOrigin
     )
 }

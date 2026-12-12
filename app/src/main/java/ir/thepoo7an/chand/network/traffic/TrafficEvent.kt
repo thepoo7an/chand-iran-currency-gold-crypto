@@ -1,0 +1,52 @@
+package ir.thepoo7an.chand.network.traffic
+
+/** One app-level decision counter: what happened, not how many bytes moved. */
+enum class TrafficCounter {
+    /** A chart series was served from the on-disk cache inside its TTL. */
+    HISTORY_CACHE_HIT,
+
+    /** A chart series had to be fetched. */
+    HISTORY_CACHE_MISS,
+
+    /** The sparkline/extras cache answered without a request. */
+    LIVE_EXTRAS_MEMO_HIT,
+
+    /** The sparkline/extras cache had to fetch. */
+    LIVE_EXTRAS_MEMO_MISS,
+
+    /** This caller started the shared request. */
+    DEDUPE_LEADER,
+
+    /** This caller joined a request that was already running. */
+    DEDUPE_WAITER,
+
+    /** A widget sync reached the network. */
+    WIDGET_SYNC_EXECUTED,
+
+    /** A widget sync was skipped (offline, inside the gap, or the snapshot was still fresh). */
+    WIDGET_SYNC_SKIPPED,
+
+    /** A market cycle ran. */
+    SNAPSHOT_REFRESH_EXECUTED,
+
+    /** A caller did not refresh because the persisted snapshot was still inside the soft TTL. */
+    SNAPSHOT_FRESH_SKIPPED
+}
+
+/**
+ * Everything the measurement produces.
+ *
+ * The three kinds are deliberately separate types rather than one counter soup: a call is a network fact, an
+ * operation is an app decision that may contain many calls, and a counter is a decision that moved no bytes
+ * at all (a cache hit, a skipped sync). Adding them together would be meaningless, so they never are.
+ */
+sealed interface TrafficEvent {
+    data class Call(val sample: NetworkTrafficSample) : TrafficEvent
+    data class Operation(val record: TrafficOperationSample) : TrafficEvent
+    data class Counter(val counter: TrafficCounter, val origin: TrafficOrigin?) : TrafficEvent
+}
+
+/** Receives every measured fact. Implementations must be fast and must never throw. */
+fun interface TrafficEventSink {
+    fun onEvent(event: TrafficEvent)
+}

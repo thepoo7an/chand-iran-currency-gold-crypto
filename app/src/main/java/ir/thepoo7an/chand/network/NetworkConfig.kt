@@ -3,6 +3,8 @@ package ir.thepoo7an.chand.network
 import ir.thepoo7an.chand.network.traffic.DecodedBodyCountingInterceptor
 import ir.thepoo7an.chand.network.traffic.NetworkTrafficTags
 import ir.thepoo7an.chand.network.traffic.TrafficEventListenerFactory
+import ir.thepoo7an.chand.network.traffic.TrafficOperationElement
+import ir.thepoo7an.chand.network.traffic.TrafficOriginElement
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
@@ -268,7 +270,12 @@ object NetworkConfig {
     ): NetworkOutcome<String> {
         val dedupeKey = "${System.identityHashCode(client)}|${profile.name}|$url"
         // Set when this request runs inside a live refresh whose time budget may cancel it (see LiveFetchBudget).
-        val budgetToken = currentCoroutineContext()[LiveBudgetToken]
+        val callerContext = currentCoroutineContext()
+        val budgetToken = callerContext[LiveBudgetToken]
+        // Who asked and for which logical operation. Read here because an EventListener runs on OkHttp's
+        // own thread and would see neither.
+        val trafficOrigin = callerContext[TrafficOriginElement]?.origin
+        val trafficOperationId = callerContext[TrafficOperationElement]?.operation?.id
         val attempts = (maxAttempts ?: profile.defaultMaxAttempts).coerceAtLeast(1)
         val profiledClient = clientFor(profile, client)
 
@@ -294,7 +301,10 @@ object NetworkConfig {
                         // OkHttp's thread and cannot read the caller's coroutine context.
                         val request = Request.Builder()
                             .url(url)
-                            .tag(NetworkTrafficTags::class.java, NetworkTrafficTags(providerId, attempt))
+                            .tag(
+                                NetworkTrafficTags::class.java,
+                                NetworkTrafficTags(providerId, attempt, trafficOrigin, trafficOperationId)
+                            )
                             .build()
                         executeCallAsync(profiledClient, request, url, detectChallenge = true)
                     } catch (ce: CancellationException) {
@@ -377,8 +387,30 @@ object NetworkConfig {
      * One cancellable request, no retry and no deduplication: cancelling the caller cancels the OkHttp call
      * instead of leaving a thread blocked in `execute()` that a refresh would have to wait for.
      */
-    suspend fun executeRequest(client: OkHttpClient, request: Request): NetworkOutcome<String> =
-        executeCallAsync(client, request, request.url.toString())
+    suspend fun executeRequest(client: OkHttpClient, request: Request): NetworkOutcome<String> {
+        val callerContext = currentCoroutineContext()
+        val trafficOrigin = callerContext[TrafficOriginElement]?.origin
+        val trafficOperationId = callerContext[TrafficOperationElement]?.operation?.id
+        // A caller that prepared the request keeps its own tags; the origin and the operation are added on
+        // top so a request handed in from outside is still attributed without the caller knowing the tags.
+        val tagged = if (trafficOrigin == null && trafficOperationId == null) {
+            request
+        } else {
+            val existing = request.tag(NetworkTrafficTags::class.java)
+            request.newBuilder()
+                .tag(
+                    NetworkTrafficTags::class.java,
+                    NetworkTrafficTags(
+                        providerId = existing?.providerId,
+                        attempt = existing?.attempt ?: 1,
+                        origin = trafficOrigin,
+                        operationId = trafficOperationId
+                    )
+                )
+                .build()
+        }
+        return executeCallAsync(client, tagged, tagged.url.toString())
+    }
 
     /**
      * @param detectChallenge when true, a 2xx whose body is a Cloudflare challenge page is reported as
