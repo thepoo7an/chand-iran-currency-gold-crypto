@@ -149,13 +149,14 @@ class TrafficCounterTest {
             counters().isNotEmpty() && counterEvents().all { it.origin == TrafficOrigin.CHART_HISTORY }
         )
 
-        // Exactly one logical load: the load that came from the cache is still a load, and it made no call.
+        // Both loads are logical operations, including the one the cache answered: the cache saved a call,
+        // it did not cancel the load. The fake source makes no HTTP call, so both records show zero calls.
         val loads = operations()
-        assertEquals(1, loads.size)
-        assertEquals(TrafficOperationKind.HISTORY_LOAD, loads.single().kind)
-        assertEquals(TrafficOperationOutcome.COMPLETED, loads.single().outcome)
-        assertEquals("a cache hit is an operation with zero calls", 0, loads.single().callCount)
-        assertEquals(TrafficOrigin.CHART_HISTORY, loads.single().origin)
+        assertEquals(2, loads.size)
+        assertTrue(loads.all { it.kind == TrafficOperationKind.HISTORY_LOAD })
+        assertTrue(loads.all { it.outcome == TrafficOperationOutcome.COMPLETED })
+        assertTrue(loads.all { it.origin == TrafficOrigin.CHART_HISTORY })
+        assertTrue("operations and calls are counted separately", loads.all { it.callCount == 0 })
     }
 
     // ------------------------------------------------------------------ market cycles, per origin
@@ -194,7 +195,7 @@ class TrafficCounterTest {
                 memo.getOrFetch(
                     key = "H24|USD",
                     ttlMillis = 60_000L,
-                    isEmpty = { it.isEmpty() }
+                    isEmpty = { series: List<Double> -> series.isEmpty() }
                 ) {
                     fetches++
                     listOf(1.0, 2.0)

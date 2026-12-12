@@ -131,8 +131,8 @@ class TrafficOriginPropagationTest {
             kind = TrafficOperationKind.MARKET_REFRESH,
             origin = TrafficOrigin.WIDGET_SYNC
         ) { operation ->
-            NetworkConfig.executeGetWithRetry(server.url("/v1/markets").toString(), maxAttempts = 1)
-            NetworkConfig.executeGetWithRetry(server.url("/v1/coins").toString(), maxAttempts = 1)
+            NetworkConfig.executeGetWithRetry(url = server.url("/v1/markets").toString(), maxAttempts = 1)
+            NetworkConfig.executeGetWithRetry(url = server.url("/v1/coins").toString(), maxAttempts = 1)
             operation.id
         }
 
@@ -206,7 +206,7 @@ class TrafficOriginPropagationTest {
                 leaderOperationId.complete(operation.id)
                 deduplicator.execute("refresh") {
                     gate.await()
-                    NetworkConfig.executeGetWithRetry(server.url("/v1/markets").toString(), maxAttempts = 1)
+                    NetworkConfig.executeGetWithRetry(url = server.url("/v1/markets").toString(), maxAttempts = 1)
                 }
             }
         }
@@ -249,7 +249,7 @@ class TrafficOriginPropagationTest {
         ) { operation ->
             // The real code crosses several dispatchers between the entry point and the request.
             kotlinx.coroutines.withContext(Dispatchers.IO) {
-                NetworkConfig.executeGetWithRetry(server.url("/repos/o/r/releases/latest").toString(), maxAttempts = 1)
+                NetworkConfig.executeGetWithRetry(url = server.url("/repos/o/r/releases/latest").toString(), maxAttempts = 1)
             }
             operation.id
         }
@@ -357,7 +357,7 @@ class TrafficOriginPropagationTest {
         ) { operation ->
             NetworkTrafficRecorder.count(TrafficCounter.SNAPSHOT_REFRESH_EXECUTED, TrafficOrigin.FOREGROUND_REFRESH)
             assertTrue(operation.id > 0L)
-            NetworkConfig.executeGetWithRetry(server.url("/v1/markets").toString(), maxAttempts = 1)
+            NetworkConfig.executeGetWithRetry(url = server.url("/v1/markets").toString(), maxAttempts = 1)
         }
 
         if (outcome !is NetworkOutcome.Success) throw AssertionError("expected a success, got $outcome")
