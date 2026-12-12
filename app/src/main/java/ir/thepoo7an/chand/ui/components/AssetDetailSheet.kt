@@ -686,7 +686,18 @@ fun AssetDetailSheet(
             // mapped to a fixed short label here; a status note next to it would only make the pill
             // narrower than the text it has to hold. The notes are already shown as badges above.
             val baseSource = ProviderLabels.short(
-                raw = historySourceLabel.ifEmpty { asset.sourceLabel.ifEmpty { strings.liveBadge } },
+                // "No source" is not the same claim as "live". Oil never has a live Iranian source, so an
+                // empty label there used to put "LIVE" next to a stored price.
+                raw = historySourceLabel.ifEmpty {
+                    asset.sourceLabel.ifEmpty {
+                        when (asset.freshness) {
+                            DataFreshness.LIVE -> strings.liveBadge
+                            DataFreshness.DELAYED -> strings.delayedBadge
+                            DataFreshness.CACHED -> strings.cachedBadge
+                            DataFreshness.UNAVAILABLE -> strings.unavailableBadge
+                        }
+                    }
+                },
                 isFa = isFa
             )
 

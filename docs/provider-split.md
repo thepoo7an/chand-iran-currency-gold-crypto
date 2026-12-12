@@ -49,7 +49,7 @@ degrading across the whole app.
 | Bitpin | **active** | `BitpinMarketService` (`/api/v1/mkt/tickers/`, legacy `/v1/mkt/markets/`, `/api/v1/mkt/candles/`), fixtures `fixtures/bitpin/{tickers,markets,candles_paxg_usdt_1h}.json` |
 | Wallex | **active** | `WallexMarketService` (quotes + UDF history, incl. USDT/BTC/ETH sparklines), fixtures `fixtures/wallex/{markets,udf_history,udf_btctmn_ohlc}.json` |
 | Nobitex | **active** | `NobitexMarketService` (Rial→Toman `apiv2` v3 orderbook, `/market/stats` USDT + PAXG/XAUT + crypto stats, UDF history in Toman or USDT), fixtures `fixtures/nobitex/{orderbook_v3,orderbook,udf_history,udf_history_paxgusdt,market_stats,market_stats_invalid_currency}.json` |
-| Crude oil (`OilApiService`) | **empty batch** | No live Iranian oil source exists (`EMPTY_BATCH`); cached Brent is preserved with `CACHED` status |
+| Crude oil (`OilApiService`) | **empty batch** | No live Iranian oil source exists (`EMPTY_BATCH`); cached Brent is preserved with `CACHED` status and the card prints the `CACHED` badge, never the LIVE chip. The cached row keeps the `fetchedAtMillis` of the fetch that produced it (rewriting it made a stored price report "updated just now"), and the moment of the read is recorded in `servedFromCacheAtMillis`. With no cache the row is `UNAVAILABLE`: no USD value, no Toman value, no sparkline, no 24h change. |
 | Foreign providers & TGJU | **removed** | `FinancialApiService`, `BinanceMarketService`, `CoinGeckoMarketService`, and `TgjuMarketService` were removed so only Iranian exchanges are contacted |
 
 ## Iranian-exchanges-only pricing rules
