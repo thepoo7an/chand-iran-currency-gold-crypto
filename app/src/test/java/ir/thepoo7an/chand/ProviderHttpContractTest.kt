@@ -12,6 +12,7 @@ import ir.thepoo7an.chand.network.ProviderFailureKind
 import ir.thepoo7an.chand.network.ProviderHealth
 import ir.thepoo7an.chand.network.ProviderHealthRecord
 import ir.thepoo7an.chand.network.ProviderHealthRegistry
+import ir.thepoo7an.chand.network.TgjuMarketService
 import ir.thepoo7an.chand.network.WallexMarketService
 import ir.thepoo7an.chand.network.asyncWithinBudget
 import kotlinx.coroutines.delay
@@ -215,6 +216,34 @@ class ProviderHttpContractTest(private val case: ProviderCase) {
                     )
                 },
                 parse = { BitpinMarketService.parseCandlesPayload(it, "1h", SPIKE) }
+            ),
+            // TGJU is the only publisher of the CBI coin market price, so it goes through the same HTTP
+            // contract as the exchanges instead of being trusted because it is the only source.
+            ProviderCase(
+                label = "TGJU coin board",
+                providerId = ProviderHealth.TGJU,
+                fixturePath = "fixtures/tgju/ajax_coins.json",
+                expectedPathPrefix = "/ajax.json?t=",
+                profile = NetworkConfig.RequestProfile.FAST_QUOTE,
+                fetch = { c, h -> TgjuMarketService(c, h).fetchCoinQuotes(NOW) },
+                parse = { TgjuMarketService.parseCoinQuotes(it) }
+            ),
+            ProviderCase(
+                label = "TGJU coin series",
+                providerId = ProviderHealth.TGJU,
+                fixturePath = "fixtures/tgju/summary_table_sekee.json",
+                expectedPathPrefix = "/v1/market/indicator/summary-table-data/sekee?length=",
+                profile = NetworkConfig.RequestProfile.HISTORY,
+                // The service's own defaults (gold context, 7 days), and the same gold-context threshold
+                // the fetch computes, so a fetch and its parse are compared like with like.
+                fetch = { c, h -> TgjuMarketService(c, h).fetchCoinSeries("COIN_EMAMI", TimeRange.D7) },
+                parse = {
+                    TgjuMarketService.parseTablePayload(
+                        it,
+                        "sekee",
+                        MarketValidationConfig.spikeThresholdPct(AssetCategory.GOLD, TimeRange.D7)
+                    )
+                }
             )
         ).map { arrayOf<Any>(it) }
 
