@@ -8,6 +8,7 @@ import ir.thepoo7an.chand.model.SourceCandidateRecord
 import ir.thepoo7an.chand.network.MarketValidationConfig
 import ir.thepoo7an.chand.network.ObservationKind
 import ir.thepoo7an.chand.network.PriceEvidence
+import ir.thepoo7an.chand.network.ProviderHealthRecord
 import ir.thepoo7an.chand.ui.strings.ChandStrings
 import ir.thepoo7an.chand.ui.strings.NumberFormatters
 
@@ -84,7 +85,13 @@ object MarketSourceBreakdownBuilder {
         isFa: Boolean,
         usePersianDigits: Boolean,
         strings: ChandStrings,
-        referenceNowMillis: Long = System.currentTimeMillis()
+        referenceNowMillis: Long = System.currentTimeMillis(),
+        /**
+         * The persisted provider health of the current cycle. A row that exists *because* its provider did
+         * not answer (`PROVIDER_FAILURE`) uses it to say **why** — timed out, blocked, 5xx, unusable body —
+         * instead of the generic "no provider response".
+         */
+        providerHealth: List<ProviderHealthRecord> = emptyList()
     ): MarketSourceBreakdownModel {
         val isOilUsd = asset.isUsdPerBarrel
         val isMainUnavailable = asset.freshness == DataFreshness.UNAVAILABLE || !asset.hasUsablePrimaryPrice
@@ -135,7 +142,8 @@ object MarketSourceBreakdownBuilder {
                 maxAgeMillis = maxAgeMillis,
                 usePersianDigits = usePersianDigits,
                 strings = strings,
-                referenceNowMillis = referenceNowMillis
+                referenceNowMillis = referenceNowMillis,
+                providerHealth = providerHealth
             )
         }.sortedWith(
             compareBy<Pair<Int, SourceBreakdownRow>>(
@@ -187,6 +195,45 @@ object MarketSourceBreakdownBuilder {
         )
     }
 
+    /**
+     * "No provider response · Timed out" for a row whose provider is known to be down.
+     *
+     * The reason comes from the same `ProviderFailureKind` wording the sources sheet's outage section uses,
+     * so the two never disagree. It is only used when the provider's **latest** event is that failure: an old
+     * refusal followed by a success would otherwise explain a row with a failure that is already over.
+     */
+    private fun providerFailureText(
+        sourceName: String,
+        providerHealth: List<ProviderHealthRecord>,
+        strings: ChandStrings
+    ): String {
+        val kind = healthForSource(sourceName, providerHealth)
+            ?.takeIf { it.lastFailureAtMillis >= it.lastSuccessAtMillis }
+            ?.lastFailureKind
+            ?: return strings.exclusionReasonProviderFailure
+        return "${strings.exclusionReasonProviderFailure} · ${strings.outageReason(kind)}"
+    }
+
+    /**
+     * The health record of the provider behind [sourceName], when one is tracked.
+     *
+     * A candidate's `sourceName` is the provider's own label (`"Wallex"`, `"Wallex (USDT)"`, `"TGJU"`), and
+     * [ProviderHealthRecord.providerId] is exactly that label, so a failed provider is matched by id — never
+     * by guessing a provider out of free-form row text.
+     */
+    private fun healthForSource(
+        sourceName: String,
+        providerHealth: List<ProviderHealthRecord>
+    ): ProviderHealthRecord? {
+        val name = sourceName.trim()
+        if (name.isEmpty() || providerHealth.isEmpty()) return null
+        return providerHealth.firstOrNull { record ->
+            val id = record.providerId.trim()
+            id.isNotEmpty() && name.startsWith(id, ignoreCase = true) &&
+                (name.length == id.length || !name[id.length].isLetterOrDigit())
+        }
+    }
+
     private fun evidenceSummary(
         unverifiedTimeCount: Int,
         staleCount: Int,
@@ -216,7 +263,8 @@ object MarketSourceBreakdownBuilder {
         maxAgeMillis: Long,
         usePersianDigits: Boolean,
         strings: ChandStrings,
-        referenceNowMillis: Long
+        referenceNowMillis: Long,
+        providerHealth: List<ProviderHealthRecord>
     ): SourceBreakdownRow {
         val isOilUsd = asset.isUsdPerBarrel
         val validPriceToman = candidate.priceToman?.takeIf { it.isFinite() && it > 0.0 }
@@ -289,7 +337,11 @@ object MarketSourceBreakdownBuilder {
                 CandidateExclusionReason.STALE -> strings.exclusionReasonStale
                 CandidateExclusionReason.INVALID -> strings.exclusionReasonInvalid
                 CandidateExclusionReason.MISSING_DATA -> strings.exclusionReasonMissingData
-                CandidateExclusionReason.PROVIDER_FAILURE -> strings.exclusionReasonProviderFailure
+                CandidateExclusionReason.PROVIDER_FAILURE -> providerFailureText(
+                    sourceName = candidate.sourceName,
+                    providerHealth = providerHealth,
+                    strings = strings
+                )
                 null -> strings.exclusionReasonValidationFailure
             }
             contributionReasonText = exclusionText
