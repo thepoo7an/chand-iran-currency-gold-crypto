@@ -395,6 +395,27 @@ class TrafficLedgerTest {
     }
 
     @Test
+    fun `flush only returns once what it promised is on disk`() = runBlocking {
+        // The writer takes a record off the queue before it writes it; a flush that merely sees an empty
+        // queue would return too early and let the caller read stale numbers. One record at a time, always
+        // flushed, must always be exactly one record on disk.
+        val store = store()
+        val scope = scope()
+        val recorder = recorder(store, scope)
+        recorder.start()
+
+        repeat(25) { index ->
+            recorder.offer(callEvent(startedAt = clockMillis + index))
+            recorder.flush()
+            assertEquals((index + 1).toLong(), recorder.stats.value.writtenRecords)
+            assertEquals(index + 1, store.read().records.size)
+        }
+
+        recorder.close()
+        scope.cancel()
+    }
+
+    @Test
     fun `a record that arrives out of sequence order is still written`() = runBlocking {
         val store = store()
         // Two producers racing: the higher sequence reaches the writer first. Nothing may be dropped for it.

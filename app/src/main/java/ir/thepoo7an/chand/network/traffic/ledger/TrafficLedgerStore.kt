@@ -61,9 +61,10 @@ data class TrafficLedgerPruneResult(
  * batched by the caller ([TrafficLedgerRecorder]), and each batch is one `write` followed by `fsync`, so the
  * bytes are durable before the call returns.
  *
- * **Duplicates.** A record's identity is `(sessionId, seq)`. Within a run, sequences are strictly increasing,
- * so the store refuses anything at or below what it has already written; on read, the first line wins. A
- * repeated sink callback or a retried flush therefore cannot double-record anything.
+ * **Duplicates.** A record's identity is `(sessionId, seq)`. The store remembers which sequences it has
+ * already written (a bounded set per session, so it does not depend on arrival order) and refuses a repeat of
+ * one of them; on read, the first line wins. A repeated sink callback or a retried flush therefore cannot
+ * double-record anything.
  */
 class TrafficLedgerStore(
     private val directoryProvider: () -> File,

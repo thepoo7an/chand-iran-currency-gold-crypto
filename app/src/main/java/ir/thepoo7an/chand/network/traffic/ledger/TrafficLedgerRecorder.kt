@@ -5,6 +5,7 @@ import ir.thepoo7an.chand.network.traffic.TrafficEventSink
 import ir.thepoo7an.chand.util.AppLog
 import java.util.concurrent.atomic.AtomicLong
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.channels.Channel
@@ -42,16 +43,16 @@ class TrafficLedgerRecorder(
     private val clock: () -> Long = { System.currentTimeMillis() }
 ) {
 
-    private val queue = Channel<TrafficLedgerRecord>(capacity = TrafficLedgerPolicy.QUEUE_CAPACITY)
+    private val queue = Channel<Queued>(capacity = TrafficLedgerPolicy.QUEUE_CAPACITY)
     private val nextSeq = AtomicLong(1L)
 
     /**
      * Serialises "assign a sequence number and enqueue", and nothing else.
      *
      * Several network threads can report at the same moment. Without this lock a record with a lower sequence
-     * could be enqueued after a higher one, and the store - which treats "at or below the highest written
-     * sequence" as a duplicate - would discard the late record as a repeat. The lock covers two field reads
-     * and a non-blocking `trySend`; it never waits for IO, so it cannot delay a call.
+     * could be enqueued after a higher one, and the shard would no longer be chronological even though every
+     * record in it is. The lock covers one record build and a non-blocking `trySend`; it never waits for IO,
+     * so it cannot delay a call.
      */
     private val ordering = Any()
     private val writeLock = Mutex()
@@ -94,7 +95,7 @@ class TrafficLedgerRecorder(
                     seq = nextSeq.getAndIncrement(),
                     nowMillis = clock()
                 )
-                queue.trySend(record).isSuccess
+                queue.trySend(Queued.Record(record)).isSuccess
             }
             if (!accepted) recordDropped()
         } catch (t: Throwable) {
@@ -104,24 +105,25 @@ class TrafficLedgerRecorder(
     }
 
     /**
-     * Writes everything currently queued and returns.
+     * Returns once everything offered before this call is on disk (or has failed and been counted).
      *
-     * Takes the writer's own lock, so it can never overtake a batch that is already being written: sequence
-     * order inside a session must be preserved, or the store would take a later batch as the write watermark.
+     * The request is a barrier pushed through the *same* queue as the records, so it cannot overtake them and
+     * cannot return while the writer still holds a batch it took but has not written yet - the race a plain
+     * "drain the queue myself" flush has. If the writer is not running, or does not answer in time, the call
+     * gives up instead of hanging; the records stay queued for the writer.
      */
     suspend fun flush() {
-        val batch = ArrayList<TrafficLedgerRecord>(TrafficLedgerPolicy.MAX_BATCH_RECORDS)
-        writeLock.withLock {
-            while (true) {
-                batch += queue.tryReceive().getOrNull() ?: break
-                if (batch.size >= TrafficLedgerPolicy.MAX_BATCH_RECORDS) {
-                    guarded("append") { persist(batch) }
-                    batch.clear()
-                }
-            }
-            guarded("append") { persist(batch) }
+        if (writer == null) return
+        val done = CompletableDeferred<Unit>()
+        val enqueued = withTimeoutOrNull(TrafficLedgerPolicy.FLUSH_TIMEOUT_MS) {
+            queue.send(Queued.Barrier(done))
+            true
+        } ?: false
+        if (!enqueued) {
+            AppLog.w("Traffic ledger: no room for a flush barrier", null)
+            return
         }
-        pruneIfDayChanged()
+        withTimeoutOrNull(TrafficLedgerPolicy.FLUSH_TIMEOUT_MS) { done.await() }
     }
 
     /**
@@ -138,18 +140,35 @@ class TrafficLedgerRecorder(
 
     private suspend fun drainLoop() {
         val batch = ArrayList<TrafficLedgerRecord>(TrafficLedgerPolicy.MAX_BATCH_RECORDS)
+        var barrier: Queued.Barrier? = null
         while (true) {
             val received = withTimeoutOrNull(TrafficLedgerPolicy.FLUSH_INTERVAL_MS) { queue.receiveCatching() }
-                ?: continue // nothing queued within the window: stay idle instead of spinning
-            val first = received.getOrNull() ?: break // closed and drained
-            batch += first
-            while (batch.size < TrafficLedgerPolicy.MAX_BATCH_RECORDS) {
-                batch += queue.tryReceive().getOrNull() ?: break
+            if (received == null) continue // nothing queued within the window: stay idle instead of spinning
+            var next: Queued? = received.getOrNull() ?: break // null: closed and drained
+            // Fill one batch, but never step over a barrier: it means "everything offered before me is safe".
+            while (next != null) {
+                val item = next
+                if (item is Queued.Barrier) {
+                    barrier = item
+                    next = null
+                } else if (item is Queued.Record) {
+                    batch += item.record
+                    // Only pull another item when this one fits, so nothing is taken and then dropped.
+                    next = if (batch.size < TrafficLedgerPolicy.MAX_BATCH_RECORDS) {
+                        queue.tryReceive().getOrNull()
+                    } else {
+                        null
+                    }
+                }
             }
             writeLock.withLock { guarded("append") { persist(batch) } }
             batch.clear()
+            barrier?.done?.complete(Unit)
+            barrier = null
             pruneIfDayChanged()
         }
+        // A closed queue cannot deliver new work, but a barrier already taken must still be answered.
+        barrier?.done?.complete(Unit)
     }
 
     /**
@@ -212,5 +231,12 @@ class TrafficLedgerRecorder(
                 state.update { it.copy(prunedShards = it.prunedShards + result.deletedShards.size) }
             }
         }.onFailure { AppLog.w("Traffic ledger retention pass failed", it) }
+    }
+
+    /** What travels through [queue]: a record to write, or a request to report when writes are done. */
+    private sealed interface Queued {
+        class Record(val record: TrafficLedgerRecord) : Queued
+
+        class Barrier(val done: CompletableDeferred<Unit>) : Queued
     }
 }

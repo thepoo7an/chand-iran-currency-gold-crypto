@@ -234,6 +234,14 @@ object TrafficLedgerPolicy {
     /** Queue depth between the network threads (producers) and the writer. */
     const val QUEUE_CAPACITY = 1_024
 
+    /**
+     * Upper bound on how long a caller waits for [TrafficLedgerRecorder.flush].
+     *
+     * Only tests and a deliberate shutdown flush; a stuck disk must not hang either of them forever, and the
+     * records are still queued for the writer if the wait is abandoned.
+     */
+    const val FLUSH_TIMEOUT_MS = 10_000L
+
     /** Longest route kept; longer paths are truncated rather than refused. */
     const val MAX_ROUTE_LENGTH = 120
     const val MAX_HOST_LENGTH = 100
