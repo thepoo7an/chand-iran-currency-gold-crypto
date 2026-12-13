@@ -149,6 +149,10 @@ adb exec-out run-as ir.thepoo7an.chand.debug sh -c 'cat files/debug-export/traff
   > s3/window-A/stats.json
 ```
 
+- `am broadcast` تا تمام‌شدن کارِ receiver صبر می‌کند (چون `goAsync` تا `finish()` معلق می‌ماند)، پس فایل
+  پیش از بازگشت دستور نوشته شده است. برای اطمینان بیشتر یک `sleep 1` پیش از `cat` بگذارید، و در build دیباگ
+  لاگ `Traffic stats exported to traffic-stats-...json` را با
+  `adb logcat -d -s Nerkhnama:D` ببینید.
 - نام کامپوننت باید کامل باشد (`-n <applicationId>/<class>`)، چون receiver عمداً **intent-filter ندارد**:
   تنها با هدف‌گیری صریح در دسترس است و با `android:permission="android.permission.DUMP"` فقط shell/root
   می‌تواند آن را بفرستد. اگر پیام `Permission Denial` دیدید، یعنی فرستنده shell نبوده است.
