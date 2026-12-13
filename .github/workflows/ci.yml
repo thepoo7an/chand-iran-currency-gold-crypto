@@ -76,6 +76,13 @@ jobs:
       - name: Run release notes self-tests
         run: bash scripts/test-release-notes.sh
 
+      # The field-validation reader for the traffic ledger is offline and stdlib-only, so it can be proven
+      # here exactly as the shell scripts above are: `--self-test` builds fixtures from the on-disk schema
+      # and exits non-zero if any number, dedupe rule, day boundary or window filter is wrong. No device,
+      # no network, no dependency.
+      - name: Run traffic ledger analyzer self-tests
+        run: python3 scripts/analyze-traffic-ledger.py --self-test
+
       - name: Prepare debug keystore
         run: |
           if [ ! -s debug.keystore ] && [ -s debug.keystore.base64 ]; then
