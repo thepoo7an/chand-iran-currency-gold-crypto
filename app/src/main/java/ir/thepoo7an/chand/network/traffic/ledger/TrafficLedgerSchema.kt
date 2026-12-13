@@ -199,8 +199,9 @@ object TrafficLedgerMigrations {
  * **Seven days.** The ledger is a diagnostic record of *why* the app made a request, and every question it
  * answers ("did the widget poll while offline?", "how many calls did last night's alert checks cost?") is
  * about the recent past. A week is long enough to see a weekend, a release and a battery complaint, and it
- * bounds the files at a few megabytes a day (a call is ~330 bytes; the app makes a handful of calls per
- * refresh cycle, and only while the screen is open), with [MAX_TOTAL_BYTES] as the hard stop. Anything longer
+ * bounds the files at a few megabytes a day (a call line is ~370 bytes, an operation ~300 and a counter
+ * ~170, measured from the encoding these data classes produce; the app makes a handful of calls per refresh
+ * cycle, and only while the screen is open), with [MAX_TOTAL_BYTES] as the hard stop. Anything longer
  * belongs in an aggregate, not in raw rows - which is a decision for a later stage, not this one.
  *
  * The cutoff is applied to whole day-shards: a shard is deleted only when its **last** millisecond is older
