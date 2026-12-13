@@ -32,11 +32,22 @@ data class TrafficDiagnosticsStatus(
     val malformedLines: Int,
     val unsupportedRecords: Int,
     val duplicateLines: Int,
+    /**
+     * Shards (or the whole directory, as [ir.thepoo7an.chand.network.traffic.ledger.TrafficLedgerStore.UNREADABLE_DIRECTORY])
+     * that could not be read. Empty means every shard was read.
+     */
+    val unreadableShards: List<String> = emptyList(),
     val sessions: Int,
     /** The running process's counters; zeros while the app was just started. */
     val stats: TrafficLedgerStats
 ) {
     val hasRecords: Boolean get() = records > 0
+
+    /**
+     * True when the ledger could not be read completely, so [records] and the window are a **lower bound**
+     * and not a total. The screen must say this instead of rendering an empty ledger.
+     */
+    val readIncomplete: Boolean get() = unreadableShards.isNotEmpty()
 
     /** True when the in-memory counters show something worth mentioning. */
     val hasProcessFailures: Boolean
@@ -51,9 +62,14 @@ data class TrafficReportSummary(
     val fromMillis: Long?,
     val toMillis: Long?,
     val shards: Int,
-    /** True when the oldest days were left out to keep the report small; [droppedShards] names them. */
+    /** True when the file was cut to respect the size budget (whole days and/or part of one day). */
     val truncated: Boolean,
-    val droppedShards: List<String>
+    /** Days left out **entirely** to respect the size budget. */
+    val droppedShards: List<String>,
+    /** Days only **partly** exported to respect the size budget; [droppedShards] excludes these. */
+    val partiallyIncludedShards: List<String>,
+    /** True when the ledger itself could not be read completely, so the report is a lower bound. */
+    val readIncomplete: Boolean
 )
 
 /** The outcome of an export: a file to share, or a reason why there is none. */
@@ -63,7 +79,7 @@ sealed interface TrafficReportResult {
     data class Failure(val reason: Reason, val cause: Throwable? = null) : TrafficReportResult
 
     enum class Reason {
-        /** The ledger could not be read, so nothing could be summarised honestly. */
+        /** The ledger could not be read at all, so nothing could be summarised honestly. */
         READ_FAILED,
 
         /** The report directory could not be created, or the archive could not be written. */
@@ -90,7 +106,19 @@ data class TrafficReportManifest(
     val coverageFromMillis: Long?,
     val coverageToMillis: Long?,
     val recordCount: Int,
-    val truncated: Boolean
+    /** True when the file was cut to respect the size budget. */
+    val truncated: Boolean,
+    /**
+     * True when at least one shard could not be read, so every number in this archive is a lower bound.
+     *
+     * It is written into `manifest.json` and `summary.json` (and shown in the app before sharing) because a
+     * receiver who only opens the manifest must not mistake an incomplete read for a complete ledger.
+     */
+    val readIncomplete: Boolean,
+    /** The shards that could not be read, by name; `<directory>` when the directory itself failed. */
+    val unreadableShards: List<String>,
+    /** The ledger's durable sequence-hole count over **all** readable records, unaffected by truncation. */
+    val recordsLost: Int
 )
 
 /** `summary.json`: the numbers, per category, plus everything that limits them. */
@@ -162,11 +190,25 @@ data class TrafficReportSummaryFile(
         val malformedLinesExcluded: Int,
         val unsupportedRecordsExcluded: Int,
         val duplicateLinesExcluded: Int,
-        /** Sequence holes: records the shards prove are missing, cause unknown by construction. */
+        /**
+         * Sequence holes over every record the ledger could read, counted **before** the size budget is
+         * applied: truncating the export must not manufacture or hide a loss, and a record the report chose
+         * to leave out is not a lost record.
+         */
         val recordsLost: Int,
         val sessions: Int,
+        /** Days with at least one exported record. */
         val shardsIncluded: Int,
-        val shardsDroppedForSize: List<String>,
-        val truncated: Boolean
+        /** Days left out entirely for size; their records are in the ledger, just not in this file. */
+        val shardsFullyExcludedForSize: List<String>,
+        /**
+         * Days that are only partly here: the newest records of the day fit, the rest did not. They are
+         * **not** dropped days - the day is present, with a truncated tail.
+         */
+        val shardsPartiallyIncludedForSize: List<String>,
+        val truncated: Boolean,
+        /** True when a shard could not be read at all, so this file is a lower bound. */
+        val readIncomplete: Boolean,
+        val unreadableShards: List<String>
     )
 }

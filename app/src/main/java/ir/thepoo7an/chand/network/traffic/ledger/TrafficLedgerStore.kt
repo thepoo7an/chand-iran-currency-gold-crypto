@@ -33,8 +33,20 @@ data class TrafficLedgerReadResult(
     /** Well-formed lines from a schema this build cannot read. */
     val unsupportedRecords: Int = 0,
     /** Lines whose `(sessionId, seq)` had already been read: one record, one line. */
-    val duplicateLines: Int = 0
-)
+    val duplicateLines: Int = 0,
+    /**
+     * Shards that could not be read at all, by file name.
+     *
+     * This is deliberately **not** the same thing as [malformedLines]: a malformed line is a line this
+     * build rejected, while an unreadable shard is a file the filesystem refused - its records are
+     * unknown, not absent. Treating it as an empty file would let a partially read ledger look like a
+     * complete one, which is why the names travel with the records and every consumer has to state them.
+     */
+    val unreadableShards: List<String> = emptyList()
+) {
+    /** True when at least one shard could not be read, so [records] is not the whole ledger. */
+    val isIncomplete: Boolean get() = unreadableShards.isNotEmpty()
+}
 
 /** What one retention pass removed. */
 data class TrafficLedgerPruneResult(
@@ -68,7 +80,13 @@ data class TrafficLedgerPruneResult(
  */
 class TrafficLedgerStore(
     private val directoryProvider: () -> File,
-    private val clock: () -> Long = { System.currentTimeMillis() }
+    private val clock: () -> Long = { System.currentTimeMillis() },
+    /**
+     * How one shard's lines are obtained. The default is the real filesystem call; the only other user is
+     * a test that has to make *one* shard fail the way a bad card or a permission error does, without
+     * pretending the whole store is broken. Nothing else in this class reads a file.
+     */
+    private val linesReader: (File) -> List<String> = { it.readLines() }
 ) {
 
     /** Bytes on disk, cached between appends; `null` until first measured or after a prune. */
@@ -84,14 +102,30 @@ class TrafficLedgerStore(
      */
     private val writtenSequences = HashMap<Long, LinkedHashSet<Long>>()
 
+    companion object {
+        /**
+         * Stands in for the whole shard directory in [TrafficLedgerReadResult.unreadableShards] when the
+         * directory itself cannot be listed.
+         *
+         * It is deliberately not shaped like a shard name: a consumer that renders these names must never
+         * confuse "the directory refused to be listed" with "one file refused to be read".
+         */
+        const val UNREADABLE_DIRECTORY = "<directory>"
+    }
+
     /** Creates the directory if needed and returns the shard files, oldest first. Never throws. */
     fun shards(): List<File> = runCatching {
-        val directory = directoryProvider()
-        directory.listFiles()
-            ?.filter { it.isFile && it.name.startsWith(TrafficLedgerPolicy.FILE_PREFIX) && it.name.endsWith(TrafficLedgerPolicy.FILE_SUFFIX) }
-            ?.sortedBy { it.name }
-            .orEmpty()
+        filterShards(directoryProvider().listFiles().orEmpty())
     }.onFailure { AppLog.w("Could not list the traffic ledger", it) }.getOrDefault(emptyList())
+
+    /** The one definition of "this file is a shard", shared by [shards] and [read]. */
+    private fun filterShards(files: Array<File>): List<File> = files
+        .filter {
+            it.isFile &&
+                it.name.startsWith(TrafficLedgerPolicy.FILE_PREFIX) &&
+                it.name.endsWith(TrafficLedgerPolicy.FILE_SUFFIX)
+        }
+        .sortedBy { it.name }
 
     /** Appends [records]; the caller decides the batch size. Never throws (except on cancellation). */
     suspend fun append(records: List<TrafficLedgerRecord>): TrafficLedgerAppendResult {
@@ -190,7 +224,13 @@ class TrafficLedgerStore(
         }
     }
 
-    /** Reads every shard, filtered by [fromMillis] (inclusive) and [toMillis] (inclusive). Never throws. */
+    /**
+     * Reads every shard, filtered by [fromMillis] (inclusive) and [toMillis] (inclusive). Never throws.
+     *
+     * A shard the filesystem refuses is named in [TrafficLedgerReadResult.unreadableShards]; its records are
+     * missing from [TrafficLedgerReadResult.records] and no caller may treat the result as complete. A single
+     * bad *line* inside a readable file stays what it always was: counted in `malformedLines` and skipped.
+     */
     suspend fun read(
         fromMillis: Long = Long.MIN_VALUE,
         toMillis: Long = Long.MAX_VALUE
@@ -202,10 +242,29 @@ class TrafficLedgerStore(
                 var malformed = 0
                 var unsupported = 0
                 var duplicates = 0
-                shards().forEach { shard ->
-                    val lines = runCatching { shard.readLines() }.onFailure {
-                        AppLog.w("Could not read the traffic ledger shard ${shard.name}", it)
-                    }.getOrDefault(emptyList())
+                val unreadable = mutableListOf<String>()
+                val listed = runCatching { directory.listFiles() }.getOrElse { error ->
+                    AppLog.w("Could not list the traffic ledger directory", error)
+                    null
+                }
+                if (listed == null && directory.exists()) {
+                    // The directory is there and cannot be listed. Zero records from an unreadable directory
+                    // is not an empty ledger, and must not be reported as one.
+                    return@withContext TrafficLedgerReadResult(unreadableShards = listOf(UNREADABLE_DIRECTORY))
+                }
+                filterShards(listed.orEmpty()).forEach { shard ->
+                    val lines = try {
+                        linesReader(shard)
+                    } catch (ce: CancellationException) {
+                        throw ce
+                    } catch (t: Throwable) {
+                        // The file exists and the ledger cannot read it: say so. An empty list here would
+                        // silently turn "I do not know" into "there was nothing", and every number derived
+                        // from this read would then be an understatement presented as a total.
+                        AppLog.w("Could not read the traffic ledger shard ${shard.name}", t)
+                        unreadable += shard.name
+                        emptyList()
+                    }
                     lines.forEach { line ->
                         if (line.isBlank()) return@forEach
                         when (val decoded = TrafficLedgerSchema.decode(line)) {
@@ -223,7 +282,8 @@ class TrafficLedgerStore(
                     records = seen.values.sortedWith(compareBy({ it.timestampMillis }, { it.sessionId }, { it.seq })),
                     malformedLines = malformed,
                     unsupportedRecords = unsupported,
-                    duplicateLines = duplicates
+                    duplicateLines = duplicates,
+                    unreadableShards = unreadable.sorted()
                 )
             }
         }

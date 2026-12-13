@@ -38,8 +38,16 @@ data class TrafficDiagnosticsStrings(
     val deleteDone: String,
     val shareSubject: String,
     val emptyHint: String,
-    val malformedLabel: String
+    val malformedLabel: String,
+    /** A shard (or the whole directory) the app could not read: the numbers are lower bounds. */
+    val incompleteReadLabel: String,
+    /** Spoken/written after a successful export that was built from an incomplete read. */
+    val partialReportNotice: String,
+    val deleteIncomplete: String
 ) {
+    /** "3 shards" / "3 شارد", so the count is expressed in the same unit in both languages. */
+    fun shards(count: Int): String =
+        if (this == FA) "$count شارد" else if (count == 1) "1 shard" else "$count shards"
     companion object {
 
         val EN = TrafficDiagnosticsStrings(
@@ -74,7 +82,11 @@ data class TrafficDiagnosticsStrings(
             shareSubject = "Nerkhnama network diagnostics",
             emptyHint = "Use the app normally for a few days; the report becomes more useful as the " +
                 "ledger fills up. It keeps at most seven days.",
-            malformedLabel = "Unreadable lines (excluded)"
+            malformedLabel = "Unreadable lines (excluded)",
+            incompleteReadLabel = "Part of the ledger could not be read",
+            partialReportNotice = "The report is incomplete: part of the ledger could not be read, so its " +
+                "numbers are lower bounds. The manifest and summary say so.",
+            deleteIncomplete = "Not everything could be deleted. Some files remain on the device."
         )
 
         val FA = TrafficDiagnosticsStrings(
@@ -110,7 +122,11 @@ data class TrafficDiagnosticsStrings(
             shareSubject = "گزارش عیب‌یابی شبکهٔ نرخ‌نما",
             emptyHint = "چند روز از برنامه به‌طور معمول استفاده کنید؛ هرچه دفتر پرتر شود گزارش " +
                 "سودمندتر است. حداکثر هفت روز نگه داشته می‌شود.",
-            malformedLabel = "خطوط ناخوانا (کنار گذاشته شد)"
+            malformedLabel = "خطوط ناخوانا (کنار گذاشته شد)",
+            incompleteReadLabel = "بخشی از دفتر خوانده نشد",
+            partialReportNotice = "گزارش ناقص است: بخشی از دفتر خوانده نشد و عددهای آن کف هستند. " +
+                "این موضوع در manifest و summary هم نوشته شده است.",
+            deleteIncomplete = "حذف کامل انجام نشد؛ چند فایل روی دستگاه باقی ماند."
         )
 
         fun forLanguage(isFa: Boolean): TrafficDiagnosticsStrings = if (isFa) FA else EN

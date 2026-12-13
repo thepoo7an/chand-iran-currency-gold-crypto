@@ -35,8 +35,14 @@ import kotlinx.serialization.json.Json
  * missing", not "records that failed to write". The in-memory counters travel in `traffic-stats.json` with
  * their own caveat, because they describe the running process only.
  *
- * **Bounded.** `traffic-ledger.jsonl` stops at [maxJsonlBytes]; the oldest days are dropped first and named
- * in the summary, so a report never grows without limit.
+ * **Two different "less than everything", never confused.** The size budget may leave days (or the tail of
+ * a day) out of the file - that is a choice this class made and names in the summary. A shard the filesystem
+ * refuses is not a choice: it makes the report a **lower bound**, so `manifest.json` and `summary.json` say
+ * `readIncomplete` and list the shards, and the screen says it before the user shares anything. `recordsLost`
+ * is computed over the whole readable ledger in both cases, so neither truncation nor a retry can change it.
+ *
+ * **Bounded.** `traffic-ledger.jsonl` stops at [maxJsonlBytes]; the oldest days are dropped first (or cut
+ * inside a day) and named in the summary, so a report never grows without limit.
  *
  * **Failures are reported, not swallowed and not faked:** an unreadable ledger or an archive that cannot be
  * written returns [TrafficReportResult.Failure], and the temporary file is deleted on every path.
@@ -67,8 +73,9 @@ class TrafficReportBuilder(
     /**
      * What the settings screen shows: durable facts from the shards plus this process's counters.
      *
-     * Never throws: a filesystem that refuses to be read yields an empty status rather than breaking the
-     * screen that is supposed to explain what went wrong.
+     * Never throws: a filesystem that refuses to be read yields a status that says so
+     * ([TrafficDiagnosticsStatus.readIncomplete]) rather than breaking the screen that is supposed to explain
+     * what went wrong - and rather than showing a full ledger as an empty one.
      */
     suspend fun status(): TrafficDiagnosticsStatus = withContext(Dispatchers.IO) {
         try {
@@ -87,6 +94,7 @@ class TrafficReportBuilder(
                 malformedLines = read.malformedLines,
                 unsupportedRecords = read.unsupportedRecords,
                 duplicateLines = read.duplicateLines,
+                unreadableShards = read.unreadableShards,
                 sessions = read.records.map { it.sessionId }.distinct().size,
                 stats = statsProvider()
             )
@@ -106,6 +114,9 @@ class TrafficReportBuilder(
                 malformedLines = 0,
                 unsupportedRecords = 0,
                 duplicateLines = 0,
+                // The read itself failed, which is not the same as an empty ledger: name it as unreadable
+                // so the screen cannot render "0 records" as if nothing had ever been recorded.
+                unreadableShards = listOf(TrafficLedgerStore.UNREADABLE_DIRECTORY),
                 sessions = 0,
                 stats = statsProvider()
             )
@@ -134,7 +145,7 @@ class TrafficReportBuilder(
             val selection = selectRecords(read.records, maxJsonlBytes)
             val included = selection.records
             val summary = summaryFile(read, included, nowMillis, selection)
-            val manifest = manifestFile(included, nowMillis, selection.truncated)
+            val manifest = manifestFile(read, included, nowMillis, selection)
             val snapshot = TrafficStatsSnapshot.of(
                 context = context,
                 stats = statsProvider(),
@@ -165,7 +176,9 @@ class TrafficReportBuilder(
                     toMillis = included.maxOfOrNull { it.timestampMillis },
                     shards = included.map { TrafficLedgerPolicy.shardName(it.timestampMillis) }.distinct().size,
                     truncated = selection.truncated,
-                    droppedShards = selection.droppedShards
+                    droppedShards = selection.droppedShards,
+                    partiallyIncludedShards = selection.partiallyIncludedShards,
+                    readIncomplete = read.isIncomplete
                 )
             )
         } catch (ce: CancellationException) {
@@ -180,7 +193,9 @@ class TrafficReportBuilder(
     }
 
     /**
-     * Forgets the local ledger and every generated report. Returns `true` when nothing remains.
+     * Forgets the local ledger and every generated report. Returns `true` only when both are **verified**
+     * gone by re-listing them; a file the filesystem keeps turns this into `false`, because a deletion the
+     * user cannot trust is worse than a deletion that reports its own failure.
      *
      * The ledger is deleted through the store (under its lock, so a deletion cannot split a batch); the
      * generated archives are only ever written by this class, so they are removed directly. The running
@@ -190,7 +205,21 @@ class TrafficReportBuilder(
         try {
             source.deleteAll()
             outputDirectory.listFiles()?.forEach { it.delete() }
-            outputDirectory.listFiles().isNullOrEmpty()
+            // "I asked for a deletion" is not "a deletion happened": a file the filesystem refuses to remove
+            // must surface as a failed action, not as a cleaned device. Both halves are checked against the
+            // disk - the ledger through its own listing (the source of truth for shards), the archives by
+            // listing the directory that only this class writes into.
+            val ledgerRemaining = source.shards()
+            val reportsRemaining = outputDirectory.listFiles().orEmpty()
+            if (ledgerRemaining.isNotEmpty() || reportsRemaining.isNotEmpty()) {
+                AppLog.w(
+                    "Traffic data deletion incomplete: ${ledgerRemaining.size} shard(s) and " +
+                        "${reportsRemaining.size} report file(s) remain"
+                )
+                false
+            } else {
+                true
+            }
         } catch (ce: CancellationException) {
             throw ce
         } catch (t: Throwable) {
@@ -201,11 +230,20 @@ class TrafficReportBuilder(
 
     // ----------------------------------------------------------------------------------- internals
 
-    /** What [selectRecords] decided to include, and what it had to leave out to stay inside the budget. */
+    /**
+     * What [selectRecords] decided to include, and what it had to leave out to stay inside the budget.
+     *
+     * [droppedShards] and [partiallyIncludedShards] are disjoint on purpose: a day whose records are all
+     * here (or all gone) is not the same fact as a day whose newest records are here and whose oldest are
+     * not, and a summary that calls both "dropped" would overstate what is missing.
+     */
     private class Selection(
         val records: List<TrafficLedgerRecord>,
         val jsonl: ByteArray,
+        /** Days with no record in the file at all. */
         val droppedShards: List<String>,
+        /** Days with some records in the file and some left out. */
+        val partiallyIncludedShards: List<String>,
         val truncated: Boolean
     )
 
@@ -220,6 +258,7 @@ class TrafficReportBuilder(
         val byShard = records.groupBy { TrafficLedgerPolicy.shardName(it.timestampMillis) }
         val included = mutableListOf<TrafficLedgerRecord>()
         val dropped = mutableListOf<String>()
+        val partial = mutableListOf<String>()
         var used = 0L
         var truncated = false
 
@@ -231,16 +270,18 @@ class TrafficReportBuilder(
                 used += dayBytes
                 continue
             }
-            // The day does not fit: take its newest records while the budget lasts, then stop.
+            // The day does not fit whole: take its newest records while the budget lasts, then stop. What
+            // was taken decides what this day is called - "partly here" or "not here at all".
+            var taken = 0
             for (record in day.sortedByDescending { it.timestampMillis }) {
                 val size = lineSize(record)
                 if (used + size > budget) break
                 included += record
                 used += size
-                truncated = true
+                taken++
             }
-            dropped += shard
             truncated = true
+            if (taken == 0) dropped += shard else partial += shard
         }
 
         included.sortWith(compareBy({ it.timestampMillis }, { it.sessionId }, { it.seq }))
@@ -250,16 +291,17 @@ class TrafficReportBuilder(
                 append('\n')
             }
         }.toByteArray(Charsets.UTF_8)
-        return Selection(included, jsonl, dropped.sorted(), truncated)
+        return Selection(included, jsonl, dropped.sorted(), partial.sorted(), truncated)
     }
 
     private fun lineSize(record: TrafficLedgerRecord): Long =
         TrafficLedgerSchema.encode(record).toByteArray(Charsets.UTF_8).size + 1L
 
     private fun manifestFile(
+        read: TrafficLedgerReadResult,
         records: List<TrafficLedgerRecord>,
         nowMillis: Long,
-        truncated: Boolean
+        selection: Selection
     ) = TrafficReportManifest(
         reportVersion = TrafficReportFiles.REPORT_VERSION,
         generatedAtMillis = nowMillis,
@@ -272,7 +314,10 @@ class TrafficReportBuilder(
         coverageFromMillis = records.minOfOrNull { it.timestampMillis },
         coverageToMillis = records.maxOfOrNull { it.timestampMillis },
         recordCount = records.size,
-        truncated = truncated
+        truncated = selection.truncated,
+        readIncomplete = read.isIncomplete,
+        unreadableShards = read.unreadableShards,
+        recordsLost = lostRecords(read.records)
     )
 
     private fun summaryFile(
@@ -353,11 +398,17 @@ class TrafficReportBuilder(
                 malformedLinesExcluded = read.malformedLines,
                 unsupportedRecordsExcluded = read.unsupportedRecords,
                 duplicateLinesExcluded = read.duplicateLines,
-                recordsLost = lostRecords(records),
+                // Holes are counted over everything the ledger could read, never over the exported
+                // subset: the size budget is this file's business, and a record left out for size is not
+                // a record the ledger lost.
+                recordsLost = lostRecords(read.records),
                 sessions = records.map { it.sessionId }.distinct().size,
                 shardsIncluded = records.map { TrafficLedgerPolicy.shardName(it.timestampMillis) }.distinct().size,
-                shardsDroppedForSize = selection.droppedShards,
-                truncated = selection.truncated
+                shardsFullyExcludedForSize = selection.droppedShards,
+                shardsPartiallyIncludedForSize = selection.partiallyIncludedShards,
+                truncated = selection.truncated,
+                readIncomplete = read.isIncomplete,
+                unreadableShards = read.unreadableShards
             ),
             limitations = TrafficReportFiles.LIMITATIONS
         )

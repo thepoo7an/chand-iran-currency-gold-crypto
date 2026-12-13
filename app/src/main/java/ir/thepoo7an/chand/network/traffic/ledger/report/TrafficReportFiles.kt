@@ -10,8 +10,17 @@ package ir.thepoo7an.chand.network.traffic.ledger.report
  */
 object TrafficReportFiles {
 
-    /** Version of the archive layout; bump it when an entry or a field changes meaning. */
-    const val REPORT_VERSION = 1
+    /**
+     * Version of the archive layout; bump it when an entry or a field changes meaning.
+     *
+     * 1 - first production layout (S3.1).
+     * 2 - separates the two kinds of "not everything": a shard that could not be read (`readIncomplete`,
+     *     `unreadableShards`) and days left out for size, which are now reported as *fully* excluded
+     *     (`shardsFullyExcludedForSize`) or *partly* included (`shardsPartiallyIncludedForSize`) instead of
+     *     the single previous `shardsDroppedForSize`. `recordsLost` now always describes the whole readable
+     *     ledger, never the exported subset. A reader of version 1 still finds every entry it knew.
+     */
+    const val REPORT_VERSION = 2
 
     /** Report files live in `cacheDir/traffic-reports/`, never in the ledger directory. */
     const val DIRECTORY = "traffic-reports"
@@ -70,12 +79,26 @@ object TrafficReportFiles {
         cookies, no tokens or API keys, no request or response bodies, and no account identifiers. The
         ledger's record types have no field that could hold any of them.
 
+        What "incomplete" means here
+        ----------------------------
+        Two different things, and they are named separately on purpose:
+
+        * readIncomplete is true when a shard could not be read at all. unreadableShards lists it. Every
+          number in this archive is then a LOWER BOUND - the missing records are unknown, not zero.
+          A single bad line inside a readable file is not this: it is counted in malformedLinesExcluded.
+        * truncated is true when this file was cut to stay small. shardsFullyExcludedForSize are days with
+          no record here at all; shardsPartiallyIncludedForSize are days with some records here and some
+          left out. A record left out for size was still recorded by the app: it is not a lost record.
+        * recordsLost counts sequence holes over the whole readable ledger, before the size budget is
+          applied, so truncation can neither create nor hide a loss.
+
         Limits worth knowing before drawing conclusions
         -----------------------------------------------
         * Records cover at most the ledger's retention period (see manifest.json); anything older has
           already been deleted by the app.
         * "recordsLost" in summary.json counts sequence holes. A hole proves a record is missing, not why:
-          a full queue, the size cap and a failed write all leave one.
+          a full queue, the size cap and a failed write all leave one. It is computed over everything the
+          ledger could read, so a truncated export does not change it.
         * traffic-stats.json describes one process run. Its numbers are zero right after a cold start,
           while the ledger files may still hold days of data.
         * Calls made by the update check and the APK download carry an origin but no operation id, so an
@@ -100,6 +123,9 @@ object TrafficReportFiles {
             "operation's callCount is linked calls only.",
         "Records older than the retention period have already been deleted by the app and cannot be " +
             "recovered from the device.",
-        "The archive is limited in size; when it is, the oldest days are dropped and named in this file."
+        "The archive is limited in size; when it is, the oldest days are dropped or cut and named in this " +
+            "file as fully excluded or partially included.",
+        "readIncomplete means a shard could not be read at all: every number here is then a lower bound, " +
+            "not a total. It is not the same as a malformed line, which is counted separately."
     )
 }

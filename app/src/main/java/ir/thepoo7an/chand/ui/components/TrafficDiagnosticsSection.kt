@@ -182,7 +182,19 @@ fun TrafficDiagnosticsSection(
                             value = digits(current.malformedLines)
                         )
                     }
-                    if (!current.hasRecords) {
+                    if (current.readIncomplete) {
+                        StatusRow(
+                            label = strings.incompleteReadLabel,
+                            value = NumberFormatters.applyDigits(
+                                strings.shards(current.unreadableShards.size),
+                                usePersianDigits
+                            ),
+                            modifier = Modifier.testTag("traffic_diag_unreadable")
+                        )
+                    }
+                    // An unreadable shard is not an empty ledger: the "use the app for a few days" hint
+                    // would be a false statement about data that exists and could not be read.
+                    if (!current.hasRecords && !current.readIncomplete) {
                         Text(
                             text = strings.emptyHint,
                             style = MaterialTheme.typography.bodySmall,
@@ -217,6 +229,9 @@ fun TrafficDiagnosticsSection(
                                 message = null
                                 when (val result = builder.buildReport()) {
                                     is TrafficReportResult.Success -> {
+                                        if (result.summary.readIncomplete) {
+                                            message = strings.partialReportNotice
+                                        }
                                         val shared = runCatching {
                                             context.startActivity(
                                                 TrafficReportSharer.shareIntent(
@@ -227,7 +242,9 @@ fun TrafficDiagnosticsSection(
                                                 )
                                             )
                                         }
-                                        if (shared.isFailure) message = strings.noShareTarget
+                                        if (shared.isFailure) {
+                                            message = strings.noShareTarget
+                                        }
                                     }
                                     is TrafficReportResult.Failure -> message = strings.exportFailed
                                 }
@@ -294,7 +311,7 @@ fun TrafficDiagnosticsSection(
                             val cleared = builder.deleteLocalData()
                             refresh()
                             busy = false
-                            message = if (cleared) strings.deleteDone else strings.exportFailed
+                            message = if (cleared) strings.deleteDone else strings.deleteIncomplete
                         }
                     },
                     modifier = Modifier.testTag("traffic_diag_delete_confirm")

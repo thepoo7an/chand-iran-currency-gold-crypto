@@ -16,7 +16,9 @@ import ir.thepoo7an.chand.network.traffic.TrafficOrigin
 import ir.thepoo7an.chand.network.traffic.ledger.TrafficLedgerPolicy
 import ir.thepoo7an.chand.network.traffic.ledger.TrafficLedgerReadResult
 import ir.thepoo7an.chand.network.traffic.ledger.TrafficLedgerRecorder
+import ir.thepoo7an.chand.network.traffic.ledger.TrafficLedgerRecord
 import ir.thepoo7an.chand.network.traffic.ledger.TrafficLedgerRecords
+import ir.thepoo7an.chand.network.traffic.ledger.TrafficLedgerSchema
 import ir.thepoo7an.chand.network.traffic.ledger.TrafficLedgerStats
 import ir.thepoo7an.chand.network.traffic.ledger.TrafficLedgerStore
 import ir.thepoo7an.chand.network.traffic.ledger.report.TrafficLedgerSource
@@ -26,6 +28,7 @@ import ir.thepoo7an.chand.network.traffic.ledger.report.TrafficReportResult
 import ir.thepoo7an.chand.network.traffic.ledger.report.TrafficReportSharer
 import ir.thepoo7an.chand.share.TrafficReportFileProvider
 import java.io.File
+import java.io.IOException
 import java.util.zip.ZipInputStream
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -42,6 +45,7 @@ import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
+import org.junit.Assume.assumeFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -75,6 +79,7 @@ class TrafficReportTest {
     /** 2026-11-27T00:00:00Z, so the shard names in the assertions are exact. */
     private val midnight = 1_795_737_600_000L
     private val dayMillis = TrafficLedgerPolicy.MILLIS_PER_DAY
+    private val dayB = TrafficLedgerPolicy.MILLIS_PER_DAY
 
     private var clockMillis = midnight
 
@@ -188,6 +193,12 @@ class TrafficReportTest {
         assertTrue("fixture write failed: ${result.failure}", result.failure == null)
     }
 
+    /** The bytes one record costs in `traffic-ledger.jsonl`, so a budget can be exact rather than guessed. */
+    private fun jsonlSize(record: TrafficLedgerRecord): Long =
+        TrafficLedgerSchema.encode(record).toByteArray(Charsets.UTF_8).size + 1L
+
+    private fun shardOf(timestampMillis: Long): String = TrafficLedgerPolicy.shardName(timestampMillis)
+
     private fun readEntries(file: File): Map<String, ByteArray> {
         val entries = linkedMapOf<String, ByteArray>()
         ZipInputStream(file.inputStream()).use { zip ->
@@ -235,6 +246,11 @@ class TrafficReportTest {
         assertEquals(0, manifest.getValue("recordCount").jsonPrimitive.int)
         assertFalse(manifest.getValue("truncated").jsonPrimitive.content.toBoolean())
         assertEquals(TrafficLedgerPolicy.RETENTION_DAYS, manifest.getValue("ledgerRetentionDays").jsonPrimitive.int)
+        assertFalse(
+            "an empty ledger that was read completely is not an incomplete read",
+            manifest.getValue("readIncomplete").jsonPrimitive.content.toBoolean()
+        )
+        assertEquals(0, manifest.getValue("recordsLost").jsonPrimitive.int)
     }
 
     // ------------------------------------------------------------------ 2. real records
@@ -542,6 +558,215 @@ class TrafficReportTest {
         assertTrue("deleting succeeds", cleared)
         assertEquals("the shards are gone", 0, store.shards().size)
         assertEquals(0, builder().status().records)
+    }
+
+    // ------------------------------------------------------------------ durable loss vs a cut file
+
+    @Test
+    fun `records lost is counted over the whole ledger and is unchanged by truncation`() = runBlocking {
+        val store = store()
+        // Session 5: seq 1 and 2 on the first day, then seq 4 on the second - seq 3 never arrived.
+        append(store, callEvent(startedAt = midnight + 60_000L), sessionId = 5L)
+        append(store, callEvent(startedAt = midnight + 120_000L), sessionId = 5L)
+        // seq 3 is skipped on purpose: it never reached the disk.
+        nextSeq[5L] = 3L
+        append(store, callEvent(startedAt = midnight + dayB + 60_000L), sessionId = 5L)
+
+        val records = store.read().records
+        assertEquals("one hole, and it is the only one", 1, builder().status().recordsLost)
+
+        // A budget that fits exactly the newest day and nothing else: the older day leaves the file
+        // entirely, so a holes-count taken over the exported subset would fall to zero.
+        val newestDay = shardOf(midnight + dayB + 60_000L)
+        val budget = records.filter { shardOf(it.timestampMillis) == newestDay }.sumOf { jsonlSize(it) }
+        val truncated = success(builder(maxJsonlBytes = budget).buildReport())
+        assertEquals("the older day is not in the file", 1, truncated.summary.records)
+        assertEquals(listOf(shardOf(midnight + 60_000L)), truncated.summary.droppedShards)
+
+        val entries = readEntries(truncated.summary.file)
+        val integrity = json.parseToJsonElement(entryText(entries, "summary.json"))
+            .jsonObject.getValue("integrity").jsonObject
+        assertEquals(
+            "the loss is a property of the ledger, not of what this file chose to include",
+            1,
+            integrity.getValue("recordsLost").jsonPrimitive.int
+        )
+        assertEquals(
+            1,
+            json.parseToJsonElement(entryText(entries, "manifest.json"))
+                .jsonObject.getValue("recordsLost").jsonPrimitive.int
+        )
+    }
+
+    // ------------------------------------------------------------------ fully vs partly excluded days
+
+    @Test
+    fun `a day that is cut in the middle is reported separately from a day that is dropped`() = runBlocking {
+        val store = store()
+        append(
+            store,
+            callEvent(startedAt = midnight + 60_000L),
+            callEvent(startedAt = midnight + 120_000L),
+            sessionId = 1L
+        )
+        append(
+            store,
+            callEvent(startedAt = midnight + dayB + 60_000L),
+            callEvent(startedAt = midnight + dayB + 120_000L),
+            sessionId = 2L
+        )
+        append(store, callEvent(startedAt = midnight + 2 * dayB + 60_000L), sessionId = 3L)
+
+        val records = store.read().records
+        val newest = records.filter { shardOf(it.timestampMillis) == shardOf(midnight + 2 * dayB + 60_000L) }
+        val middle = records.filter { shardOf(it.timestampMillis) == shardOf(midnight + dayB + 60_000L) }
+        val budget = newest.sumOf { jsonlSize(it) } + jsonlSize(middle.maxByOrNull { it.timestampMillis }!!)
+
+        val report = success(builder(maxJsonlBytes = budget).buildReport())
+        assertEquals("the newest day plus the newest record of the middle day", 2, report.summary.records)
+        assertEquals(
+            "the middle day is partly here, so it is not a dropped day",
+            listOf(shardOf(midnight + 60_000L)),
+            report.summary.droppedShards
+        )
+        assertEquals(
+            listOf(shardOf(midnight + dayB + 60_000L)),
+            report.summary.partiallyIncludedShards
+        )
+        assertTrue(report.summary.truncated)
+
+        val integrity = json.parseToJsonElement(
+            entryText(readEntries(report.summary.file), "summary.json")
+        ).jsonObject.getValue("integrity").jsonObject
+        assertEquals(
+            listOf(shardOf(midnight + 60_000L)),
+            integrity.getValue("shardsFullyExcludedForSize").jsonArray.map { it.jsonPrimitive.content }
+        )
+        assertEquals(
+            listOf(shardOf(midnight + dayB + 60_000L)),
+            integrity.getValue("shardsPartiallyIncludedForSize").jsonArray.map { it.jsonPrimitive.content }
+        )
+        assertFalse(
+            "a cut file is not the same thing as an unreadable ledger",
+            integrity.getValue("readIncomplete").jsonPrimitive.content.toBoolean()
+        )
+    }
+
+    // ------------------------------------------------------------------ shard read failures (store level)
+
+    @Test
+    fun `a shard the store cannot read is named, not treated as an empty file`() = runBlocking {
+        // Two real shards on a real directory; the failure is injected at the one place the store reads a
+        // file, so the store's own error path is what runs - not a whole source that refuses to work.
+        val directory = ledgerDir()
+        val writer = store()
+        append(writer, callEvent(startedAt = midnight + 60_000L), sessionId = 1L)
+        append(writer, callEvent(startedAt = midnight + dayB + 60_000L), sessionId = 2L)
+        val broken = writer.shards().last().name
+
+        val faulty = TrafficLedgerStore(
+            directoryProvider = { directory },
+            clock = { clockMillis },
+            linesReader = { file ->
+                if (file.name == broken) throw IOException("the card said no")
+                file.readLines()
+            }
+        )
+
+        val read = faulty.read()
+        assertEquals("the readable shard's record is still there", 1, read.records.size)
+        assertTrue("the unreadable shard is named", read.isIncomplete)
+        assertEquals(broken, read.unreadableShards.single())
+        assertEquals("an unreadable file is not a malformed line", 0, read.malformedLines)
+
+        // The status screen must not render this as an empty ledger.
+        val status = builder(source = TrafficLedgerSource.Store(faulty)).status()
+        assertEquals(1, status.records)
+        assertTrue(status.readIncomplete)
+        assertEquals(1, status.unreadableShards.size)
+
+        // And the report must say it is a lower bound, in the manifest and in the summary.
+        val report = success(builder(source = TrafficLedgerSource.Store(faulty)).buildReport())
+        assertTrue("the export states the incomplete read", report.summary.readIncomplete)
+        val entries = readEntries(report.summary.file)
+        val manifest = json.parseToJsonElement(entryText(entries, "manifest.json")).jsonObject
+        assertTrue(manifest.getValue("readIncomplete").jsonPrimitive.content.toBoolean())
+        assertEquals(
+            listOf(read.unreadableShards.single()),
+            manifest.getValue("unreadableShards").jsonArray.map { it.jsonPrimitive.content }
+        )
+        val integrity = json.parseToJsonElement(entryText(entries, "summary.json"))
+            .jsonObject.getValue("integrity").jsonObject
+        assertTrue(integrity.getValue("readIncomplete").jsonPrimitive.content.toBoolean())
+        assertEquals(
+            1,
+            integrity.getValue("unreadableShards").jsonArray.size
+        )
+        assertTrue("the archive is still produced, but labelled", report.summary.file.exists())
+    }
+
+    @Test
+    fun `a shard the filesystem refuses is reported by the real store`() = runBlocking {
+        // The genuine failure, with no seam: a file the process may list but not read. GitHub's runner is
+        // not root, so it exercises this; a root sandbox cannot, and says so instead of pretending.
+        val store = store()
+        append(store, callEvent(startedAt = midnight + 60_000L), sessionId = 1L)
+        append(store, callEvent(startedAt = midnight + dayB + 60_000L), sessionId = 2L)
+        val shard = store.shards().last()
+        assertTrue("could not make the shard unreadable", shard.setReadable(false))
+        try {
+            assumeFalse("this account can read anything; the OS failure cannot be reproduced", shard.canRead())
+
+            val read = store.read()
+            assertTrue("the store must not turn an unreadable file into an empty one", read.isIncomplete)
+            assertEquals(shard.name, read.unreadableShards.single())
+            assertEquals(1, read.records.size)
+        } finally {
+            shard.setReadable(true)
+        }
+    }
+
+    // ------------------------------------------------------------------ deletion is verified
+
+    @Test
+    fun `a deletion that leaves a shard behind is not reported as success`() = runBlocking {
+        val store = store()
+        append(store, callEvent(startedAt = midnight + 60_000L), sessionId = 1L)
+        append(store, callEvent(startedAt = midnight + dayB + 60_000L), sessionId = 2L)
+        assertEquals(2, store.shards().size)
+
+        // A ledger whose deletion only half-works: the filesystem equivalent of a file that stays.
+        val halfDeleted = object : TrafficLedgerSource {
+            override suspend fun read(): TrafficLedgerReadResult = store.read()
+            override fun shards(): List<File> = store.shards()
+            override suspend fun deleteAll(): Int {
+                store.shards().first().delete()
+                return 1
+            }
+        }
+
+        assertFalse(
+            "one shard still on disk means the action did not complete",
+            builder(source = halfDeleted).deleteLocalData()
+        )
+        assertEquals(1, store.shards().size)
+    }
+
+    @Test
+    fun `a deletion that leaves a report behind is not reported as success`() = runBlocking {
+        val store = store()
+        append(store, callEvent())
+        val report = success(builder().buildReport())
+
+        // A directory where a report file was expected: the file delete cannot remove it, and a success
+        // that nobody checked would have hidden it.
+        val stuck = File(reportDir(), "stuck.zip")
+        assertTrue(stuck.mkdirs())
+        File(stuck, "inside.txt").writeText("still here")
+
+        assertFalse(builder().deleteLocalData())
+        assertEquals("the ledger itself was deleted", 0, store.shards().size)
+        assertTrue("and the failure is about what remains", stuck.exists())
     }
 
     // ------------------------------------------------------------------ configuration kept honest
