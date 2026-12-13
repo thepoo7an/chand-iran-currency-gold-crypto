@@ -74,8 +74,14 @@ class TrafficLedgerStore(
     @Volatile
     private var cachedTotalBytes: Long? = null
 
-    /** Highest sequence written in this run, per session. Resets with the process, like a session. */
-    private val writtenUpTo = HashMap<Long, Long>()
+    /**
+     * The sequences already written in this run, per session (oldest evicted first).
+     *
+     * A bounded set rather than a "highest sequence" watermark: several producer threads can enqueue out of
+     * sequence order, and a watermark would then throw away a genuinely new record for being "old". The set
+     * answers the only question that matters - has this exact record been written? - without assuming order.
+     */
+    private val writtenSequences = HashMap<Long, LinkedHashSet<Long>>()
 
     /** Creates the directory if needed and returns the shard files, oldest first. Never throws. */
     fun shards(): List<File> = runCatching {
@@ -109,8 +115,7 @@ class TrafficLedgerStore(
         val accepted = HashSet<String>()
         var duplicates = 0
         records.forEach { record ->
-            val highest = writtenUpTo[record.sessionId]
-            val alreadyWritten = highest != null && record.seq <= highest
+            val alreadyWritten = writtenSequences[record.sessionId]?.contains(record.seq) == true
             if (alreadyWritten || !accepted.add(record.recordId)) {
                 duplicates++
             } else {
@@ -163,10 +168,7 @@ class TrafficLedgerStore(
             if (ok) {
                 written += group.size
                 cachedTotalBytes = (cachedTotalBytes ?: totalBytes) + payload.size
-                group.forEach { record ->
-                    val previous = writtenUpTo[record.sessionId] ?: Long.MIN_VALUE
-                    if (record.seq > previous) writtenUpTo[record.sessionId] = record.seq
-                }
+                group.forEach { record -> rememberWritten(record) }
             }
         }
         return TrafficLedgerAppendResult(
@@ -174,6 +176,17 @@ class TrafficLedgerStore(
             rejectedAsDuplicate = duplicates,
             failure = failure
         )
+    }
+
+    private fun rememberWritten(record: TrafficLedgerRecord) {
+        val sequences = writtenSequences.getOrPut(record.sessionId) { LinkedHashSet() }
+        sequences.add(record.seq)
+        while (sequences.size > MAX_TRACKED_SEQUENCES_PER_SESSION) {
+            val eldest = sequences.iterator()
+            if (!eldest.hasNext()) break
+            eldest.next()
+            eldest.remove()
+        }
     }
 
     /** Reads every shard, filtered by [fromMillis] (inclusive) and [toMillis] (inclusive). Never throws. */
@@ -304,6 +317,12 @@ class TrafficLedgerStore(
     }.getOrDefault(0L)
 
     companion object {
+        /**
+         * How many sequences per session are remembered for duplicate detection. A duplicate is a repeated
+         * callback, which arrives immediately; older ids being forgotten costs one repeated line at worst.
+         */
+        private const val MAX_TRACKED_SEQUENCES_PER_SESSION = 4_096
+
         private val locks = ConcurrentHashMap<String, Mutex>()
 
         /** One lock per directory for the whole process, shared by every store instance (house pattern). */

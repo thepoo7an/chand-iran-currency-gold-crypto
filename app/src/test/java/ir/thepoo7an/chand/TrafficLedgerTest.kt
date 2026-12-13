@@ -395,6 +395,26 @@ class TrafficLedgerTest {
     }
 
     @Test
+    fun `a record that arrives out of sequence order is still written`() = runBlocking {
+        val store = store()
+        // Two producers racing: the higher sequence reaches the writer first. Nothing may be dropped for it.
+        val later = TrafficLedgerRecords.from(callEvent(), sessionId = 9L, seq = 2L, nowMillis = clockMillis)
+        val earlier = TrafficLedgerRecords.from(callEvent(), sessionId = 9L, seq = 1L, nowMillis = clockMillis)
+
+        assertEquals(1, store.append(listOf(later)).written)
+        val second = store.append(listOf(earlier))
+        assertEquals(1, second.written)
+        assertEquals(0, second.rejectedAsDuplicate)
+        assertEquals(2, store.read().records.size)
+
+        // ... while a genuine repeat of an already-written sequence is still recognised.
+        val repeat = store.append(listOf(earlier))
+        assertEquals(0, repeat.written)
+        assertEquals(1, repeat.rejectedAsDuplicate)
+        assertEquals(2, store.read().records.size)
+    }
+
+    @Test
     fun `lines from another version or another program are counted, not fatal`() = runBlocking {
         val store = store()
         val good = TrafficLedgerRecords.from(callEvent(), sessionId = 1L, seq = 1L, nowMillis = clockMillis)
@@ -467,6 +487,7 @@ class TrafficLedgerTest {
         assertEquals(0L, stats.failedWrites)
         assertEquals(0L, stats.droppedQueueFull)
         assertEquals(0L, stats.droppedSizeCap)
+        assertEquals(0L, stats.rejectedDuplicates)
         assertTrue("a successful write is stamped", stats.lastSuccessfulWriteAtMillis > 0L)
 
         recorder.close()
@@ -478,6 +499,8 @@ class TrafficLedgerTest {
     @Test
     fun `the facade starts once, installs the sink, and stops cleanly`() {
         val context = androidx.test.core.app.ApplicationProvider.getApplicationContext<android.content.Context>()
+        // Start from a known state: another test class may have started the app-wide ledger already.
+        TrafficLedger.stop()
         TrafficLedger.start(context)
         assertTrue(TrafficLedger.isRecording)
         assertTrue("measurement is only on while the ledger is installed", NetworkTrafficRecorder.isEnabled)

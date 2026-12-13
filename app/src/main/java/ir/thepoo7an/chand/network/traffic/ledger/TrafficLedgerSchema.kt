@@ -410,6 +410,8 @@ data class TrafficLedgerStats(
     val failedWrites: Long = 0,
     val droppedQueueFull: Long = 0,
     val droppedSizeCap: Long = 0,
+    /** Records the store recognised as already written (a repeated callback); not data loss, but visible. */
+    val rejectedDuplicates: Long = 0,
     val prunedShards: Int = 0,
     val lastSuccessfulWriteAtMillis: Long = 0L
 )

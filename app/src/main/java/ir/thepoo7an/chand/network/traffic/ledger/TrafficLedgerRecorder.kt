@@ -44,6 +44,16 @@ class TrafficLedgerRecorder(
 
     private val queue = Channel<TrafficLedgerRecord>(capacity = TrafficLedgerPolicy.QUEUE_CAPACITY)
     private val nextSeq = AtomicLong(1L)
+
+    /**
+     * Serialises "assign a sequence number and enqueue", and nothing else.
+     *
+     * Several network threads can report at the same moment. Without this lock a record with a lower sequence
+     * could be enqueued after a higher one, and the store - which treats "at or below the highest written
+     * sequence" as a duplicate - would discard the late record as a repeat. The lock covers two field reads
+     * and a non-blocking `trySend`; it never waits for IO, so it cannot delay a call.
+     */
+    private val ordering = Any()
     private val writeLock = Mutex()
     private val state = MutableStateFlow(TrafficLedgerStats())
 
@@ -77,15 +87,16 @@ class TrafficLedgerRecorder(
      */
     internal fun offer(event: TrafficEvent) {
         try {
-            val record = TrafficLedgerRecords.from(
-                event = event,
-                sessionId = sessionId,
-                seq = nextSeq.getAndIncrement(),
-                nowMillis = clock()
-            )
-            if (!queue.trySend(record).isSuccess) {
-                recordDropped()
+            val accepted = synchronized(ordering) {
+                val record = TrafficLedgerRecords.from(
+                    event = event,
+                    sessionId = sessionId,
+                    seq = nextSeq.getAndIncrement(),
+                    nowMillis = clock()
+                )
+                queue.trySend(record).isSuccess
             }
+            if (!accepted) recordDropped()
         } catch (t: Throwable) {
             // Best effort by contract: a measurement that cannot be turned into a record is not a network error.
             AppLog.w("Could not queue a traffic ledger record", t)
@@ -163,6 +174,9 @@ class TrafficLedgerRecorder(
     private suspend fun persist(batch: List<TrafficLedgerRecord>) {
         if (batch.isEmpty()) return
         val result = store.append(batch)
+        if (result.rejectedAsDuplicate > 0) {
+            state.update { it.copy(rejectedDuplicates = it.rejectedDuplicates + result.rejectedAsDuplicate) }
+        }
         val failed = if (result.isFailure) {
             (batch.size - result.written - result.rejectedAsDuplicate - result.rejectedOverSizeCap).coerceAtLeast(0)
         } else {
