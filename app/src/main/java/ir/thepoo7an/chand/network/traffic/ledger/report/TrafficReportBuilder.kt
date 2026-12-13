@@ -12,6 +12,8 @@ import ir.thepoo7an.chand.network.traffic.ledger.TrafficLedgerSchema
 import ir.thepoo7an.chand.network.traffic.ledger.TrafficLedgerStats
 import ir.thepoo7an.chand.network.traffic.ledger.TrafficLedgerStore
 import ir.thepoo7an.chand.network.traffic.ledger.TrafficOperationRecord
+import ir.thepoo7an.chand.network.traffic.ledger.StrictDirectoryListing
+import ir.thepoo7an.chand.network.traffic.ledger.listDirectoryStrictly
 import ir.thepoo7an.chand.util.AppLog
 import java.io.BufferedOutputStream
 import java.io.File
@@ -203,28 +205,44 @@ class TrafficReportBuilder(
      */
     suspend fun deleteLocalData(): Boolean = withContext(Dispatchers.IO) {
         try {
-            source.deleteAll()
-            outputDirectory.listFiles()?.forEach { it.delete() }
-            // "I asked for a deletion" is not "a deletion happened": a file the filesystem refuses to remove
-            // must surface as a failed action, not as a cleaned device. Both halves are checked against the
-            // disk - the ledger through its own listing (the source of truth for shards), the archives by
-            // listing the directory that only this class writes into.
-            val ledgerRemaining = source.shards()
-            val reportsRemaining = outputDirectory.listFiles().orEmpty()
-            if (ledgerRemaining.isNotEmpty() || reportsRemaining.isNotEmpty()) {
-                AppLog.w(
-                    "Traffic data deletion incomplete: ${ledgerRemaining.size} shard(s) and " +
-                        "${reportsRemaining.size} report file(s) remain"
-                )
-                false
-            } else {
-                true
+            // The ledger answers for itself, under its own lock, and only says `true` when it verified that no
+            // shard is left. Nothing here trusts a request or a best-effort listing.
+            val ledgerCleared = source.deleteAllVerified()
+            val reportsCleared = deleteReportsVerified()
+            if (!ledgerCleared || !reportsCleared) {
+                AppLog.w("Traffic data deletion could not be verified as complete")
             }
+            ledgerCleared && reportsCleared
         } catch (ce: CancellationException) {
             throw ce
         } catch (t: Throwable) {
             AppLog.w("Could not delete the local traffic data", t)
             false
+        }
+    }
+
+    /**
+     * Deletes the generated archives and verifies the directory is empty, or proves it is not there at all.
+     *
+     * A listing that fails - the directory cannot be read, or something that is not a directory occupies its
+     * path - is neither "empty" nor "absent": it is "unknown", and unknown is returned as `false`.
+     */
+    private fun deleteReportsVerified(): Boolean {
+        val before = listDirectoryStrictly(outputDirectory)
+        return when (before) {
+            StrictDirectoryListing.Absent -> true
+            is StrictDirectoryListing.Failed -> {
+                AppLog.w("Traffic report deletion: the directory cannot be inspected", before.cause)
+                false
+            }
+            is StrictDirectoryListing.Present -> {
+                before.files.forEach { file ->
+                    runCatching { file.delete() }.onFailure {
+                        AppLog.w("Could not delete ${file.name}", it)
+                    }
+                }
+                listDirectoryStrictly(outputDirectory).isProvenEmpty
+            }
         }
     }
 

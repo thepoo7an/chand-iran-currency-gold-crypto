@@ -19,9 +19,16 @@ interface TrafficLedgerSource {
 
     suspend fun read(): TrafficLedgerReadResult
 
+    /** Best-effort listing for the status screen's counts; never used as proof of anything. */
     fun shards(): List<File>
 
-    suspend fun deleteAll(): Int
+    /**
+     * Deletes every shard and confirms that none is left, under the writer's own lock.
+     *
+     * `true` means "verified gone", never "delete was requested": an implementation that cannot inspect the
+     * directory must answer `false`. The builder treats anything other than `true` as a failed action.
+     */
+    suspend fun deleteAllVerified(): Boolean
 
     /** The real ledger. Every call is the S2 method, unchanged. */
     class Store(private val store: TrafficLedgerStore) : TrafficLedgerSource {
@@ -29,7 +36,7 @@ interface TrafficLedgerSource {
 
         override fun shards(): List<File> = store.shards()
 
-        override suspend fun deleteAll(): Int = store.deleteAll()
+        override suspend fun deleteAllVerified(): Boolean = store.deleteAllVerified()
 
         /** The store this source wraps, for tests that want to write through the same instance. */
         fun ledgerStore(): TrafficLedgerStore = store

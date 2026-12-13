@@ -21,6 +21,7 @@ import ir.thepoo7an.chand.network.traffic.ledger.TrafficLedgerRecords
 import ir.thepoo7an.chand.network.traffic.ledger.TrafficLedgerSchema
 import ir.thepoo7an.chand.network.traffic.ledger.TrafficLedgerStats
 import ir.thepoo7an.chand.network.traffic.ledger.TrafficLedgerStore
+import ir.thepoo7an.chand.network.traffic.ledger.StrictDirectoryListing
 import ir.thepoo7an.chand.network.traffic.ledger.report.TrafficLedgerSource
 import ir.thepoo7an.chand.network.traffic.ledger.report.TrafficReportBuilder
 import ir.thepoo7an.chand.network.traffic.ledger.report.TrafficReportFiles
@@ -388,7 +389,7 @@ class TrafficReportTest {
         val broken = object : TrafficLedgerSource {
             override suspend fun read(): TrafficLedgerReadResult = error("the disk said no")
             override fun shards(): List<File> = emptyList()
-            override suspend fun deleteAll(): Int = 0
+            override suspend fun deleteAllVerified(): Boolean = false
         }
 
         val result = builder(source = broken).buildReport()
@@ -735,13 +736,14 @@ class TrafficReportTest {
         append(store, callEvent(startedAt = midnight + dayB + 60_000L), sessionId = 2L)
         assertEquals(2, store.shards().size)
 
-        // A ledger whose deletion only half-works: the filesystem equivalent of a file that stays.
+        // A ledger whose deletion only half-works and which cannot verify the result: the builder must pass
+        // the failure on instead of turning "some files went away" into a success.
         val halfDeleted = object : TrafficLedgerSource {
             override suspend fun read(): TrafficLedgerReadResult = store.read()
             override fun shards(): List<File> = store.shards()
-            override suspend fun deleteAll(): Int {
+            override suspend fun deleteAllVerified(): Boolean {
                 store.shards().first().delete()
-                return 1
+                return false
             }
         }
 
@@ -767,6 +769,98 @@ class TrafficReportTest {
         assertFalse(builder().deleteLocalData())
         assertEquals("the ledger itself was deleted", 0, store.shards().size)
         assertTrue("and the failure is about what remains", stuck.exists())
+    }
+
+    // ------------------------------------------------------------------ strict listing during deletion
+
+    @Test
+    fun `the three listing states are told apart`() = runBlocking {
+        val directory = ledgerDir()
+
+        // Absent: nothing was ever written, and a readable parent proves the path is really not there.
+        assertEquals(StrictDirectoryListing.Absent, store().listShardsStrict())
+        assertTrue("a path that is genuinely gone means nothing is left", store().listShardsStrict().isProvenEmpty)
+
+        // Present and empty: the directory exists and holds no shard.
+        assertTrue(directory.mkdirs())
+        val empty = store().listShardsStrict()
+        assertTrue("an existing directory is listed, not assumed", empty is StrictDirectoryListing.Present)
+        assertTrue((empty as StrictDirectoryListing.Present).files.isEmpty())
+        assertTrue(empty.isProvenEmpty)
+
+        // Failed: something occupies the path that cannot be listed as a directory.
+        assertTrue(directory.delete())
+        directory.writeText("not a directory")
+        val failed = store().listShardsStrict()
+        assertTrue("a path that cannot be listed is not an empty listing", failed is StrictDirectoryListing.Failed)
+        assertFalse("a failed listing is never proof of an empty directory", failed.isProvenEmpty)
+    }
+
+    @Test
+    fun `a ledger directory that cannot be inspected is not a successful deletion`() = runBlocking {
+        val store = store()
+        append(store, callEvent())
+
+        val directory = ledgerDir()
+        assertTrue(directory.deleteRecursively())
+        // The path now exists but cannot be listed: the deletion cannot be verified, whatever happened to
+        // the shard that used to be there.
+        directory.writeText("not a directory")
+
+        assertFalse(
+            "an unverifiable deletion must not be reported as success",
+            store.deleteAllVerified()
+        )
+    }
+
+    @Test
+    fun `a ledger directory the filesystem refuses to list cannot verify a deletion`() = runBlocking {
+        // The other real shape of the same failure: the directory is there but cannot be listed at all.
+        val store = store()
+        append(store, callEvent())
+        val directory = ledgerDir()
+        assertTrue(directory.setReadable(false))
+        try {
+            assumeFalse("this account can read anything; the OS refusal cannot be reproduced", directory.canRead())
+            assertFalse("an unlistable directory proves nothing", store.deleteAllVerified())
+        } finally {
+            directory.setReadable(true)
+        }
+    }
+
+    @Test
+    fun `a report directory that cannot be inspected is not a successful deletion`() = runBlocking {
+        val store = store()
+        append(store, callEvent())
+        reportDir().parentFile?.mkdirs()
+        reportDir().writeText("not a directory")
+
+        assertFalse(builder().deleteLocalData())
+        assertEquals("the ledger half still happened", 0, store.shards().size)
+        assertTrue("and the unverifiable half is left as it was", reportDir().isFile)
+    }
+
+    @Test
+    fun `directories that are genuinely absent count as cleared`() = runBlocking {
+        assertFalse("no ledger directory was ever created", ledgerDir().exists())
+        assertFalse("no report directory was ever created", reportDir().exists())
+
+        assertTrue("nothing to delete is a completed deletion", builder().deleteLocalData())
+    }
+
+    @Test
+    fun `an emptied directory that stays on disk is still a verified deletion`() = runBlocking {
+        val store = store()
+        append(store, callEvent())
+        val report = success(builder().buildReport())
+        assertTrue(report.summary.file.exists())
+
+        assertTrue(builder().deleteLocalData())
+        assertTrue("the ledger directory remains, and that is fine", ledgerDir().exists())
+        assertTrue("so does the report directory", reportDir().exists())
+        assertEquals("but no shard is left in it", 0, store.shards().size)
+        assertFalse("and no archive", report.summary.file.exists())
+        assertTrue(reportDir().listFiles().isNullOrEmpty())
     }
 
     // ------------------------------------------------------------------ configuration kept honest

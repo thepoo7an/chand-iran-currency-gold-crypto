@@ -347,25 +347,66 @@ class TrafficLedgerStore(
     }
 
     /**
-     * Deletes every shard under the same lock the writer uses, and returns how many files went away.
+     * Forgets every shard and **verifies** that none is left, under the same lock the writer takes.
      *
-     * This is the "forget everything" action behind the settings screen's delete button. It takes the
-     * directory lock so a deletion can never interleave with a batch that is being appended (which would
-     * otherwise leave a shard that the writer still believes is open), and it drops the cached byte total,
-     * because the next append must measure the directory again rather than trust a number that just became
-     * a lie. The in-memory counters of the running recorder are not touched: they describe this process,
-     * and no deletion can change what it already did.
+     * This is the "forget everything" action behind the settings screen's delete button, so it answers a
+     * different question than [shards] does. [shards] is best-effort on purpose - reading must never be
+     * disturbed by a filesystem that refuses to answer, so a broken directory reads as "no shards" - but a
+     * deletion has to prove its own result. Both the listing before the deletion and the verification after
+     * it are [StrictDirectoryListing]s: if the directory cannot be inspected at all, nothing is deleted
+     * blindly and the answer is `false`.
+     *
+     * The lock is held across deletion *and* verification, so a batch being appended can neither interleave
+     * with the delete nor land between the delete and the check and make a successful deletion look like a
+     * failed one. The cached byte total is dropped, because the next append must measure the directory again
+     * rather than trust a number that just became a lie. The in-memory counters of the running recorder are
+     * not touched: they describe this process, and no deletion can change what it already did.
+     *
+     * @return `true` only when the directory was listed and holds no shard afterwards, or when it (and its
+     * parent's entry for it) is genuinely gone.
      */
-    suspend fun deleteAll(): Int {
+    suspend fun deleteAllVerified(): Boolean {
         val directory = directoryProvider()
         return lockFor(directory).withLock {
             withContext(Dispatchers.IO) {
-                val deleted = shards().count { shard -> shard.delete() }
+                val before = listShardsStrictly(directory)
+                val shardsToDelete = when (before) {
+                    is StrictDirectoryListing.Failed -> {
+                        AppLog.w("Traffic ledger deletion: the directory cannot be inspected", before.cause)
+                        return@withContext false
+                    }
+                    StrictDirectoryListing.Absent -> emptyList()
+                    is StrictDirectoryListing.Present -> before.files
+                }
+                shardsToDelete.forEach { shard ->
+                    runCatching { shard.delete() }.onFailure {
+                        AppLog.w("Could not delete the traffic ledger shard ${shard.name}", it)
+                    }
+                }
                 cachedTotalBytes = 0L
-                deleted
+                // Verify with a fresh strict listing, inside the same lock.
+                val after = listShardsStrictly(directory)
+                if (!after.isProvenEmpty) {
+                    AppLog.w("Traffic ledger deletion could not be verified")
+                }
+                after.isProvenEmpty
             }
         }
     }
+
+    /**
+     * The shards as they are on disk right now, or an explicit statement that this could not be established.
+     *
+     * Unlike [shards] this never substitutes an empty list for a failure; it is meant for verification, not
+     * for reporting counts.
+     */
+    fun listShardsStrict(): StrictDirectoryListing = listShardsStrictly(directoryProvider())
+
+    private fun listShardsStrictly(directory: File): StrictDirectoryListing =
+        when (val listing = listDirectoryStrictly(directory)) {
+            is StrictDirectoryListing.Present -> StrictDirectoryListing.Present(filterShards(listing.files.toTypedArray()))
+            else -> listing
+        }
 
     /** Bytes currently held by the shards, from the cache when it is warm. Never throws. */
     fun totalBytes(): Long = cachedTotalBytes ?: run {
