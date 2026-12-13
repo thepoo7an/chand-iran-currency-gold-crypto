@@ -89,6 +89,7 @@ import ir.thepoo7an.chand.network.UpdateErrorReason
 import ir.thepoo7an.chand.network.UpdateSecurityValidator
 import ir.thepoo7an.chand.ui.strings.ChandStrings
 import ir.thepoo7an.chand.ui.strings.DataSaverStrings
+import ir.thepoo7an.chand.ui.strings.TrafficDiagnosticsStrings
 import ir.thepoo7an.chand.ui.strings.NumberFormatters
 import ir.thepoo7an.chand.ui.theme.LocalMarketColors
 import ir.thepoo7an.chand.ui.theme.PriceTrendDirection
@@ -339,6 +340,14 @@ fun SettingsSheet(
                     modifier = Modifier.testTag("data_saver_hint")
                 )
             }
+
+            // Diagnostics & network usage (S3.1): what the local traffic ledger holds, and the only two
+            // things a user can do with it - share one archive through the system share sheet, or delete it.
+            TrafficDiagnosticsSection(
+                strings = TrafficDiagnosticsStrings.forLanguage(isFa),
+                usePersianDigits = prefs.usePersianDigits,
+                modifier = Modifier.fillMaxWidth()
+            )
 
             // Home Screen Widgets (Translucent Glass + 2x1 USD / EUR / Gold Preview)
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
