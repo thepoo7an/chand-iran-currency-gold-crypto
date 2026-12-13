@@ -15,8 +15,10 @@ object NoopTrafficEventSink : TrafficEventSink {
  *
  * **Off unless something installs a sink.** While no sink is installed [isEnabled] is `false`, the
  * counting interceptor does not wrap any response body, no operation is registered, the event listener
- * keeps only its own fields, and a counter is one volatile read. That is the state the app ships in until a
- * later stage wires a real sink; nothing is written to disk here.
+ * keeps only its own fields, and a counter is one volatile read. The app installs
+ * [ir.thepoo7an.chand.network.traffic.ledger.TrafficLedger] from `ChandApplication.onCreate`, so this is
+ * the state of a process whose ledger failed to start - and of every unit test that does not install a
+ * sink. This object itself never writes anything to disk.
  *
  * **Strictly best-effort.** [record], [recordOperation] and [count] swallow every failure: a broken or slow
  * sink must never change a response, fail a price refresh or add latency to a call. They are called after
