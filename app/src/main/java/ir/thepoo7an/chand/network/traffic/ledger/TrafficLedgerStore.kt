@@ -1,0 +1,309 @@
+package ir.thepoo7an.chand.network.traffic.ledger
+
+import ir.thepoo7an.chand.util.AppLog
+import java.io.File
+import java.io.FileOutputStream
+import java.io.IOException
+import java.util.concurrent.ConcurrentHashMap
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
+
+/** What one [TrafficLedgerStore.append] call did. A failure is reported here, never thrown and never hidden. */
+data class TrafficLedgerAppendResult(
+    /** Records that are now on disk *because of this call*. Zero when nothing was written. */
+    val written: Int = 0,
+    /** Records already written in this run and handed in again (a repeated callback). */
+    val rejectedAsDuplicate: Int = 0,
+    /** Records not kept because the ledger already holds [TrafficLedgerPolicy.MAX_TOTAL_BYTES]. */
+    val rejectedOverSizeCap: Int = 0,
+    /** Non-null when the append failed. The records of the affected shard are **not** on disk. */
+    val failure: Throwable? = null
+) {
+    val isFailure: Boolean get() = failure != null
+}
+
+/** Everything one [TrafficLedgerStore.read] call found, including what it could not understand. */
+data class TrafficLedgerReadResult(
+    val records: List<TrafficLedgerRecord> = emptyList(),
+    /** Lines that were not valid ledger records (a torn trailing line, a foreign file). */
+    val malformedLines: Int = 0,
+    /** Well-formed lines from a schema this build cannot read. */
+    val unsupportedRecords: Int = 0,
+    /** Lines whose `(sessionId, seq)` had already been read: one record, one line. */
+    val duplicateLines: Int = 0
+)
+
+/** What one retention pass removed. */
+data class TrafficLedgerPruneResult(
+    val deletedShards: List<String> = emptyList(),
+    val keptShards: List<String> = emptyList(),
+    val totalBytesAfter: Long = 0L
+)
+
+/**
+ * The on-device ledger files: append-only, one JSONL shard per UTC day, best-effort.
+ *
+ * **Why files and not a database.** The write pattern is one append per event and the read pattern is a
+ * sequential scan of a handful of files; DataStore rewrites a whole document per change (exactly wrong here),
+ * and Room would add a dependency, a code generator and a migration surface to answer questions that seven
+ * days of JSONL can answer in memory. This is also the shape the rest of the app already uses on disk (see
+ * `SpreadSampleStore`), including its rule that a storage problem is logged and reported, never thrown.
+ *
+ * **Why append-only.** A record is never rewritten, so a crash can only tear the *last* line, which the
+ * reader skips and counts; the rest of the file stays readable. Two devices' worth of state cannot be lost
+ * the way a rewrite-in-place file can.
+ *
+ * **Concurrency.** Appends and reads take one process-wide lock per directory (the same pattern as the other
+ * file stores), so a read never sees a half-written batch and two writers cannot interleave. Appends are
+ * batched by the caller ([TrafficLedgerRecorder]), and each batch is one `write` followed by `fsync`, so the
+ * bytes are durable before the call returns.
+ *
+ * **Duplicates.** A record's identity is `(sessionId, seq)`. Within a run, sequences are strictly increasing,
+ * so the store refuses anything at or below what it has already written; on read, the first line wins. A
+ * repeated sink callback or a retried flush therefore cannot double-record anything.
+ */
+class TrafficLedgerStore(
+    private val directoryProvider: () -> File,
+    private val clock: () -> Long = { System.currentTimeMillis() }
+) {
+
+    /** Bytes on disk, cached between appends; `null` until first measured or after a prune. */
+    @Volatile
+    private var cachedTotalBytes: Long? = null
+
+    /** Highest sequence written in this run, per session. Resets with the process, like a session. */
+    private val writtenUpTo = HashMap<Long, Long>()
+
+    /** Creates the directory if needed and returns the shard files, oldest first. Never throws. */
+    fun shards(): List<File> = runCatching {
+        val directory = directoryProvider()
+        directory.listFiles()
+            ?.filter { it.isFile && it.name.startsWith(TrafficLedgerPolicy.FILE_PREFIX) && it.name.endsWith(TrafficLedgerPolicy.FILE_SUFFIX) }
+            ?.sortedBy { it.name }
+            .orEmpty()
+    }.onFailure { AppLog.w("Could not list the traffic ledger", it) }.getOrDefault(emptyList())
+
+    /** Appends [records]; the caller decides the batch size. Never throws (except on cancellation). */
+    suspend fun append(records: List<TrafficLedgerRecord>): TrafficLedgerAppendResult {
+        if (records.isEmpty()) return TrafficLedgerAppendResult()
+        val directory = directoryProvider()
+        return try {
+            lockFor(directory).withLock {
+                withContext(Dispatchers.IO) { appendLocked(directory, records) }
+            }
+        } catch (ce: CancellationException) {
+            throw ce
+        } catch (t: Throwable) {
+            // Encoding or locking failed before a batch could be written: report it, never pretend success.
+            AppLog.w("Could not write to the traffic ledger", t)
+            TrafficLedgerAppendResult(failure = t)
+        }
+    }
+
+    private fun appendLocked(directory: File, records: List<TrafficLedgerRecord>): TrafficLedgerAppendResult {
+        val fresh = mutableListOf<TrafficLedgerRecord>()
+        // Identity is (sessionId, seq): a repeated callback inside one batch is the same record twice.
+        val accepted = HashSet<String>()
+        var duplicates = 0
+        records.forEach { record ->
+            val highest = writtenUpTo[record.sessionId]
+            val alreadyWritten = highest != null && record.seq <= highest
+            if (alreadyWritten || !accepted.add(record.recordId)) {
+                duplicates++
+            } else {
+                fresh += record
+            }
+        }
+        if (fresh.isEmpty()) return TrafficLedgerAppendResult(rejectedAsDuplicate = duplicates)
+
+        var totalBytes = totalBytes(directory)
+        if (totalBytes >= TrafficLedgerPolicy.MAX_TOTAL_BYTES) {
+            // Re-measure before refusing: the cache is only refreshed by a prune, and a stale figure must not
+            // stop the ledger from writing for the rest of the day.
+            totalBytes = measure(directory)
+            cachedTotalBytes = totalBytes
+        }
+        if (totalBytes >= TrafficLedgerPolicy.MAX_TOTAL_BYTES) {
+            // The stronger promise is "never delete what is inside the retention window", so the cap stops
+            // new writes rather than dropping old ones. It is counted, so it is never silent.
+            return TrafficLedgerAppendResult(
+                rejectedAsDuplicate = duplicates,
+                rejectedOverSizeCap = fresh.size
+            )
+        }
+
+        var written = 0
+        var failure: Throwable? = null
+        fresh.groupBy { TrafficLedgerPolicy.shardName(it.timestampMillis) }.forEach { (shardName, group) ->
+            val payload = buildString {
+                group.forEach { record ->
+                    append(TrafficLedgerSchema.encode(record))
+                    append('\n')
+                }
+            }.toByteArray(Charsets.UTF_8)
+            val target = File(directory, shardName)
+            val ok = runCatching {
+                if (!directory.exists() && !directory.mkdirs() && !directory.isDirectory) {
+                    throw IOException("Could not create ${directory.name}")
+                }
+                // One write per batch: an interrupted append can only tear the last line, which the reader skips.
+                FileOutputStream(target, /* append = */ true).use { out ->
+                    out.write(payload)
+                    out.flush()
+                    // Durable before the batch is reported as written: the ledger must survive a reboot.
+                    out.fd.sync()
+                }
+            }.onFailure { t ->
+                AppLog.w("Could not append to the traffic ledger shard $shardName", t)
+                failure = t
+            }.isSuccess
+            if (ok) {
+                written += group.size
+                cachedTotalBytes = (cachedTotalBytes ?: totalBytes) + payload.size
+                group.forEach { record ->
+                    val previous = writtenUpTo[record.sessionId] ?: Long.MIN_VALUE
+                    if (record.seq > previous) writtenUpTo[record.sessionId] = record.seq
+                }
+            }
+        }
+        return TrafficLedgerAppendResult(
+            written = written,
+            rejectedAsDuplicate = duplicates,
+            failure = failure
+        )
+    }
+
+    /** Reads every shard, filtered by [fromMillis] (inclusive) and [toMillis] (inclusive). Never throws. */
+    suspend fun read(
+        fromMillis: Long = Long.MIN_VALUE,
+        toMillis: Long = Long.MAX_VALUE
+    ): TrafficLedgerReadResult {
+        val directory = directoryProvider()
+        return lockFor(directory).withLock {
+            withContext(Dispatchers.IO) {
+                val seen = HashMap<String, TrafficLedgerRecord>()
+                var malformed = 0
+                var unsupported = 0
+                var duplicates = 0
+                shards().forEach { shard ->
+                    val lines = runCatching { shard.readLines() }.onFailure {
+                        AppLog.w("Could not read the traffic ledger shard ${shard.name}", it)
+                    }.getOrDefault(emptyList())
+                    lines.forEach { line ->
+                        if (line.isBlank()) return@forEach
+                        when (val decoded = TrafficLedgerSchema.decode(line)) {
+                            is TrafficLedgerLine.Record -> {
+                                val record = decoded.record
+                                if (record.timestampMillis !in fromMillis..toMillis) return@forEach
+                                if (seen.putIfAbsent(record.recordId, record) != null) duplicates++
+                            }
+                            is TrafficLedgerLine.Unsupported -> unsupported++
+                            TrafficLedgerLine.Malformed -> malformed++
+                        }
+                    }
+                }
+                TrafficLedgerReadResult(
+                    records = seen.values.sortedWith(compareBy({ it.timestampMillis }, { it.sessionId }, { it.seq })),
+                    malformedLines = malformed,
+                    unsupportedRecords = unsupported,
+                    duplicateLines = duplicates
+                )
+            }
+        }
+    }
+
+    /** Every call the ledger holds in the window, oldest first. */
+    suspend fun readCalls(
+        fromMillis: Long = Long.MIN_VALUE,
+        toMillis: Long = Long.MAX_VALUE
+    ): TrafficLedgerReadResult = readTyped(fromMillis, toMillis) { it is TrafficCallRecord }
+
+    /** Every logical operation the ledger holds in the window, oldest first. */
+    suspend fun readOperations(
+        fromMillis: Long = Long.MIN_VALUE,
+        toMillis: Long = Long.MAX_VALUE
+    ): TrafficLedgerReadResult = readTyped(fromMillis, toMillis) { it is TrafficOperationRecord }
+
+    /** Every counter event the ledger holds in the window, oldest first. */
+    suspend fun readCounters(
+        fromMillis: Long = Long.MIN_VALUE,
+        toMillis: Long = Long.MAX_VALUE
+    ): TrafficLedgerReadResult = readTyped(fromMillis, toMillis) { it is TrafficCounterRecord }
+
+    private suspend fun readTyped(
+        fromMillis: Long,
+        toMillis: Long,
+        predicate: (TrafficLedgerRecord) -> Boolean
+    ): TrafficLedgerReadResult {
+        val all = read(fromMillis, toMillis)
+        return all.copy(records = all.records.filter(predicate))
+    }
+
+    /**
+     * Deletes the shards that are entirely older than the retention cutoff.
+     *
+     * One pass costs one directory listing and, at most, one `delete` per expired day - no file is read or
+     * rewritten, so running it once a day is as cheap as doing nothing. A shard is deleted only when its
+     * **last millisecond** is older than the cutoff, which is why a record newer than the cutoff cannot be
+     * removed by this function, and the shard holding [nowMillis] is never touched.
+     */
+    suspend fun prune(nowMillis: Long = clock()): TrafficLedgerPruneResult {
+        val directory = directoryProvider()
+        return lockFor(directory).withLock {
+            withContext(Dispatchers.IO) {
+                val cutoff = TrafficLedgerPolicy.retentionCutoffMillis(nowMillis)
+                val currentShard = TrafficLedgerPolicy.shardName(nowMillis)
+                val deleted = mutableListOf<String>()
+                val kept = mutableListOf<String>()
+                shards().forEach { shard ->
+                    val dayStart = TrafficLedgerDays.epochMillisFromIsoDate(shard.name)
+                    if (dayStart == null) {
+                        // A file we cannot date is not ours to delete.
+                        kept += shard.name
+                        return@forEach
+                    }
+                    val dayEndInclusive = dayStart + TrafficLedgerPolicy.MILLIS_PER_DAY - 1L
+                    val expired = shard.name != currentShard && dayEndInclusive < cutoff
+                    if (expired && shard.delete()) {
+                        deleted += shard.name
+                    } else {
+                        kept += shard.name
+                    }
+                }
+                val bytes = kept.sumOf { shard -> runCatching { shard.length() }.getOrDefault(0L) }
+                cachedTotalBytes = bytes
+                TrafficLedgerPruneResult(deletedShards = deleted, keptShards = kept, totalBytesAfter = bytes)
+            }
+        }
+    }
+
+    /** Bytes currently held by the shards, from the cache when it is warm. Never throws. */
+    fun totalBytes(): Long = cachedTotalBytes ?: run {
+        val measured = shards().sumOf { runCatching { it.length() }.getOrDefault(0L) }
+        cachedTotalBytes = measured
+        measured
+    }
+
+    private fun totalBytes(directory: File): Long = cachedTotalBytes ?: measure(directory).also {
+        cachedTotalBytes = it
+    }
+
+    /** The bytes held by the shards on disk right now. Never throws; an unreadable directory counts as empty. */
+    private fun measure(directory: File): Long = runCatching {
+        directory.listFiles()
+            ?.filter { it.isFile && it.name.startsWith(TrafficLedgerPolicy.FILE_PREFIX) }
+            ?.sumOf { it.length() }
+            ?: 0L
+    }.getOrDefault(0L)
+
+    companion object {
+        private val locks = ConcurrentHashMap<String, Mutex>()
+
+        /** One lock per directory for the whole process, shared by every store instance (house pattern). */
+        internal fun lockFor(directory: File): Mutex =
+            locks.computeIfAbsent(directory.absoluteFile.normalize().path) { Mutex() }
+    }
+}
