@@ -44,6 +44,11 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import ir.thepoo7an.chand.model.AssetCategory
+import ir.thepoo7an.chand.network.traffic.NetworkTrafficRecorder
+import ir.thepoo7an.chand.network.traffic.TrafficContext
+import ir.thepoo7an.chand.network.traffic.TrafficCounter
+import ir.thepoo7an.chand.network.traffic.TrafficOperationKind
+import ir.thepoo7an.chand.network.traffic.TrafficOrigin
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.Flow
@@ -119,7 +124,14 @@ class MarketRepository(
             // in flight must not wipe that cycle's per-cycle state (beginCycle) or settle it twice (finishCycle).
             providerHealth?.beginCycle()
             try {
-                runRefreshCycle(manualBypass, awaitWidgetUpdate)
+                // One logical market cycle, whatever the number of HTTP calls under it (and one record for a
+                // caller that only joined a cycle somebody else started, with zero calls of its own).
+                TrafficContext.withOperation(
+                    kind = TrafficOperationKind.MARKET_REFRESH,
+                    origin = TrafficContext.origin()
+                ) { _ ->
+                    runRefreshCycle(manualBypass, awaitWidgetUpdate)
+                }
             } finally {
                 // Decide first whether these failures belong to the providers or to the connection, then persist
                 // the settled picture, then drop whatever of this cycle's bypass grants was not spent - a grant
@@ -133,6 +145,7 @@ class MarketRepository(
 
     /** One refresh cycle. Only [refreshMarket] calls it, inside its single-flight block. */
     private suspend fun runRefreshCycle(manualBypass: Boolean, awaitWidgetUpdate: Boolean): MarketSyncResult {
+        NetworkTrafficRecorder.count(TrafficCounter.SNAPSHOT_REFRESH_EXECUTED, TrafficContext.origin())
         // The cooldown of a blocked provider must survive the process (the widget worker starts a
         // fresh one every 15 minutes), so the recorded health is reloaded at the start of every cycle
         // and written back after it - whatever the outcome. This stays inside the single-flight block
@@ -316,24 +329,31 @@ class MarketRepository(
         if (!forceRefresh && cached != null) {
             val age = clockMillis() - cached.cachedAtMillis
             if (age in 0..ttlMillis) {
+                NetworkTrafficRecorder.count(TrafficCounter.HISTORY_CACHE_HIT, TrafficContext.origin())
                 return@withContext withRecordedSamples(asset, range, cached)
             }
         }
 
+        NetworkTrafficRecorder.count(TrafficCounter.HISTORY_CACHE_MISS, TrafficContext.origin())
         val dedupeKey = "${asset.id}|${range.name}"
         val fresh: AssetHistoryResult? = try {
-            historyDeduplicator.execute(dedupeKey) {
-                val freshRaw = remote.fetchAssetHistory(asset, range)
-                if (freshRaw.isRealData) {
-                    freshRaw.copy(
-                        points = HistoryNormalizer.normalize(
-                            points = freshRaw.points,
-                            category = asset.category,
-                            range = range
+            TrafficContext.withOperation(
+                kind = TrafficOperationKind.HISTORY_LOAD,
+                origin = TrafficContext.origin()
+            ) { _ ->
+                historyDeduplicator.execute(dedupeKey) {
+                    val freshRaw = remote.fetchAssetHistory(asset, range)
+                    if (freshRaw.isRealData) {
+                        freshRaw.copy(
+                            points = HistoryNormalizer.normalize(
+                                points = freshRaw.points,
+                                category = asset.category,
+                                range = range
+                            )
                         )
-                    )
-                } else {
-                    freshRaw
+                    } else {
+                        freshRaw
+                    }
                 }
             }
         } catch (ce: CancellationException) {
@@ -507,7 +527,10 @@ class MarketRepository(
     suspend fun syncLiveConfig(
         repoSlug: String,
         customUrl: String
-    ): RemoteConfigSyncResult {
+    ): RemoteConfigSyncResult = TrafficContext.withOperation(
+        kind = TrafficOperationKind.LIVE_CONFIG_SYNC,
+        origin = TrafficOrigin.LIVE_CONFIG
+    ) { _ ->
         prefsRepo.hydrateLiveConfig()
         val result = remoteConfigService.fetchLiveConfig(
             repoSlug = repoSlug,
@@ -519,10 +542,10 @@ class MarketRepository(
                 updateAllWidgets()
             } else {
                 // Expired publications and versions that already caused a rollback are suppressed.
-                return RemoteConfigSyncResult.Error("config_suppressed")
+                return@withOperation RemoteConfigSyncResult.Error("config_suppressed")
             }
         }
-        return result
+        result
     }
 
     suspend fun resetLiveConfig() {

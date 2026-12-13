@@ -6,6 +6,10 @@ import androidx.work.WorkerParameters
 import ir.thepoo7an.chand.data.MarketRepository
 import ir.thepoo7an.chand.data.PreferencesRepository
 import ir.thepoo7an.chand.model.DataFreshness
+import ir.thepoo7an.chand.network.traffic.NetworkTrafficRecorder
+import ir.thepoo7an.chand.network.traffic.TrafficContext
+import ir.thepoo7an.chand.network.traffic.TrafficCounter
+import ir.thepoo7an.chand.network.traffic.TrafficOrigin
 import ir.thepoo7an.chand.widget.WidgetSyncCoordinator
 import kotlinx.coroutines.CancellationException
 
@@ -34,12 +38,17 @@ class PriceAlertWorker(
             if (WidgetSyncCoordinator.shouldSkipBackgroundRefresh(appContext, prefsRepo)) {
                 // Data saver: the shared snapshot was refreshed less than an hour ago on a metered network.
                 // Skip instead of evaluating cached prices; the next run that is due checks fresh ones.
+                // Counted as a freshness skip, because that is exactly why no request happened.
+                NetworkTrafficRecorder.count(TrafficCounter.SNAPSHOT_FRESH_SKIPPED, TrafficOrigin.ALERT_CHECK)
                 return Result.success()
             }
 
             val repository = MarketRepository(appContext, prefsRepo)
             val syncResult = try {
-                repository.refreshMarket()
+                // The same market cycle as the screen's, but this one is spent for the alerts.
+                TrafficContext.withOrigin(TrafficOrigin.ALERT_CHECK) {
+                    repository.refreshMarket()
+                }
             } catch (ce: CancellationException) {
                 throw ce
             } catch (_: Throwable) {

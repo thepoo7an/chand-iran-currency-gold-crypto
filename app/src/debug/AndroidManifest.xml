@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Debug-only manifest. Gradle merges it into the debug variants and nothing else, so the component below
+  exists in no release APK (see docs/traffic-ledger-field-test.md).
+
+  No <intent-filter>: the receiver is reachable only by an explicit component
+  (`am broadcast -n <applicationId>/ir.thepoo7an.chand.debug.TrafficLedgerStatsReceiver`), which is what a
+  field test uses, and `android:permission="android.permission.DUMP"` means only the shell (or root) can
+  send it.
+-->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+
+    <application>
+
+        <receiver
+            android:name="ir.thepoo7an.chand.debug.TrafficLedgerStatsReceiver"
+            android:exported="true"
+            android:permission="android.permission.DUMP" />
+
+    </application>
+
+</manifest>

@@ -19,6 +19,11 @@ import ir.thepoo7an.chand.network.InFlightRequestDeduplicator
 import ir.thepoo7an.chand.network.MarketRemoteDataSource
 import ir.thepoo7an.chand.network.NetworkAvailability
 import ir.thepoo7an.chand.network.ProviderHealth
+import ir.thepoo7an.chand.network.traffic.NetworkTrafficRecorder
+import ir.thepoo7an.chand.network.traffic.TrafficContext
+import ir.thepoo7an.chand.network.traffic.TrafficCounter
+import ir.thepoo7an.chand.network.traffic.TrafficOperationKind
+import ir.thepoo7an.chand.network.traffic.TrafficOrigin
 import ir.thepoo7an.chand.util.AppLog
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -156,6 +161,7 @@ object WidgetSyncCoordinator {
     suspend fun syncWidgetsNow(context: Context, force: Boolean = false): Boolean {
         val appContext = context.applicationContext
         if (!force && !isOnline(appContext)) {
+            NetworkTrafficRecorder.count(TrafficCounter.WIDGET_SYNC_SKIPPED, TrafficOrigin.WIDGET_SYNC)
             WidgetConnectivity.markOffline()
             schedulePendingConnectivitySync(appContext)
             return false
@@ -163,10 +169,18 @@ object WidgetSyncCoordinator {
 
         val nowElapsed = SystemClock.elapsedRealtime()
         if (!force && (nowElapsed - lastSyncElapsedMs.get()) < MIN_SYNC_GAP_MS) {
+            NetworkTrafficRecorder.count(TrafficCounter.WIDGET_SYNC_SKIPPED, TrafficOrigin.WIDGET_SYNC)
             return true
         }
 
-        return syncDeduplicator.execute("widget_sync") {
+        // The widget sync fetches on its own (it does not go through MarketRepository), so this is where its
+        // origin and its logical operation start. A caller that only joins a running sync gets a record with
+        // zero calls of its own - which is exactly what happened.
+        return TrafficContext.withOperation(
+            kind = TrafficOperationKind.WIDGET_SYNC,
+            origin = TrafficOrigin.WIDGET_SYNC
+        ) { _ ->
+        syncDeduplicator.execute("widget_sync") {
             // Hoisted out of the try: the failure path must be able to report the outcome too.
             val prefsRepo = PreferencesRepository(appContext)
 
@@ -186,6 +200,8 @@ object WidgetSyncCoordinator {
                     nowMillis = System.currentTimeMillis()
                 )
                 if (!shouldFetch) {
+                    NetworkTrafficRecorder.count(TrafficCounter.WIDGET_SYNC_SKIPPED, TrafficOrigin.WIDGET_SYNC)
+                    NetworkTrafficRecorder.count(TrafficCounter.SNAPSHOT_FRESH_SKIPPED, TrafficOrigin.WIDGET_SYNC)
                     updateAllWidgets(appContext)
                     return@execute true
                 }
@@ -197,6 +213,7 @@ object WidgetSyncCoordinator {
             runCatching { ProviderHealth.registry.restore(prefsRepo.loadProviderHealth()) }
                 .onFailure { AppLog.w("Could not restore provider health for the widget sync", it) }
             ProviderHealth.registry.beginCycle()
+            NetworkTrafficRecorder.count(TrafficCounter.WIDGET_SYNC_EXECUTED, TrafficOrigin.WIDGET_SYNC)
             try {
                 val remote = MarketRemoteDataSource(health = ProviderHealth.registry)
                 prefsRepo.hydrateLiveConfig()
@@ -244,6 +261,7 @@ object WidgetSyncCoordinator {
                 runCatching { prefsRepo.saveProviderHealth(ProviderHealth.registry.snapshot()) }
                     .onFailure { AppLog.w("Could not persist provider health after the widget sync", it) }
             }
+        }
         }
     }
 

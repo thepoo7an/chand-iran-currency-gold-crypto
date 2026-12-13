@@ -5,6 +5,9 @@ import com.squareup.moshi.Json
 import com.squareup.moshi.JsonClass
 import com.squareup.moshi.Moshi
 import ir.thepoo7an.chand.BuildConfig
+import ir.thepoo7an.chand.network.traffic.TrafficContext
+import ir.thepoo7an.chand.network.traffic.TrafficOperationKind
+import ir.thepoo7an.chand.network.traffic.TrafficOrigin
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.currentCoroutineContext
@@ -152,6 +155,12 @@ class AppUpdateService(
         val dedupeKey = "${owner.lowercase()}/${repo.lowercase()}|$currentVersionCode|$currentVersionName|${supportedAbis.joinToString(",")}"
         val updateProfile = NetworkConfig.RequestProfile.UPDATE_CHECK
 
+        // One logical check, however many calls it costs: the release lookup, its retry, and the metadata
+        // asset. The dedupe key is unchanged; this only puts the origin in scope.
+        TrafficContext.withOperation(
+            kind = TrafficOperationKind.UPDATE_CHECK,
+            origin = TrafficOrigin.UPDATE_CHECK
+        ) { _ ->
         checkDeduplicator.execute(dedupeKey) {
             val lookup = lookUpRelease(owner, repo, updateProfile)
             val release = lookup.release
@@ -236,6 +245,7 @@ class AppUpdateService(
                 currentVersionCode = currentVersionCode,
                 safeReleasePageUrl = safeReleasePageUrl
             )
+        }
         }
     }
 
@@ -452,19 +462,26 @@ class AppUpdateService(
         if (tempFile.exists()) tempFile.delete()
 
         try {
-            val outcome = streamApkToTemp(
-                downloadUrl = downloadUrl,
-                tempFile = tempFile,
-                expectations = expectations,
-                onProgress = onProgress
-            )
-            commitVerifiedApk(
-                tempFile = tempFile,
-                destinationFile = destinationFile,
-                outcome = outcome,
-                expectations = expectations,
-                onProgress = onProgress
-            )
+            // The download is one logical operation even though it covers a single streaming call, and it
+            // covers the verification too: an APK that arrived but did not verify failed the operation.
+            TrafficContext.withOperation(
+                kind = TrafficOperationKind.UPDATE_DOWNLOAD,
+                origin = TrafficOrigin.UPDATE_DOWNLOAD
+            ) { _ ->
+                val outcome = streamApkToTemp(
+                    downloadUrl = downloadUrl,
+                    tempFile = tempFile,
+                    expectations = expectations,
+                    onProgress = onProgress
+                )
+                commitVerifiedApk(
+                    tempFile = tempFile,
+                    destinationFile = destinationFile,
+                    outcome = outcome,
+                    expectations = expectations,
+                    onProgress = onProgress
+                )
+            }
         } catch (ce: CancellationException) {
             tempFile.delete()
             throw ce
