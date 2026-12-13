@@ -102,24 +102,13 @@ class TrafficLedgerStore(
      */
     private val writtenSequences = HashMap<Long, LinkedHashSet<Long>>()
 
-    companion object {
-        /**
-         * Stands in for the whole shard directory in [TrafficLedgerReadResult.unreadableShards] when the
-         * directory itself cannot be listed.
-         *
-         * It is deliberately not shaped like a shard name: a consumer that renders these names must never
-         * confuse "the directory refused to be listed" with "one file refused to be read".
-         */
-        const val UNREADABLE_DIRECTORY = "<directory>"
-    }
-
     /** Creates the directory if needed and returns the shard files, oldest first. Never throws. */
     fun shards(): List<File> = runCatching {
         filterShards(directoryProvider().listFiles().orEmpty())
     }.onFailure { AppLog.w("Could not list the traffic ledger", it) }.getOrDefault(emptyList())
 
     /** The one definition of "this file is a shard", shared by [shards] and [read]. */
-    private fun filterShards(files: Array<File>): List<File> = files
+    private fun filterShards(files: Array<out File>): List<File> = files
         .filter {
             it.isFile &&
                 it.name.startsWith(TrafficLedgerPolicy.FILE_PREFIX) &&
@@ -399,6 +388,15 @@ class TrafficLedgerStore(
     }.getOrDefault(0L)
 
     companion object {
+        /**
+         * Stands in for the whole shard directory in [TrafficLedgerReadResult.unreadableShards] when the
+         * directory itself cannot be listed.
+         *
+         * It is deliberately not shaped like a shard name: a consumer that renders these names must never
+         * confuse "the directory refused to be listed" with "one file refused to be read".
+         */
+        const val UNREADABLE_DIRECTORY = "<directory>"
+
         /**
          * How many sequences per session are remembered for duplicate detection. A duplicate is a repeated
          * callback, which arrives immediately; older ids being forgotten costs one repeated line at worst.
