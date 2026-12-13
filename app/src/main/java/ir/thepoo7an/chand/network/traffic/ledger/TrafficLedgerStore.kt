@@ -273,7 +273,10 @@ class TrafficLedgerStore(
                         kept += shard.name
                     }
                 }
-                val bytes = kept.sumOf { shard -> runCatching { shard.length() }.getOrDefault(0L) }
+                // `kept` holds names; the sizes come from the files they name.
+                val bytes = kept.sumOf { name ->
+                    runCatching { File(directory, name).length() }.getOrDefault(0L)
+                }
                 cachedTotalBytes = bytes
                 TrafficLedgerPruneResult(deletedShards = deleted, keptShards = kept, totalBytesAfter = bytes)
             }
