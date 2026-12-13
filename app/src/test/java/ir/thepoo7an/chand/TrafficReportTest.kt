@@ -281,7 +281,10 @@ class TrafficReportTest {
 
         val origins = summary.getValue("byOrigin").jsonArray.map { it.jsonObject }
         assertEquals("the null origin survives as a row", 3, origins.size)
-        assertTrue("the null origin is not folded into another", origins.any { it.getValue("origin").content == "null" })
+        assertTrue(
+            "the null origin is not folded into another",
+            origins.any { it.getValue("origin").toString() == "null" }
+        )
 
         val providers = summary.getValue("byProvider").jsonArray.map { it.jsonObject }
         assertEquals(2, providers.size)
