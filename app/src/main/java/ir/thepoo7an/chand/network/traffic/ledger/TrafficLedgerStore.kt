@@ -282,7 +282,8 @@ class TrafficLedgerStore(
 
     /** Bytes currently held by the shards, from the cache when it is warm. Never throws. */
     fun totalBytes(): Long = cachedTotalBytes ?: run {
-        val measured = shards().sumOf { runCatching { it.length() }.getOrDefault(0L) }
+        var measured = 0L
+        shards().forEach { shard -> measured += runCatching { shard.length() }.getOrDefault(0L) }
         cachedTotalBytes = measured
         measured
     }
