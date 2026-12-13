@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Share-only FileProvider (TrafficReportFileProvider): exposes nothing but the diagnostics archives the
+  app generates under cache/traffic-reports/. Nothing outside that directory is reachable through this
+  authority, and the directory is inside the app's cache, so it is private to the app and to the one
+  share target the user picks.
+-->
+<paths>
+    <cache-path
+        name="traffic_reports"
+        path="traffic-reports/" />
+</paths>

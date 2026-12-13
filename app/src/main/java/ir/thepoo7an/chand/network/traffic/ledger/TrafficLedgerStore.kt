@@ -297,6 +297,27 @@ class TrafficLedgerStore(
         }
     }
 
+    /**
+     * Deletes every shard under the same lock the writer uses, and returns how many files went away.
+     *
+     * This is the "forget everything" action behind the settings screen's delete button. It takes the
+     * directory lock so a deletion can never interleave with a batch that is being appended (which would
+     * otherwise leave a shard that the writer still believes is open), and it drops the cached byte total,
+     * because the next append must measure the directory again rather than trust a number that just became
+     * a lie. The in-memory counters of the running recorder are not touched: they describe this process,
+     * and no deletion can change what it already did.
+     */
+    suspend fun deleteAll(): Int {
+        val directory = directoryProvider()
+        return lockFor(directory).withLock {
+            withContext(Dispatchers.IO) {
+                val deleted = shards().count { shard -> shard.delete() }
+                cachedTotalBytes = 0L
+                deleted
+            }
+        }
+    }
+
     /** Bytes currently held by the shards, from the cache when it is warm. Never throws. */
     fun totalBytes(): Long = cachedTotalBytes ?: run {
         var measured = 0L

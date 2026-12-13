@@ -127,6 +127,21 @@
                 android:name="android.support.FILE_PROVIDER_PATHS"
                 android:resource="@xml/share_image_paths" />
         </provider>
+
+        <!--
+          Share-only provider for the diagnostics archive (both flavors). Its own class and authority, so
+          the store flavor's removal of the updater provider cannot touch it; it exposes only
+          cache/traffic-reports/, and only to the one share target the user picks.
+        -->
+        <provider
+            android:name=".share.TrafficReportFileProvider"
+            android:authorities="${applicationId}.trafficreport"
+            android:exported="false"
+            android:grantUriPermissions="true">
+            <meta-data
+                android:name="android.support.FILE_PROVIDER_PATHS"
+                android:resource="@xml/traffic_report_paths" />
+        </provider>
     </application>
 
 </manifest>
