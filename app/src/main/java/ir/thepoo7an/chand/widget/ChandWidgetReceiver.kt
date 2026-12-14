@@ -6,6 +6,7 @@ import android.content.Context
 import android.content.Intent
 import androidx.glance.appwidget.GlanceAppWidget
 import androidx.glance.appwidget.GlanceAppWidgetReceiver
+import ir.thepoo7an.chand.data.PreferencesRepository
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -31,6 +32,20 @@ abstract class BaseChandWidgetReceiver : GlanceAppWidgetReceiver() {
         WidgetSyncCoordinator.registerConnectivityMonitor(appContext)
         WidgetSyncCoordinator.schedulePeriodicWidgetSync(appContext)
         WidgetSyncCoordinator.triggerAsyncWidgetSync(appContext, force = false)
+    }
+
+    override fun onDeleted(context: Context, appWidgetIds: IntArray) {
+        super.onDeleted(context, appWidgetIds)
+        val appContext = context.applicationContext
+        val pending: PendingResult? = goAsync()
+        CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {
+            try {
+                runCatching { PreferencesRepository(appContext).removeDeletedWidgetIds(appWidgetIds) }
+                WidgetSyncCoordinator.ensurePeriodicSyncIfWidgetsExist(appContext)
+            } finally {
+                pending?.finish()
+            }
+        }
     }
 
     override fun onDisabled(context: Context) {

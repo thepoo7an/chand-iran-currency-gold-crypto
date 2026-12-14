@@ -8,10 +8,10 @@
     -->
     <cloud-backup>
         <include domain="sharedpref" path="." />
-        <include domain="file" path="datastore/" />
+        <include domain="file" path="datastore/chand_prefs.preferences_pb" />
     </cloud-backup>
     <device-transfer>
         <include domain="sharedpref" path="." />
-        <include domain="file" path="datastore/" />
+        <include domain="file" path="datastore/chand_prefs.preferences_pb" />
     </device-transfer>
 </data-extraction-rules>

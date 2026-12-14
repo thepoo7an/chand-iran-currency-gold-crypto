@@ -357,4 +357,54 @@ object WidgetSyncCoordinator {
             }
         }
     }
+
+    fun listActiveWidgetInstances(context: Context): List<ir.thepoo7an.chand.ui.components.ActiveWidgetItem> {
+        val appContext = context.applicationContext
+        val appWidgetManager = runCatching { AppWidgetManager.getInstance(appContext) }.getOrNull()
+            ?: return emptyList()
+        val result = mutableListOf<ir.thepoo7an.chand.ui.components.ActiveWidgetItem>()
+        val labelsByReceiver = mapOf(
+            ChandSingleWidgetReceiver::class.java.name to ("ویجت تک‌نرخ" to "Hero Rate"),
+            ChandWidgetReceiver::class.java.name to ("ویجت لیست" to "Watchlist"),
+            ChandCryptoWidgetReceiver::class.java.name to ("ویجت رمزارز" to "Crypto"),
+            ChandCompact2x1WidgetReceiver::class.java.name to ("نوار ۲×۱" to "2×1 Ticker"),
+            ChandLockScreenWidgetReceiver::class.java.name to ("ویجت لاک‌اسکرین" to "Lock Screen")
+        )
+        WidgetBindings.all.forEach { binding ->
+            val boundIds = runCatching {
+                appWidgetManager.getAppWidgetIds(ComponentName(appContext, binding.receiverClass))
+            }.getOrDefault(IntArray(0))
+            val receiverName = binding.receiverClass.name
+            val (labelFa, labelEn) = labelsByReceiver[receiverName] ?: ("ویجت" to "Widget")
+            boundIds.forEach { id ->
+                if (id != AppWidgetManager.INVALID_APPWIDGET_ID) {
+                    result += ir.thepoo7an.chand.ui.components.ActiveWidgetItem(
+                        appWidgetId = id,
+                        receiverClassName = receiverName,
+                        labelFa = labelFa,
+                        labelEn = labelEn
+                    )
+                }
+            }
+        }
+        return result
+    }
+
+    suspend fun updateWidgetById(context: Context, appWidgetId: Int) {
+        if (appWidgetId == AppWidgetManager.INVALID_APPWIDGET_ID) return
+        val appContext = context.applicationContext
+        val glanceManager = GlanceAppWidgetManager(appContext)
+        val glanceId = runCatching { glanceManager.getGlanceIdBy(appWidgetId) }.getOrNull()
+        val appWidgetManager = runCatching { AppWidgetManager.getInstance(appContext) }.getOrNull()
+        val providerClass = runCatching {
+            appWidgetManager?.getAppWidgetInfo(appWidgetId)?.provider?.className
+        }.getOrNull()
+        val binding = WidgetBindings.all.firstOrNull { it.receiverClass.name == providerClass }
+        if (glanceId != null && binding != null) {
+            runCatching { binding.createWidget().update(appContext, glanceId) }
+        } else {
+            updateAllWidgets(appContext)
+        }
+    }
 }
+

@@ -21,14 +21,14 @@ import androidx.glance.action.ActionParameters
 import androidx.glance.action.actionStartActivity
 import androidx.glance.action.clickable
 import androidx.glance.appwidget.GlanceAppWidget
+import androidx.glance.appwidget.GlanceAppWidgetManager
 import androidx.glance.appwidget.SizeMode
 import androidx.glance.appwidget.action.ActionCallback
 import androidx.glance.appwidget.action.actionRunCallback
 import androidx.glance.appwidget.provideContent
 import androidx.glance.background
-import androidx.glance.currentState
-import androidx.glance.state.GlanceStateDefinition
 import androidx.glance.color.ColorProvider
+import androidx.glance.currentState
 import androidx.glance.layout.Alignment
 import androidx.glance.layout.Box
 import androidx.glance.layout.Column
@@ -39,6 +39,7 @@ import androidx.glance.layout.fillMaxWidth
 import androidx.glance.layout.height
 import androidx.glance.layout.padding
 import androidx.glance.layout.width
+import androidx.glance.state.GlanceStateDefinition
 import androidx.glance.text.FontFamily
 import androidx.glance.text.FontWeight
 import androidx.glance.text.Text
@@ -65,19 +66,11 @@ import kotlinx.coroutines.withContext
 import java.io.File
 import kotlin.math.floor
 
-/**
- * Type scale and paddings of the single-asset hero widget.
- *
- * A 1x1 launcher cell is ~70dp while the default placement is 110dp, so the hero picks a scale from
- * the size the launcher actually gave it instead of guessing. `WidgetHeroFitTest` measures every string
- * against these numbers at fontScale 1.0 and 1.3, which is what "no clipping" means here.
- */
 internal object WidgetHeroMetrics {
 
     data class HeroScale(
         val cellSize: Dp,
         val padding: Dp,
-        /** A 1x1 cell spends its width on the price and the symbol; the decorative badge would eat it. */
         val showBadge: Boolean,
         val badgeSize: Dp,
         val badgeGlyphSize: TextUnit,
@@ -92,7 +85,6 @@ internal object WidgetHeroMetrics {
     private const val ESTIMATED_CHAR_EM = 0.55f
     private const val LINE_HEIGHT_FACTOR = 1.25f
 
-    /** A 1x1 cell: two rows, symbol-only, no badge, nothing repeated. */
     val COMPACT = HeroScale(
         cellSize = 70.dp,
         padding = 6.dp,
@@ -107,7 +99,6 @@ internal object WidgetHeroMetrics {
         priceDeltaGap = 3.dp
     )
 
-    /** The 2x2 default placement: same two rows, comfortable sizes, badge included. */
     val REGULAR = HeroScale(
         cellSize = 110.dp,
         padding = 12.dp,
@@ -122,16 +113,9 @@ internal object WidgetHeroMetrics {
         priceDeltaGap = 4.dp
     )
 
-    /** Below ~80dp the launcher has given us a single cell, so the compact scale is the safe one. */
     fun forSize(size: DpSize): HeroScale =
         if (size.width <= 80.dp || size.height <= 80.dp) COMPACT else REGULAR
 
-    /**
-     * Resolves the hero price font size for the actual launcher [cellSize], active [fontScale], and
-     * [priceText] length. Starts from the bold pre-compaction hero scale and auto-shrinks gently in
-     * 0.5sp steps only when horizontal or vertical bounds require it so `maxLines = 1` never clips
-     * at `fontScale` up to 1.3.
-     */
     fun resolvePriceSize(
         scale: HeroScale,
         priceText: String,
@@ -197,11 +181,7 @@ internal object WidgetStatusHelper {
             MarketValidationConfig.FIAT_GOLD_LIVE_MAX_AGE_MILLIS
         }
         val snapshotAgeMs = (nowMillis - updatedAtMillis).coerceAtLeast(0L)
-        return if (snapshotAgeMs > maxLiveAgeMs) {
-            DataFreshness.CACHED
-        } else {
-            recorded
-        }
+        return if (snapshotAgeMs > maxLiveAgeMs) DataFreshness.CACHED else recorded
     }
 
     fun formatStatusLabel(
@@ -230,10 +210,7 @@ internal object WidgetStatusHelper {
         updatedAtMillis: Long,
         language: AppLanguage,
         usePersianDigits: Boolean
-    ): String {
-        val status = formatStatusLabel(freshness, updatedAtMillis, language, usePersianDigits)
-        return "$symbol • $status"
-    }
+    ): String = "$symbol • ${formatStatusLabel(freshness, updatedAtMillis, language, usePersianDigits)}"
 
     fun formatLockScreenStatusPill(
         freshness: DataFreshness,
@@ -300,16 +277,9 @@ internal object WidgetStatusHelper {
 data class ChandWidgetState(
     val prefs: AppPreferences = AppPreferences(),
     val snapshot: CachedMarketSnapshot? = null,
-    /** When a refresh the user started from a widget began; 0 when none is running (see [WidgetRefreshState]). */
     val refreshStartedAtMillis: Long = 0L
 )
 
-/**
- * Glance state definition backed by [PreferencesRepository] (`chand_prefs`).
- * Using Glance's native state pipeline avoids launching infinite Flow collectors inside
- * `provideContent` (which would block `GlanceRemoteViews.compose()`), while guaranteeing that
- * calling `widget.update(context, glanceId)` refreshes active `SessionWorker` sessions immediately.
- */
 object ChandWidgetStateDefinition : GlanceStateDefinition<ChandWidgetState> {
     override fun getLocation(context: Context, fileKey: String): File =
         File(context.applicationContext.filesDir, "datastore/chand_widget_state_$fileKey.meta")
@@ -343,13 +313,6 @@ object ChandWidgetStateDefinition : GlanceStateDefinition<ChandWidgetState> {
     }
 }
 
-/**
- * Shared base widget that:
- * 1) Uses [ChandWidgetStateDefinition] so active Glance `SessionWorker` sessions update cleanly
- *    on `widget.update(...)` without blocking one-shot `GlanceRemoteViews` compositions,
- * 2) Safely preloads initial state with fallback defaults,
- * 3) Publishes a clickable branded fallback RemoteViews layout if composition ever throws.
- */
 abstract class BaseChandGlanceWidget : GlanceAppWidget(
     errorUiLayout = R.layout.widget_fallback_layout
 ) {
@@ -358,6 +321,10 @@ abstract class BaseChandGlanceWidget : GlanceAppWidget(
     final override suspend fun provideGlance(context: Context, id: GlanceId) {
         val appContext = context.applicationContext
         val prefsRepo = PreferencesRepository(appContext)
+        val appWidgetId = runCatching {
+            GlanceAppWidgetManager(appContext).getAppWidgetId(id)
+        }.getOrNull()?.takeIf { it > 0 }
+
         val fallbackState = ChandWidgetState(
             prefs = runCatching { prefsRepo.getPreferences() }.getOrDefault(AppPreferences()),
             snapshot = runCatching { prefsRepo.loadCachedSnapshot() }.getOrNull(),
@@ -366,12 +333,17 @@ abstract class BaseChandGlanceWidget : GlanceAppWidget(
 
         provideContent {
             val state = currentState<ChandWidgetState?>() ?: fallbackState
-            Content(state)
+            Content(state, appWidgetId)
         }
     }
 
     @Composable
     protected abstract fun Content(state: ChandWidgetState)
+
+    @Composable
+    protected open fun Content(state: ChandWidgetState, appWidgetId: Int?) {
+        Content(state)
+    }
 
     override fun onCompositionError(
         context: Context,
@@ -397,58 +369,66 @@ abstract class BaseChandGlanceWidget : GlanceAppWidget(
     }
 }
 
-/**
- * Hero widget (1x1 / 2x2): one asset, chosen in Settings (US dollar by default).
- * `SizeMode.Exact` because the 1x1 type scale is chosen from the real cell size.
- */
 class ChandSingleAssetWidget : BaseChandGlanceWidget() {
     override val sizeMode: SizeMode = SizeMode.Exact
 
     @Composable
     override fun Content(state: ChandWidgetState) {
-        HeroWidgetContent(state)
+        HeroWidgetContent(state, appWidgetId = null)
+    }
+
+    @Composable
+    override fun Content(state: ChandWidgetState, appWidgetId: Int?) {
+        HeroWidgetContent(state, appWidgetId = appWidgetId)
     }
 }
 
-/**
- * Watchlist widget (4x2, resizable): a hero price on a 2x1 strip, a compact list at 3x2, and rich rows
- * (badge, name + symbol, sparkline, price over its change chip) from 4x3. Shows the pinned assets, or
- * dollar / Tether / 18K gold / Emami coin until the watchlist is customised.
- */
 class ChandWideListWidget : BaseChandGlanceWidget() {
     override val sizeMode: SizeMode = SizeMode.Responsive(WidgetLayoutSpec.RESPONSIVE_SIZES)
 
     @Composable
     override fun Content(state: ChandWidgetState) {
-        WatchlistWidgetContent(state) { assets, prefs, max -> WidgetAssetSelection.watchlist(assets, prefs, max) }
+        Content(state, appWidgetId = null)
+    }
+
+    @Composable
+    override fun Content(state: ChandWidgetState, appWidgetId: Int?) {
+        WatchlistWidgetContent(state, appWidgetId) { assets, prefs, max, custom ->
+            WidgetAssetSelection.watchlist(assets, prefs, max, custom)
+        }
     }
 }
 
-/** Crypto widget (2x2, resizable): BTC / ETH / USDT / TON / SOL in the same responsive layouts. */
 class ChandCompactCryptoWidget : BaseChandGlanceWidget() {
     override val sizeMode: SizeMode = SizeMode.Responsive(WidgetLayoutSpec.RESPONSIVE_SIZES)
 
     @Composable
     override fun Content(state: ChandWidgetState) {
-        WatchlistWidgetContent(state) { assets, _, max -> WidgetAssetSelection.crypto(assets, max) }
+        Content(state, appWidgetId = null)
+    }
+
+    @Composable
+    override fun Content(state: ChandWidgetState, appWidgetId: Int?) {
+        WatchlistWidgetContent(state, appWidgetId) { assets, _, max, custom ->
+            WidgetAssetSelection.crypto(assets, max, custom)
+        }
     }
 }
 
-/** 2x1 ticker: one, two or three price tiles by width (hero asset, Tether, 18K gold); a list once tall. */
 class ChandCompact2x1Widget : BaseChandGlanceWidget() {
     override val sizeMode: SizeMode = SizeMode.Exact
 
     @Composable
     override fun Content(state: ChandWidgetState) {
-        TickerWidgetContent(state)
+        TickerWidgetContent(state, appWidgetId = null)
+    }
+
+    @Composable
+    override fun Content(state: ChandWidgetState, appWidgetId: Int?) {
+        TickerWidgetContent(state, appWidgetId = appWidgetId)
     }
 }
 
-/**
- * The widgets' refresh button. Marks the refresh as running (the widgets draw a spinner), runs the same
- * sync the periodic worker runs, then always clears the marker and repaints - even when the sync fails
- * or is cancelled - so the spinner cannot outlive the refresh.
- */
 class RefreshAllWidgetsAction : ActionCallback {
     override suspend fun onAction(
         context: Context,
@@ -464,7 +444,6 @@ class RefreshAllWidgetsAction : ActionCallback {
         } catch (ce: CancellationException) {
             throw ce
         } catch (_: Throwable) {
-            // The finally block repaints with whatever the cache holds.
         } finally {
             WidgetRefreshState.markFinished()
             withContext(NonCancellable) {
@@ -481,27 +460,21 @@ private object LockWidgetColors {
     val pureBlack = ColorProvider(day = Color(0xFF000000), night = Color(0xFF000000))
 }
 
-/**
- * Widget 5 (Lock Screen / Transparent): Background-free monochrome pill aesthetic inspired by
- * Nothing OS lock-screen typography (high-contrast white text, solid white pills, outlined capsules).
- */
 class ChandLockScreenWidget : BaseChandGlanceWidget() {
     override val sizeMode: SizeMode = SizeMode.Exact
 
     @Composable
     override fun Content(state: ChandWidgetState) {
+        Content(state, appWidgetId = null)
+    }
+
+    @Composable
+    override fun Content(state: ChandWidgetState, appWidgetId: Int?) {
         val prefs = state.prefs
         val snapshot = state.snapshot
         val allAssets = snapshot?.assets.orEmpty()
-        val hero = allAssets.firstOrNull { it.id == "USD" }
-            ?: allAssets.firstOrNull { it.id in prefs.pinnedIds }
-            ?: allAssets.firstOrNull()
-
-        val secondaryTargets = listOf("EUR", "GOLD_18K", "GBP", "AED", "BTC")
-        val secondary = secondaryTargets
-            .filter { it != hero?.id }
-            .mapNotNull { targetId -> allAssets.firstOrNull { it.id == targetId } }
-            .take(2)
+        val customIds = appWidgetId?.let { prefs.widgetInstanceAssets[it] }
+        val (hero, secondary) = WidgetAssetSelection.lockScreen(allAssets, prefs, customIds)
 
         LockScreenWidgetContent(
             hero = hero,
@@ -558,7 +531,6 @@ private fun LockScreenWidgetContent(
         "$baseLockStatusPill · $lockAgeSuffix"
     }
 
-    // Root Box intentionally has NO background so the lock screen / home wallpaper shines through.
     Box(
         modifier = GlanceModifier
             .fillMaxSize()
@@ -631,7 +603,6 @@ private fun LockScreenWidgetContent(
                 modifier = GlanceModifier.fillMaxSize(),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                // Row 1: Monochrome pill header inspired by [20] (NOV) LIVE • 21:45 ▮  ✳
                 Row(
                     modifier = GlanceModifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically
@@ -712,7 +683,6 @@ private fun LockScreenWidgetContent(
 
                 Spacer(modifier = GlanceModifier.height(if (isTall) 5.dp else 3.dp))
 
-                // Row 2: Hero rate + inverted solid white delta pill (like CLEAR NIGHT)
                 Row(
                     modifier = GlanceModifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically
@@ -758,7 +728,6 @@ private fun LockScreenWidgetContent(
                     }
                 }
 
-                // Row 3 (Tall lock screen layout): Outlined EUR + 18K Gold sub-tickers without background
                 if (isTall && secondary.isNotEmpty()) {
                     Spacer(modifier = GlanceModifier.height(6.dp))
                     Row(

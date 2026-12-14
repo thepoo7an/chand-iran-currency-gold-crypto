@@ -12,4 +12,7 @@ sealed interface ChandRoute {
 
     @Serializable
     data object Alerts : ChandRoute
+
+    @Serializable
+    data object Portfolio : ChandRoute
 }

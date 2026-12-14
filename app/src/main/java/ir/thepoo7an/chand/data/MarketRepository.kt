@@ -11,6 +11,7 @@ import ir.thepoo7an.chand.model.AssetHistoryResult
 import ir.thepoo7an.chand.model.CachedMarketSnapshot
 import ir.thepoo7an.chand.model.DataFreshness
 import ir.thepoo7an.chand.model.MarketAsset
+import ir.thepoo7an.chand.model.PortfolioHolding
 import ir.thepoo7an.chand.model.PriceAlert
 import ir.thepoo7an.chand.model.RemoteAppConfig
 import ir.thepoo7an.chand.model.ThemeMode
@@ -100,6 +101,7 @@ class MarketRepository(
     val preferencesFlow: Flow<AppPreferences> = prefsRepo.preferencesFlow
     val remoteConfigFlow: Flow<RemoteAppConfig> = prefsRepo.remoteConfigFlow
     val priceAlertsFlow: Flow<List<PriceAlert>> = prefsRepo.priceAlertsFlow
+    val portfolioHoldingsFlow: Flow<List<PortfolioHolding>> = prefsRepo.portfolioHoldingsFlow
     val providerHealthFlow: Flow<List<ProviderHealthRecord>> = prefsRepo.providerHealthFlow
 
     suspend fun loadCached(): CachedMarketSnapshot? = prefsRepo.loadCachedSnapshot()
@@ -470,6 +472,26 @@ class MarketRepository(
 
     suspend fun toggleComparisonAsset(assetId: String): Set<String> =
         prefsRepo.toggleComparisonAsset(assetId)
+
+    suspend fun setHideUnpricedCategories(enabled: Boolean) {
+        prefsRepo.setHideUnpricedCategories(enabled)
+    }
+
+    suspend fun setWidgetInstanceAssets(appWidgetId: Int, assetIds: List<String>) {
+        prefsRepo.setWidgetInstanceAssets(appWidgetId, assetIds)
+        updateAllWidgets()
+    }
+
+    suspend fun clearWidgetInstanceAssets(appWidgetId: Int) {
+        prefsRepo.clearWidgetInstanceAssets(appWidgetId)
+        updateAllWidgets()
+    }
+
+    suspend fun getPortfolioHoldings(): List<PortfolioHolding> = prefsRepo.getPortfolioHoldings()
+
+    suspend fun savePortfolioHoldings(holdings: List<PortfolioHolding>) {
+        prefsRepo.savePortfolioHoldings(holdings)
+    }
 
     /**
      * Stores the data saver setting and re-applies it to the periodic background jobs (an hour with

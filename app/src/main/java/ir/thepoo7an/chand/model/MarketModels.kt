@@ -200,6 +200,15 @@ data class CachedMarketSnapshot(
     val freshness: DataFreshness = DataFreshness.CACHED
 )
 
+@Serializable
+data class PortfolioHolding(
+    val id: String,
+    val assetId: String,
+    val quantity: Double,
+    val note: String = "",
+    val updatedAtMillis: Long = 0L
+)
+
 data class AppPreferences(
     val themeMode: ThemeMode = ThemeMode.AMOLED,
     val language: AppLanguage = AppLanguage.FA,
@@ -218,7 +227,10 @@ data class AppPreferences(
     val showSupportCard: Boolean = false,
     val comparisonAssetIds: Set<String> = DEFAULT_COMPARISON_ASSET_IDS,
     /** Data saver setting (see [ir.thepoo7an.chand.network.DataSaverPolicy]); automatic on metered networks by default. */
-    val dataSaverMode: ir.thepoo7an.chand.network.DataSaverMode = ir.thepoo7an.chand.network.DataSaverMode.DEFAULT
+    val dataSaverMode: ir.thepoo7an.chand.network.DataSaverMode = ir.thepoo7an.chand.network.DataSaverMode.DEFAULT,
+    val hideUnpricedCategories: Boolean = false,
+    /** Optional per-widget custom asset list keyed by Android `appWidgetId`. */
+    val widgetInstanceAssets: Map<Int, List<String>> = emptyMap()
 ) {
     companion object {
         val DEFAULT_PINNED_IDS = setOf("USD", "EUR", "AED", "GBP", "GOLD_18K", "COIN_QUARTER", "COIN_HALF", "USDT", "BTC", "ETH")

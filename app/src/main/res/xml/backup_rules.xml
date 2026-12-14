@@ -7,5 +7,5 @@
 -->
 <full-backup-content>
     <include domain="sharedpref" path="." />
-    <include domain="file" path="datastore/" />
+    <include domain="file" path="datastore/chand_prefs.preferences_pb" />
 </full-backup-content>

@@ -97,11 +97,13 @@ private fun priceColor(row: WidgetRowModel, palette: WidgetPalette) =
 @Composable
 internal fun WatchlistWidgetContent(
     state: ChandWidgetState,
-    select: (List<MarketAsset>, AppPreferences, Int) -> List<MarketAsset>
+    appWidgetId: Int? = null,
+    select: (List<MarketAsset>, AppPreferences, Int, List<String>?) -> List<MarketAsset>
 ) {
     val frame = rememberWidgetFrame(state)
     val spec = WidgetLayoutSpec.listSpecFor(LocalSize.current)
-    val assets = select(state.snapshot?.assets.orEmpty(), state.prefs, spec.maxRows)
+    val customIds = appWidgetId?.let { state.prefs.widgetInstanceAssets[it] }
+    val assets = select(state.snapshot?.assets.orEmpty(), state.prefs, spec.maxRows, customIds)
     Box(
         modifier = widgetRootModifier(frame.prefs, frame.palette)
             .clickable(actionStartActivity<MainActivity>())
@@ -304,11 +306,15 @@ internal fun WidgetEmptyState(frame: WidgetFrame) {
 // ---------------------------------------------------------------------------------------------------
 
 @Composable
-internal fun HeroWidgetContent(state: ChandWidgetState) {
+internal fun HeroWidgetContent(
+    state: ChandWidgetState,
+    appWidgetId: Int? = null
+) {
     val frame = rememberWidgetFrame(state)
     val context = LocalContext.current
     val cellSize = LocalSize.current
-    val asset = WidgetAssetSelection.hero(state.snapshot?.assets.orEmpty(), state.prefs)
+    val customIds = appWidgetId?.let { state.prefs.widgetInstanceAssets[it] }
+    val asset = WidgetAssetSelection.hero(state.snapshot?.assets.orEmpty(), state.prefs, customIds)
     val scale = WidgetHeroMetrics.forSize(cellSize)
     val rootAction = if (asset != null) openAssetAction(asset.id) else actionStartActivity<MainActivity>()
 
@@ -428,8 +434,6 @@ private fun RegularHero(
                     ),
                     maxLines = 1
                 )
-                // A short cell has room for one status line: the change when there is an honest one,
-                // otherwise freshness. A stale quote never has a change, so staleness always shows.
                 if (tall || row.changeText == null) {
                     FreshnessLine(freshness, frame.palette, scale.statusSize)
                 } else {
@@ -470,15 +474,21 @@ private fun RegularHero(
 // ---------------------------------------------------------------------------------------------------
 
 @Composable
-internal fun TickerWidgetContent(state: ChandWidgetState) {
+internal fun TickerWidgetContent(
+    state: ChandWidgetState,
+    appWidgetId: Int? = null
+) {
     val size = LocalSize.current
     if (WidgetLayoutSpec.tickerUsesList(size)) {
-        WatchlistWidgetContent(state) { assets, prefs, max -> WidgetAssetSelection.ticker(assets, prefs, max) }
+        WatchlistWidgetContent(state, appWidgetId) { assets, prefs, max, custom ->
+            WidgetAssetSelection.ticker(assets, prefs, max, custom)
+        }
         return
     }
     val frame = rememberWidgetFrame(state)
     val count = WidgetLayoutSpec.tickerTileCount(size)
-    val assets = WidgetAssetSelection.ticker(state.snapshot?.assets.orEmpty(), state.prefs, count)
+    val customIds = appWidgetId?.let { state.prefs.widgetInstanceAssets[it] }
+    val assets = WidgetAssetSelection.ticker(state.snapshot?.assets.orEmpty(), state.prefs, count, customIds)
     Box(
         modifier = widgetRootModifier(frame.prefs, frame.palette)
             .clickable(actionStartActivity<MainActivity>())
@@ -520,7 +530,6 @@ private fun RowScope.TickerTile(row: WidgetRowModel, frame: WidgetFrame) {
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(
-                // A stale tile says so in text, not only by its muted price.
                 text = if (row.isStale && !row.isUnavailable) "${WidgetFreshnessModel.GLYPH_STALE} ${row.label}" else row.label,
                 style = TextStyle(
                     color = if (row.isStale) WidgetColors.warn else frame.palette.sub,

@@ -7,11 +7,14 @@ import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import ir.thepoo7an.chand.data.MarketRepository
 import ir.thepoo7an.chand.data.AutoRefreshPolicy
+import ir.thepoo7an.chand.data.PortfolioSummary
+import ir.thepoo7an.chand.data.PortfolioValuation
 import ir.thepoo7an.chand.data.SnapshotPolicy
 import ir.thepoo7an.chand.data.SpreadSamplePolicy
 import ir.thepoo7an.chand.data.SpreadSummary
 import ir.thepoo7an.chand.data.PreferencesRepository
 import ir.thepoo7an.chand.alerts.PriceAlertEvaluator
+import ir.thepoo7an.chand.model.AlertRuleType
 import ir.thepoo7an.chand.model.AppLanguage
 import ir.thepoo7an.chand.model.AppPreferences
 import ir.thepoo7an.chand.model.AssetCategory
@@ -23,6 +26,7 @@ import ir.thepoo7an.chand.network.PriceEvidence
 import ir.thepoo7an.chand.network.MarketValidationConfig
 import ir.thepoo7an.chand.model.MarketAsset
 import ir.thepoo7an.chand.model.MarketUiState
+import ir.thepoo7an.chand.model.PortfolioHolding
 import ir.thepoo7an.chand.model.PriceAlert
 import ir.thepoo7an.chand.model.RemoteAppConfig
 import ir.thepoo7an.chand.model.ThemeMode
@@ -117,6 +121,12 @@ class MarketViewModel(
     )
 
     val priceAlerts: StateFlow<List<PriceAlert>> = repository.priceAlertsFlow.stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.Eagerly,
+        initialValue = emptyList()
+    )
+
+    val portfolioHoldings: StateFlow<List<PortfolioHolding>> = repository.portfolioHoldingsFlow.stateIn(
         scope = viewModelScope,
         started = SharingStarted.Eagerly,
         initialValue = emptyList()
@@ -250,6 +260,18 @@ class MarketViewModel(
         initialValue = ConverterAssetIds(_fromAssetId.value, _toAssetId.value)
     )
 
+    val portfolioSummary: StateFlow<PortfolioSummary> = combine(
+        portfolioHoldings,
+        _uiState
+    ) { holdings, state ->
+        val assets = (state as? MarketUiState.Ready)?.assets.orEmpty()
+        PortfolioValuation.evaluate(holdings, assets)
+    }.stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(5_000),
+        initialValue = PortfolioValuation.evaluate(emptyList(), emptyList())
+    )
+
     val filteredAssets: StateFlow<List<MarketAsset>> = combine(
         _uiState,
         preferences,
@@ -258,10 +280,20 @@ class MarketViewModel(
     ) { state, prefs, category, query ->
         val ready = state as? MarketUiState.Ready ?: return@combine emptyList()
         val q = query.trim().lowercase()
+        val hiddenCategories = if (prefs.hideUnpricedCategories && q.isEmpty()) {
+            ready.assets
+                .groupBy { it.category }
+                .filterValues { group ->
+                    group.none { it.hasUsablePrimaryPrice && it.freshness != DataFreshness.UNAVAILABLE }
+                }
+                .keys
+        } else {
+            emptySet()
+        }
         ready.assets
             .filter { asset ->
                 val matchesCat = when (category) {
-                    AssetCategory.ALL -> true
+                    AssetCategory.ALL -> asset.category !in hiddenCategories
                     AssetCategory.PINNED -> asset.id in prefs.pinnedIds
                     else -> asset.category == category
                 }
@@ -618,6 +650,51 @@ class MarketViewModel(
         }
     }
 
+    fun setHideUnpricedCategories(enabled: Boolean) {
+        viewModelScope.launch {
+            repository.setHideUnpricedCategories(enabled)
+        }
+    }
+
+    fun clearWidgetInstanceAssets(appWidgetId: Int) {
+        viewModelScope.launch {
+            repository.clearWidgetInstanceAssets(appWidgetId)
+        }
+    }
+
+    fun upsertPortfolioHolding(
+        existingId: String?,
+        assetId: String,
+        quantity: Double,
+        note: String = ""
+    ) {
+        if (assetId.isBlank() || !quantity.isFinite() || quantity <= 0.0) return
+        val candidate = PortfolioHolding(
+            id = existingId ?: UUID.randomUUID().toString(),
+            assetId = assetId.trim(),
+            quantity = quantity,
+            note = note.trim(),
+            updatedAtMillis = clockMillis()
+        )
+        viewModelScope.launch {
+            val current = repository.getPortfolioHoldings().toMutableList()
+            val idx = current.indexOfFirst { it.id == candidate.id }
+            if (idx >= 0) {
+                current[idx] = candidate
+            } else {
+                current.add(0, candidate)
+            }
+            repository.savePortfolioHoldings(current)
+        }
+    }
+
+    fun deletePortfolioHolding(holdingId: String) {
+        viewModelScope.launch {
+            val updated = repository.getPortfolioHoldings().filterNot { it.id == holdingId }
+            repository.savePortfolioHoldings(updated)
+        }
+    }
+
     fun upsertPriceAlert(
         existingId: String?,
         assetId: String,
@@ -625,18 +702,46 @@ class MarketViewModel(
         lowerBoundToman: Double?,
         isEnabled: Boolean = true
     ) {
+        upsertPriceAlert(
+            existingId = existingId,
+            assetId = assetId,
+            ruleType = AlertRuleType.PRICE_BOUNDS,
+            upperBoundToman = upperBoundToman,
+            lowerBoundToman = lowerBoundToman,
+            changePercentThreshold = null,
+            spreadPercentThreshold = null,
+            isEnabled = isEnabled
+        )
+    }
+
+    fun upsertPriceAlert(
+        existingId: String?,
+        assetId: String,
+        ruleType: AlertRuleType,
+        upperBoundToman: Double? = null,
+        lowerBoundToman: Double? = null,
+        changePercentThreshold: Double? = null,
+        spreadPercentThreshold: Double? = null,
+        isEnabled: Boolean = true
+    ) {
         val cleanUpper = upperBoundToman?.takeIf { it.isFinite() && it > 0.0 }
         val cleanLower = lowerBoundToman?.takeIf { it.isFinite() && it > 0.0 }
+        val cleanChangePct = changePercentThreshold?.takeIf { it.isFinite() && it > 0.0 }
+        val cleanSpreadPct = spreadPercentThreshold?.takeIf { it.isFinite() && it > 0.0 }
+        val resolvedAssetId = if (ruleType == AlertRuleType.USDT_USD_SPREAD) "USD" else assetId
         val candidate = PriceAlert(
             id = existingId ?: UUID.randomUUID().toString(),
-            assetId = assetId,
-            upperBoundToman = cleanUpper,
-            lowerBoundToman = cleanLower,
+            assetId = resolvedAssetId,
+            upperBoundToman = if (ruleType == AlertRuleType.PRICE_BOUNDS) cleanUpper else null,
+            lowerBoundToman = if (ruleType == AlertRuleType.PRICE_BOUNDS) cleanLower else null,
             isEnabled = isEnabled,
             triggeredUpper = false,
             triggeredLower = false,
             lastTriggeredAtMillis = 0L,
-            createdAtMillis = System.currentTimeMillis()
+            createdAtMillis = System.currentTimeMillis(),
+            ruleType = ruleType,
+            changePercentThreshold = if (ruleType == AlertRuleType.CHANGE_PERCENT_24H) cleanChangePct else null,
+            spreadPercentThreshold = if (ruleType == AlertRuleType.USDT_USD_SPREAD) cleanSpreadPct else null
         )
         if (!candidate.hasValidBounds) return
         viewModelScope.launch {

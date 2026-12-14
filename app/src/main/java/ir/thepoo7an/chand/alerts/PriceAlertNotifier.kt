@@ -18,11 +18,13 @@ import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
 import ir.thepoo7an.chand.MainActivity
 import ir.thepoo7an.chand.R
+import ir.thepoo7an.chand.model.AlertRuleType
 import ir.thepoo7an.chand.model.AlertTriggerMatch
 import ir.thepoo7an.chand.model.AppLanguage
 import ir.thepoo7an.chand.model.AppPreferences
 import ir.thepoo7an.chand.model.MarketAsset
 import ir.thepoo7an.chand.ui.strings.NumberFormatters
+import ir.thepoo7an.chand.ui.strings.SmartAlertStrings
 import ir.thepoo7an.chand.ui.strings.stringsFor
 
 /**
@@ -137,27 +139,55 @@ object PriceAlertNotifier {
         ensureChannel(context, prefs.language)
         if (!areNotificationsEnabled(context)) return false
 
-        val assetName = if (prefs.language == AppLanguage.FA) {
+        val isFa = prefs.language == AppLanguage.FA
+        val smartStrings = SmartAlertStrings.forLanguage(isFa)
+        val assetName = if (isFa) {
             asset?.nameFa ?: match.alert.assetId
         } else {
             asset?.nameEn ?: match.alert.assetId
         }
         val symbol = asset?.symbol ?: match.alert.assetId
-        val priceText = NumberFormatters.formatToman(match.currentPriceToman, prefs.usePersianDigits)
 
-        val reasonText = when {
-            match.matchedUpper && match.alert.upperBoundToman != null -> {
-                val bound = NumberFormatters.formatToman(match.alert.upperBoundToman, prefs.usePersianDigits)
-                "${strings.alertNotificationUpperText} ($bound ${strings.tomanUnit})"
+        val (title, reasonText) = when (match.alert.ruleType) {
+            AlertRuleType.PRICE_BOUNDS -> {
+                val priceText = NumberFormatters.formatToman(match.currentPriceToman, prefs.usePersianDigits)
+                val reason = when {
+                    match.matchedUpper && match.alert.upperBoundToman != null -> {
+                        val bound = NumberFormatters.formatToman(match.alert.upperBoundToman, prefs.usePersianDigits)
+                        "${strings.alertNotificationUpperText} ($bound ${strings.tomanUnit})"
+                    }
+                    match.matchedLower && match.alert.lowerBoundToman != null -> {
+                        val bound = NumberFormatters.formatToman(match.alert.lowerBoundToman, prefs.usePersianDigits)
+                        "${strings.alertNotificationLowerText} ($bound ${strings.tomanUnit})"
+                    }
+                    else -> ""
+                }
+                "$assetName ($symbol) • $priceText ${strings.tomanUnit}" to reason
             }
-            match.matchedLower && match.alert.lowerBoundToman != null -> {
-                val bound = NumberFormatters.formatToman(match.alert.lowerBoundToman, prefs.usePersianDigits)
-                "${strings.alertNotificationLowerText} ($bound ${strings.tomanUnit})"
+            AlertRuleType.CHANGE_PERCENT_24H -> {
+                val pct = match.matchedValuePercent ?: asset?.change24hPercent ?: 0.0
+                val pctText = NumberFormatters.formatPercent(pct, prefs.usePersianDigits)
+                val threshold = match.alert.changePercentThreshold ?: 0.0
+                val thresholdText = NumberFormatters.formatSignedPercent(threshold, decimals = 1)
+                    .removePrefix("+")
+                    .let { NumberFormatters.applyDigits(it, prefs.usePersianDigits) }
+                val priceText = NumberFormatters.formatToman(match.currentPriceToman, prefs.usePersianDigits)
+                val reason = "${smartStrings.change24hReachedNotificationPrefix} ±$thresholdText ($priceText ${strings.tomanUnit})"
+                "$assetName ($symbol) • $pctText" to reason
             }
-            else -> ""
+            AlertRuleType.USDT_USD_SPREAD -> {
+                val spreadPct = match.matchedValuePercent ?: 0.0
+                val spreadText = NumberFormatters.formatPercent(spreadPct, prefs.usePersianDigits)
+                val diffTomanText = NumberFormatters.formatToman(kotlin.math.abs(match.currentPriceToman), prefs.usePersianDigits)
+                val threshold = match.alert.spreadPercentThreshold ?: 0.0
+                val thresholdText = NumberFormatters.formatSignedPercent(threshold, decimals = 1)
+                    .removePrefix("+")
+                    .let { NumberFormatters.applyDigits(it, prefs.usePersianDigits) }
+                val reason = "${smartStrings.spreadReachedNotificationPrefix} ±$thresholdText ($diffTomanText ${strings.tomanUnit})"
+                "${smartStrings.spreadAlertAssetTitle} • $spreadText" to reason
+            }
         }
 
-        val title = "$assetName ($symbol) • $priceText ${strings.tomanUnit}"
         return postNotification(
             context = context,
             notificationId = 70_100 + (match.alert.id.hashCode() and 0x7FFF),

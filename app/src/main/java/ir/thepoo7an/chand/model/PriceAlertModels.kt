@@ -10,6 +10,13 @@ enum class AlertDirection {
 }
 
 @Serializable
+enum class AlertRuleType {
+    PRICE_BOUNDS,
+    CHANGE_PERCENT_24H,
+    USDT_USD_SPREAD
+}
+
+@Serializable
 data class PriceAlert(
     val id: String,
     val assetId: String,
@@ -19,20 +26,31 @@ data class PriceAlert(
     val triggeredUpper: Boolean = false,
     val triggeredLower: Boolean = false,
     val lastTriggeredAtMillis: Long = 0L,
-    val createdAtMillis: Long = 0L
+    val createdAtMillis: Long = 0L,
+    val ruleType: AlertRuleType = AlertRuleType.PRICE_BOUNDS,
+    val changePercentThreshold: Double? = null,
+    val spreadPercentThreshold: Double? = null
 ) {
     val hasValidBounds: Boolean
-        get() {
-            val upperOk = upperBoundToman == null || (upperBoundToman.isFinite() && upperBoundToman > 0.0)
-            val lowerOk = lowerBoundToman == null || (lowerBoundToman.isFinite() && lowerBoundToman > 0.0)
-            val hasAtLeastOne = (upperBoundToman != null && upperBoundToman > 0.0) ||
-                (lowerBoundToman != null && lowerBoundToman > 0.0)
-            val orderOk = if (upperBoundToman != null && lowerBoundToman != null) {
-                upperBoundToman > lowerBoundToman
-            } else {
-                true
+        get() = when (ruleType) {
+            AlertRuleType.PRICE_BOUNDS -> {
+                val upperOk = upperBoundToman == null || (upperBoundToman.isFinite() && upperBoundToman > 0.0)
+                val lowerOk = lowerBoundToman == null || (lowerBoundToman.isFinite() && lowerBoundToman > 0.0)
+                val hasAtLeastOne = (upperBoundToman != null && upperBoundToman > 0.0) ||
+                    (lowerBoundToman != null && lowerBoundToman > 0.0)
+                val orderOk = if (upperBoundToman != null && lowerBoundToman != null) {
+                    upperBoundToman > lowerBoundToman
+                } else {
+                    true
+                }
+                upperOk && lowerOk && hasAtLeastOne && orderOk
             }
-            return upperOk && lowerOk && hasAtLeastOne && orderOk
+            AlertRuleType.CHANGE_PERCENT_24H ->
+                changePercentThreshold != null && changePercentThreshold.isFinite() &&
+                    changePercentThreshold > 0.0 && changePercentThreshold <= 500.0
+            AlertRuleType.USDT_USD_SPREAD ->
+                spreadPercentThreshold != null && spreadPercentThreshold.isFinite() &&
+                    spreadPercentThreshold > 0.0 && spreadPercentThreshold <= 100.0
         }
 
     val direction: AlertDirection
@@ -50,7 +68,8 @@ data class AlertTriggerMatch(
     val alert: PriceAlert,
     val matchedUpper: Boolean,
     val matchedLower: Boolean,
-    val currentPriceToman: Double
+    val currentPriceToman: Double,
+    val matchedValuePercent: Double? = null
 )
 
 data class AlertEvaluationOutcome(

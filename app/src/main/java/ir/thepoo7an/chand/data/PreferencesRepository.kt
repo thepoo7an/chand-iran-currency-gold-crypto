@@ -15,6 +15,7 @@ import androidx.datastore.preferences.preferencesDataStore
 import ir.thepoo7an.chand.model.AppLanguage
 import ir.thepoo7an.chand.model.AppPreferences
 import ir.thepoo7an.chand.model.CachedMarketSnapshot
+import ir.thepoo7an.chand.model.PortfolioHolding
 import ir.thepoo7an.chand.model.PriceAlert
 import ir.thepoo7an.chand.model.RemoteAppConfig
 import ir.thepoo7an.chand.model.ThemeMode
@@ -92,6 +93,9 @@ class PreferencesRepository(
         val LIVE_CONFIG_FAILURE_STREAK = intPreferencesKey("live_config_failure_streak")
         val LIVE_CONFIG_REVERTED_VERSION = intPreferencesKey("live_config_reverted_version")
         val DATA_SAVER_MODE = stringPreferencesKey("data_saver_mode")
+        val HIDE_UNPRICED_CATEGORIES = booleanPreferencesKey("hide_unpriced_categories")
+        val WIDGET_INSTANCE_ASSETS_JSON = stringPreferencesKey("widget_instance_assets_json")
+        val PORTFOLIO_HOLDINGS_JSON = stringPreferencesKey("portfolio_holdings_json")
     }
 
     /**
@@ -133,6 +137,8 @@ class PreferencesRepository(
         val showSupportCard = prefs[Keys.SHOW_SUPPORT_CARD] ?: false
         val comparisonAssetIds = prefs[Keys.COMPARISON_ASSET_IDS] ?: AppPreferences.DEFAULT_COMPARISON_ASSET_IDS
         val dataSaverMode = DataSaverMode.fromStored(prefs[Keys.DATA_SAVER_MODE])
+        val hideUnpricedCategories = prefs[Keys.HIDE_UNPRICED_CATEGORIES] ?: false
+        val widgetInstanceAssets = decodeWidgetInstanceAssets(prefs[Keys.WIDGET_INSTANCE_ASSETS_JSON])
 
         AppPreferences(
             themeMode = theme,
@@ -151,8 +157,19 @@ class PreferencesRepository(
             dismissedUpdateTag = dismissedUpdateTag,
             showSupportCard = showSupportCard,
             comparisonAssetIds = comparisonAssetIds,
-            dataSaverMode = dataSaverMode
+            dataSaverMode = dataSaverMode,
+            hideUnpricedCategories = hideUnpricedCategories,
+            widgetInstanceAssets = widgetInstanceAssets
         )
+    }
+
+    private fun decodeWidgetInstanceAssets(raw: String?): Map<Int, List<String>> {
+        if (raw.isNullOrBlank()) return emptyMap()
+        return runCatching {
+            json.decodeFromString<Map<Int, List<String>>>(raw)
+                .mapValues { (_, list) -> list.map { it.trim() }.filter { it.isNotEmpty() }.distinct() }
+                .filterKeys { it > 0 }
+        }.getOrDefault(emptyMap())
     }
 
     val remoteConfigFlow: Flow<RemoteAppConfig> = safeDataFlow
@@ -276,6 +293,78 @@ class PreferencesRepository(
     suspend fun savePriceAlerts(alerts: List<PriceAlert>) {
         val encoded = json.encodeToString(alerts)
         dataStore.edit { it[Keys.PRICE_ALERTS_JSON] = encoded }
+    }
+
+    suspend fun setHideUnpricedCategories(enabled: Boolean) {
+        dataStore.edit { it[Keys.HIDE_UNPRICED_CATEGORIES] = enabled }
+    }
+
+    suspend fun setWidgetInstanceAssets(appWidgetId: Int, assetIds: List<String>) {
+        if (appWidgetId <= 0) return
+        val cleanIds = assetIds.map { it.trim() }.filter { it.isNotEmpty() }.distinct()
+        dataStore.edit { prefs ->
+            val current = decodeWidgetInstanceAssets(prefs[Keys.WIDGET_INSTANCE_ASSETS_JSON]).toMutableMap()
+            if (cleanIds.isEmpty()) {
+                current.remove(appWidgetId)
+            } else {
+                current[appWidgetId] = cleanIds
+            }
+            if (current.isEmpty()) {
+                prefs.remove(Keys.WIDGET_INSTANCE_ASSETS_JSON)
+            } else {
+                prefs[Keys.WIDGET_INSTANCE_ASSETS_JSON] = json.encodeToString(current)
+            }
+        }
+    }
+
+    suspend fun clearWidgetInstanceAssets(appWidgetId: Int) {
+        if (appWidgetId <= 0) return
+        dataStore.edit { prefs ->
+            val current = decodeWidgetInstanceAssets(prefs[Keys.WIDGET_INSTANCE_ASSETS_JSON]).toMutableMap()
+            if (current.remove(appWidgetId) != null) {
+                if (current.isEmpty()) {
+                    prefs.remove(Keys.WIDGET_INSTANCE_ASSETS_JSON)
+                } else {
+                    prefs[Keys.WIDGET_INSTANCE_ASSETS_JSON] = json.encodeToString(current)
+                }
+            }
+        }
+    }
+
+    suspend fun removeDeletedWidgetIds(deletedIds: IntArray) {
+        if (deletedIds.isEmpty()) return
+        val removed = deletedIds.toSet()
+        dataStore.edit { prefs ->
+            val current = decodeWidgetInstanceAssets(prefs[Keys.WIDGET_INSTANCE_ASSETS_JSON])
+            if (current.keys.none { it in removed }) return@edit
+            val filtered = current.filterKeys { it !in removed }
+            if (filtered.isEmpty()) {
+                prefs.remove(Keys.WIDGET_INSTANCE_ASSETS_JSON)
+            } else {
+                prefs[Keys.WIDGET_INSTANCE_ASSETS_JSON] = json.encodeToString(filtered)
+            }
+        }
+    }
+
+    val portfolioHoldingsFlow: Flow<List<PortfolioHolding>> = safeDataFlow
+        .map { prefs -> prefs[Keys.PORTFOLIO_HOLDINGS_JSON] }
+        .distinctUntilChanged()
+        .map { raw -> decodePortfolioHoldings(raw) }
+
+    private fun decodePortfolioHoldings(raw: String?): List<PortfolioHolding> {
+        if (raw.isNullOrBlank()) return emptyList()
+        return runCatching { json.decodeFromString<List<PortfolioHolding>>(raw) }
+            .getOrDefault(emptyList())
+            .filter { it.id.isNotBlank() && it.assetId.isNotBlank() && it.quantity.isFinite() && it.quantity > 0.0 }
+    }
+
+    suspend fun getPortfolioHoldings(): List<PortfolioHolding> =
+        runCatching { portfolioHoldingsFlow.first() }.getOrDefault(emptyList())
+
+    suspend fun savePortfolioHoldings(holdings: List<PortfolioHolding>) {
+        val clean = holdings.filter { it.id.isNotBlank() && it.assetId.isNotBlank() && it.quantity.isFinite() && it.quantity > 0.0 }
+        val encoded = json.encodeToString(clean)
+        dataStore.edit { it[Keys.PORTFOLIO_HOLDINGS_JSON] = encoded }
     }
 
     /**
