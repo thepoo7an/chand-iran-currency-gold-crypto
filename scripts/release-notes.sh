@@ -11,6 +11,7 @@
 # Inputs (env, all optional):
 #   CURRENT_TAG            tag being released (`v1.3.1` / `build-91`); defaults to GITHUB_REF_NAME on tags
 #   PUBLISH_OFFICIAL       "true" when this run publishes a signed official release
+#   PUBLISH_PRERELEASE     "true" when this run publishes a signed release candidate (prerelease=true)
 #   PUBLISH_TEST           "true" when this run publishes an ephemeral test pre-release
 #   RELEASE_SIGNING_READY  "true" when the real signing key was used
 #   REPO_SLUG              owner/name, used only to name the APK files (defaults to github.repository)
@@ -41,7 +42,7 @@ previous_official_tag() {
     [ -n "$tag" ] || continue
     [ "$tag" = "$CURRENT_TAG" ] && continue
     case "$tag" in
-      test-build-*) continue ;;
+      test-build-*|rc-build-*) continue ;;
       v*|build-*) printf '%s\n' "$tag"; return 0 ;;
     esac
   done < <(git tag --list --sort=-creatordate)
@@ -55,12 +56,18 @@ if [ "${PUBLISH_OFFICIAL:-false}" = "true" ] && [ "${RELEASE_SIGNING_READY:-fals
   echo "- **Most modern Android phones (\`arm64-v8a\`):** \`Nerkhnama-arm64-v8a-release.apk\` *(Recommended / پیشنهادی)*"
   echo "- **Older 32-bit devices (\`armeabi-v7a\`):** \`Nerkhnama-armeabi-v7a-release.apk\`"
   echo "- **Universal (all CPUs):** \`Nerkhnama-universal-release.apk\`"
+elif [ "${PUBLISH_PRERELEASE:-false}" = "true" ] && [ "${RELEASE_SIGNING_READY:-false}" = "true" ]; then
+  echo "⚠️ **Pre-release / پیش‌انتشار — release candidate, not an official release.** It is signed with the same release key as the official builds, so it installs over the previous version as a normal update. Because it is published with \`prerelease: true\` and without \`chand-update-metadata.json\`, \`releases/latest\` and the in-app updater never offer it. / این نسخه با همان کلید رسمی امضا شده و روی نسخهٔ نصب‌شده به‌شکل به‌روزرسانی می‌نشیند، اما به‌روزرسان داخل برنامه آن را پیشنهاد نمی‌دهد."
+  echo ""
+  echo "- **Most modern Android phones (\`arm64-v8a\`):** \`Nerkhnama-arm64-v8a-release.apk\` *(Recommended / پیشنهادی)*"
+  echo "- **Older 32-bit devices (\`armeabi-v7a\`):** \`Nerkhnama-armeabi-v7a-release.apk\`"
+  echo "- **Universal (all CPUs):** \`Nerkhnama-universal-release.apk\`"
 elif [ "${PUBLISH_TEST:-false}" = "true" ]; then
   echo "⚠️ **Test Pre-Release (Ephemeral Signing):** release signing secrets (\`KEYSTORE_BASE64\`, \`STORE_PASSWORD\`, \`KEY_PASSWORD\`) are not set, so this pre-release is signed with a throwaway key. If you already have an older APK installed, uninstall it before installing this test build."
 else
   echo "📦 **Build only — این اجرا هیچ Release منتشر نکرد / this run published no GitHub Release.**"
   echo ""
-  echo "Publishing is manual: run **Actions → Build & Release Android APKs → Run workflow** with \`publish=true\` and \`channel=official\` (signed), or push a \`v*\` tag. The APKs and \`chand-update-metadata.json\` are attached to this run as artifacts."
+  echo "Publishing is manual: run **Actions → Build & Release Android APKs → Run workflow** with \`publish=true\` and \`channel=official\` (signed), \`channel=prerelease\` (signed release candidate), or push a \`v*\` tag. The APKs and \`chand-update-metadata.json\` are attached to this run as artifacts."
 fi
 echo ""
 

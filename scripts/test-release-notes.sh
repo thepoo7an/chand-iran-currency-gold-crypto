@@ -68,6 +68,15 @@ OUT="$(run_notes build-91 PUBLISH_TEST=true)"
 printf '%s\n' "$OUT" | grep -q 'Test Pre-Release' || fail "a test pre-release says so: $OUT"
 pass "test pre-release carries the ephemeral-signing warning"
 
+# 4a. A signed pre-release: says it is one, lists the APKs, and never claims the build-only path.
+OUT="$(run_notes rc-build-111 PUBLISH_PRERELEASE=true RELEASE_SIGNING_READY=true)"
+printf '%s\n' "$OUT" | grep -q 'release candidate, not an official release' \
+  || fail "a signed pre-release says it is not an official release: $OUT"
+printf '%s\n' "$OUT" | grep -q 'arm64-v8a' || fail "a signed pre-release lists the APK names: $OUT"
+printf '%s\n' "$OUT" | grep -q 'Build only' && fail "a signed pre-release must not print the build-only notice: $OUT"
+printf '%s\n' "$OUT" | grep -q 'Test Pre-Release' && fail "a signed pre-release must not claim ephemeral signing: $OUT"
+pass "signed pre-release carries the release-candidate warning and the APK names"
+
 OUT="$(run_notes build-91)"
 printf '%s\n' "$OUT" | grep -q 'Build only' || fail "a build-only run says it published nothing: $OUT"
 pass "build-only run publishes nothing and says so"
@@ -86,6 +95,15 @@ rm -f "$WORK/docs/release-highlights/1.4.0.md"
 OUT="$(run_notes build-91)"
 printf '%s\n' "$OUT" | grep -q "What's new" && fail "no highlight file, no heading: $OUT"
 pass "a version's highlight file is printed above the commit list, and only when it exists"
+
+# 4c. An `rc-build-*` tag is never the release base either: the candidate is built on top of the last
+# official tag, exactly like the final release will be.
+GIT_COMMITTER_DATE="2026-11-10T10:00:00Z" git -C "$WORK" tag rc-build-111
+OUT="$(run_notes rc-build-112)"
+printf '%s\n' "$OUT" | grep -q 'Changes since `build-90`' \
+  || fail "expected the newest official tag as the base, not the rc: $OUT"
+printf '%s\n' "$OUT" | grep -q 'Changes since `rc-build' && fail "an rc tag must never be the base: $OUT"
+pass "an rc-build-* tag is never used as the release base"
 
 # 5. No official tag at all: falls back to recent commits, still without a pre-release base.
 git -C "$WORK" tag -d build-89 build-90 v1.3.0 >/dev/null

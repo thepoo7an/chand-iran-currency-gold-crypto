@@ -31,25 +31,27 @@ read_value() {
 }
 
 assert_case() {
-  local label="$1" expected_official="$2" expected_test="$3"
+  local label="$1" expected_official="$2" expected_test="$3" expected_prerelease="${4:-false}"
   CASES=$((CASES + 1))
   if [ "$RUN_STATUS" -ne 0 ]; then
     echo "FAIL [$label]: expected success, policy exited $RUN_STATUS" >&2
     echo "$RUN_OUTPUT" >&2
     exit 1
   fi
-  local actual_official actual_test
+  local actual_official actual_test actual_prerelease
   actual_official="$(read_value PUBLISH_OFFICIAL)"
   actual_test="$(read_value PUBLISH_TEST)"
-  if [ "$actual_official" != "$expected_official" ] || [ "$actual_test" != "$expected_test" ]; then
-    echo "FAIL [$label]: expected official=$expected_official test=$expected_test, got official=$actual_official test=$actual_test" >&2
+  actual_prerelease="$(read_value PUBLISH_PRERELEASE)"
+  if [ "$actual_official" != "$expected_official" ] || [ "$actual_test" != "$expected_test" ] ||
+    [ "$actual_prerelease" != "$expected_prerelease" ]; then
+    echo "FAIL [$label]: expected official=$expected_official prerelease=$expected_prerelease test=$expected_test, got official=$actual_official prerelease=$actual_prerelease test=$actual_test" >&2
     exit 1
   fi
   if [ -z "$(read_value PUBLISH_POLICY_REASON)" ]; then
     echo "FAIL [$label]: policy produced no reason" >&2
     exit 1
   fi
-  echo "ok   [$label] official=$actual_official test=$actual_test"
+  echo "ok   [$label] official=$actual_official prerelease=$actual_prerelease test=$actual_test"
 }
 
 assert_refused() {
@@ -64,7 +66,9 @@ assert_refused() {
     echo "$RUN_OUTPUT" >&2
     exit 1
   fi
-  if [ -n "$(read_value PUBLISH_OFFICIAL 2>/dev/null || true)" ]; then
+  if [ -n "$(read_value PUBLISH_OFFICIAL 2>/dev/null || true)" ] ||
+    [ -n "$(read_value PUBLISH_PRERELEASE 2>/dev/null || true)" ] ||
+    [ -n "$(read_value PUBLISH_TEST 2>/dev/null || true)" ]; then
     echo "FAIL [$label]: refusing run still exported publish flags" >&2
     exit 1
   fi
@@ -106,6 +110,28 @@ assert_case 'uppercase TRUE is still an explicit request' true false
 
 run_policy workflow_dispatch refs/heads/main true test
 assert_case 'manual test pre-release is separate from official' false true
+
+# --- the signed pre-release channel: same key as official, but never "the" release --------------------
+run_policy workflow_dispatch refs/heads/main true prerelease
+assert_case 'manual signed pre-release from main' false false true
+
+run_policy workflow_dispatch refs/heads/master true prerelease
+assert_case 'manual signed pre-release from master' false false true
+
+run_policy workflow_dispatch refs/tags/v1.0.43 true prerelease
+assert_case 'manual signed pre-release from a v* tag' false false true
+
+run_policy workflow_dispatch refs/heads/main true PRERELEASE
+assert_case 'the channel name is case-insensitive' false false true
+
+run_policy workflow_dispatch refs/heads/main false prerelease
+assert_case 'signed pre-release without publish=true is build only' false false false
+
+run_policy push refs/heads/main false prerelease
+assert_case 'a push never publishes a signed pre-release' false false false
+
+run_policy workflow_dispatch refs/heads/arena/feature true prerelease
+assert_refused 'signed pre-release requested from a feature branch is refused' 'must be requested from main'
 
 # --- anything else publishes nothing ------------------------------------------------------------------
 run_policy pull_request refs/pull/42/merge false ''
@@ -156,9 +182,38 @@ assert_workflow_contains "if: env.PUBLISH_OFFICIAL == 'true' && env.RELEASE_SIGN
 assert_workflow_contains "if: env.PUBLISH_TEST == 'true' && env.RELEASE_SIGNING_READY != 'true'" 'test pre-release gate'
 assert_workflow_absent "inputs.publish == true" 'no event-based publish condition'
 # official publish must be fail-closed on secrets and on the pinned fingerprint
-assert_workflow_contains 'Refusing to publish an official release with an ephemeral key' 'ephemeral key cannot publish officially'
+assert_workflow_contains 'Refusing to publish an official release or a signed pre-release with an ephemeral key' 'ephemeral key cannot publish officially or as a signed pre-release'
 assert_workflow_contains 'CERT_SHA256 is required to publish an official release' 'CERT_SHA256 required for official publish'
 assert_workflow_contains 'CERT_SHA256 is malformed' 'malformed fingerprint is rejected'
 assert_workflow_contains "grep -Eq '^[0-9a-f]{64}$'" 'fingerprint normalised to 64 lowercase hex'
+# the signed pre-release step: gated on the policy, key and fingerprint, marked prerelease, and it must
+# not ship the update manifest that an official release promises to every installed client.
+assert_workflow_contains "if: env.PUBLISH_PRERELEASE == 'true' && env.RELEASE_SIGNING_READY == 'true' && env.RELEASE_CERT_VERIFIED == 'true'" 'signed pre-release gate'
+assert_workflow_contains 'tag_name: rc-build-${{ github.run_number }}' 'signed pre-release tag'
+assert_workflow_contains 'A signed pre-release must be labelled as one' 'release candidate must carry a pre-release suffix'
+
+# Extract just the signed pre-release publish step and check its own body, so a later edit cannot
+# quietly attach the metadata or drop `prerelease: true`.
+PRERELEASE_STEP="$(
+  awk '/name: Publish signed pre-release APKs/{flag=1} flag && /^      - name:/ && !/Publish signed pre-release APKs/{flag=0} flag' "$WORKFLOW"
+)"
+CASES=$((CASES + 1))
+if [ -z "$PRERELEASE_STEP" ]; then
+  echo "FAIL [workflow guards/signed pre-release step]: step not found in release-apk.yml" >&2
+  exit 1
+fi
+echo "ok   [workflow guards/signed pre-release step]"
+CASES=$((CASES + 1))
+if ! printf '%s\n' "$PRERELEASE_STEP" | grep -q 'prerelease: true'; then
+  echo "FAIL [workflow guards/signed pre-release is marked prerelease]: missing 'prerelease: true'" >&2
+  exit 1
+fi
+echo "ok   [workflow guards/signed pre-release is marked prerelease]"
+CASES=$((CASES + 1))
+if printf '%s\n' "$PRERELEASE_STEP" | grep -q 'chand-update-metadata.json'; then
+  echo "FAIL [workflow guards/signed pre-release withholds the update manifest]: chand-update-metadata.json must not be attached" >&2
+  exit 1
+fi
+echo "ok   [workflow guards/signed pre-release withholds the update manifest]"
 
 echo "all $CASES publish-policy checks passed"

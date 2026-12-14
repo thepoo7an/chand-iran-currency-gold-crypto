@@ -11,9 +11,16 @@
 #     missing or mismatched the run fails and nothing is published.
 #   * workflow_dispatch with publish=true, channel=official -> OFFICIAL RELEASE, but only when dispatched
 #     on main, master or a `v*` tag; the same secrets + fingerprint requirements apply.
+#   * workflow_dispatch with publish=true, channel=prerelease -> SIGNED PRE-RELEASE: the same release key
+#     and the same pinned CERT_SHA256 as an official release, published with prerelease=true under the tag
+#     `rc-build-<run>` and deliberately WITHOUT `chand-update-metadata.json`. `releases/latest` (and so the
+#     in-app updater, which rejects pre-releases) never points at it, so a release candidate can be tested
+#     without becoming the version users are offered. `version.txt` must carry a semver pre-release suffix
+#     (`1.6.0-rc.1`), otherwise the run is refused rather than publishing a candidate that claims to be final.
 #   * workflow_dispatch with publish=true, channel=test     -> TEST PRE-RELEASE signed with an ephemeral
 #     key (tag `test-build-<run>`, prerelease=true). This is the only path that may use an ephemeral key,
-#     and it is refused when the real signing secrets are configured (use channel=official instead).
+#     and it is refused when the real signing secrets are configured (use channel=official or
+#     channel=prerelease instead).
 #
 # `publish` defaults to false, so clicking "Run workflow" builds without publishing.
 name: Build & Release Android APKs
@@ -38,12 +45,13 @@ on:
         type: boolean
         default: false
       channel:
-        description: 'Publish channel when publish=true: official (signed) or test (ephemeral pre-release)'
+        description: 'Publish channel when publish=true: official (signed) / prerelease (signed, prerelease=true) / test (ephemeral pre-release)'
         required: false
         type: choice
         default: official
         options:
           - official
+          - prerelease
           - test
 
 permissions:
@@ -93,6 +101,7 @@ jobs:
             echo ""
             echo "\`\`\`"
             echo "official publish: $PUBLISH_OFFICIAL"
+            echo "signed pre-release: $PUBLISH_PRERELEASE"
             echo "test pre-release: $PUBLISH_TEST"
             echo "reason: $PUBLISH_POLICY_REASON"
             echo "\`\`\`"
@@ -284,15 +293,17 @@ jobs:
             fi
             rm -f "$VERIFY_P12"
             if [ "${PUBLISH_TEST:-false}" = "true" ]; then
-              echo "::error::Release signing secrets are configured, so this run must not publish an ephemeral test pre-release. Use publish=true with channel=official."
+              echo "::error::Release signing secrets are configured, so this run must not publish an ephemeral test pre-release. Use publish=true with channel=official (or channel=prerelease for a signed release candidate)."
               exit 1
             fi
             write_signing_env "$KEYSTORE_FILE" "$SECRET_STORE_PASSWORD" "$EFFECTIVE_KEY_PASSWORD"
             echo "RELEASE_SIGNING_READY=true" >> "$GITHUB_ENV"
-          elif [ "${PUBLISH_OFFICIAL:-false}" = "true" ]; then
-            # Any official publish (tag push or manual channel=official) must be signed with the release
-            # key. There is no downgrade path: failing here is the whole point.
-            echo "::error::Missing release signing secrets:$MISSING_SECRETS. Refusing to publish an official release with an ephemeral key (ref: $GITHUB_REF_INPUT)."
+          elif [ "${PUBLISH_OFFICIAL:-false}" = "true" ] || [ "${PUBLISH_PRERELEASE:-false}" = "true" ]; then
+            # Any official or signed-pre-release publish (tag push, manual channel=official, manual
+            # channel=prerelease) must be signed with the release key. There is no downgrade path:
+            # failing here is the whole point - an ephemeral key would make the pre-release
+            # un-installable over the previous signed build.
+            echo "::error::Missing release signing secrets:$MISSING_SECRETS. Refusing to publish an official release or a signed pre-release with an ephemeral key (ref: $GITHUB_REF_INPUT)."
             exit 1
           else
             if [ "${PUBLISH_TEST:-false}" = "true" ]; then
@@ -397,7 +408,12 @@ jobs:
           echo "Verifying debug APK signature: dist/Nerkhnama-debug.apk"
           "$BUILD_TOOLS_DIR/apksigner" verify --print-certs dist/Nerkhnama-debug.apk
 
+          # A signed pre-release is published with the release key, so it needs the pinned fingerprint
+          # just as much as an official release does.
           OFFICIAL_PUBLISH="${PUBLISH_OFFICIAL:-false}"
+          if [ "${PUBLISH_PRERELEASE:-false}" = "true" ]; then
+            OFFICIAL_PUBLISH="true"
+          fi
           # CERT_SHA256 is normalised (lower-case, no colons or spaces) and must be a full SHA-256 digest.
           EXPECTED_SHA="$(printf '%s' "${CERT_SHA256:-}" | tr '[:upper:]' '[:lower:]' | tr -d ':[:space:]')"
           EXPECTED_VALID="false"
@@ -683,9 +699,10 @@ jobs:
       # baseline is always the newest **official** tag, never a `test-build-*` pre-release.
       - name: Generate GitHub Release notes with commit range
         env:
-          CURRENT_TAG: ${{ startsWith(github.ref, 'refs/tags/v') && github.ref_name || format('build-{0}', github.run_number) }}
+          CURRENT_TAG: ${{ startsWith(github.ref, 'refs/tags/v') && github.ref_name || (env.PUBLISH_PRERELEASE == 'true' && format('rc-build-{0}', github.run_number) || format('build-{0}', github.run_number)) }}
           RELEASE_SIGNING_READY: ${{ env.RELEASE_SIGNING_READY }}
           PUBLISH_OFFICIAL: ${{ env.PUBLISH_OFFICIAL }}
+          PUBLISH_PRERELEASE: ${{ env.PUBLISH_PRERELEASE }}
           PUBLISH_TEST: ${{ env.PUBLISH_TEST }}
         run: |
           set -euo pipefail
@@ -696,19 +713,32 @@ jobs:
       # *and* the artifacts are what that channel promises. A build-only run falls through to here and
       # publishes nothing.
       - name: Assert publish preconditions
-        if: env.PUBLISH_OFFICIAL == 'true' || env.PUBLISH_TEST == 'true'
+        if: env.PUBLISH_OFFICIAL == 'true' || env.PUBLISH_PRERELEASE == 'true' || env.PUBLISH_TEST == 'true'
         run: |
-          echo "Publishing: official=$PUBLISH_OFFICIAL test=$PUBLISH_TEST ($PUBLISH_POLICY_REASON)"
-          if [ "$PUBLISH_OFFICIAL" = "true" ]; then
+          echo "Publishing: official=$PUBLISH_OFFICIAL prerelease=$PUBLISH_PRERELEASE test=$PUBLISH_TEST ($PUBLISH_POLICY_REASON)"
+          if [ "$PUBLISH_OFFICIAL" = "true" ] || [ "${PUBLISH_PRERELEASE:-false}" = "true" ]; then
             if [ "${RELEASE_SIGNING_READY:-false}" != "true" ]; then
-              echo "::error::An official release requires the release signing secrets; refusing to publish."
+              echo "::error::A signed release requires the release signing secrets; refusing to publish."
               exit 1
             fi
             if [ "${RELEASE_CERT_VERIFIED:-false}" != "true" ]; then
-              echo "::error::An official release requires a signer fingerprint verified against CERT_SHA256; refusing to publish."
+              echo "::error::A signed release requires a signer fingerprint verified against CERT_SHA256; refusing to publish."
               exit 1
             fi
-          else
+          fi
+          if [ "${PUBLISH_PRERELEASE:-false}" = "true" ]; then
+            # A release candidate must say so in its versionName: shipping `1.6.0` as a pre-release would
+            # put a name in the wild that the final 1.6.0 later shares, which is the exact ambiguity the
+            # versionCode alone cannot resolve for a human reading a store listing or a bug report.
+            case "${VERSION_NAME:-}" in
+              *-*) ;;
+              *)
+                echo "::error::A signed pre-release must be labelled as one: version.txt has '${VERSION_NAME:-<empty>}', which carries no semver pre-release suffix (expected something like 1.6.0-rc.1). Refusing to publish."
+                exit 1
+                ;;
+            esac
+          fi
+          if [ "${PUBLISH_TEST:-false}" = "true" ]; then
             if [ "${RELEASE_SIGNING_READY:-false}" = "true" ]; then
               echo "::error::This run is signed with the release key, so it must not be published as a test pre-release."
               exit 1
@@ -730,6 +760,25 @@ jobs:
             dist/Nerkhnama-arm64-v8a-release.apk
             dist/Nerkhnama-armeabi-v7a-release.apk
             dist/chand-update-metadata.json
+          generate_release_notes: true
+
+      # A release candidate: the same signed APKs as an official release, marked `prerelease: true` so
+      # `releases/latest` keeps pointing at the last official release and the in-app updater (which
+      # rejects pre-releases) never offers it. `chand-update-metadata.json` is withheld on purpose: an
+      # update manifest is a promise to every installed client, and a candidate must not make one.
+      - name: Publish signed pre-release APKs to GitHub Release (Signed, prerelease)
+        if: env.PUBLISH_PRERELEASE == 'true' && env.RELEASE_SIGNING_READY == 'true' && env.RELEASE_CERT_VERIFIED == 'true'
+        uses: softprops/action-gh-release@v3
+        with:
+          tag_name: rc-build-${{ github.run_number }}
+          target_commitish: ${{ github.sha }}
+          name: Nerkhnama v${{ env.VERSION_NAME }} (Build ${{ env.VERSION_CODE }}) — Pre-release
+          prerelease: true
+          body_path: dist/release-notes.md
+          files: |
+            dist/Nerkhnama-universal-release.apk
+            dist/Nerkhnama-arm64-v8a-release.apk
+            dist/Nerkhnama-armeabi-v7a-release.apk
           generate_release_notes: true
 
       - name: Publish test pre-release APKs to GitHub Release (Ephemeral Signing)

@@ -48,3 +48,11 @@ None of these jobs use repository secrets or publish anything.
   path, are published as pre-releases (`test-build-<run>`), and cannot upgrade a properly signed
   install. Official releases are fail-closed: they require the release signing secrets and a pinned
   `CERT_SHA256` fingerprint, and a push to `main`/`master` never publishes (`scripts/resolve-publish-policy.sh`).
+- **Signed release candidates** (`publish=true, channel=prerelease`) use the *same* release key and the
+  same `CERT_SHA256` verification as an official release, which is intentional: a candidate must be
+  installable over the installed signed build so testers keep their data. What keeps it from becoming
+  "the" release is the rest of the contract - `prerelease: true`, a `rc-build-<run>` tag,
+  `chand-update-metadata.json` withheld, a required semver pre-release suffix in `version.txt`, and
+  `releases/latest` (the only thing the in-app updater reads, and it rejects pre-releases) left
+  pointing at the last official release. The release key is therefore never used to sign a build that
+  claims a version name it does not own.

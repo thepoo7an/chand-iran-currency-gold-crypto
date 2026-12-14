@@ -291,6 +291,7 @@ CERT_SHA256=<your_release_cert_sha256> \
 | push به یک شاخه (از جمله `main` / `master`) و هر رویداد دیگر | **فقط build**: APKها و `chand-update-metadata.json` به‌عنوان artifact همان اجرا ذخیره می‌شوند و چیزی منتشر نمی‌شود |
 | push تگ `v*` | **انتشار رسمی** |
 | Run workflow با `publish=true` و `channel=official` (فقط از `main`/`master` یا تگ `v*`) | **انتشار رسمی** |
+| Run workflow با `publish=true` و `channel=prerelease` (فقط از `main`/`master` یا تگ `v*`) | **پیش‌انتشار امضاشده** (`prerelease: true`، تگ `rc-build-<run>`، بدون `chand-update-metadata.json`) — برای تست یک نسخهٔ کاندید پیش از تگ‌زدن؛ `releases/latest` و به‌روزرسان داخل برنامه آن را نمی‌بینند و `version.txt` باید پسوند پیش‌انتشار داشته باشد (`1.6.0-rc.1`) وگرنه اجرا رد می‌شود |
 | Run workflow با `publish=true` و `channel=test` | **pre-release تستی** با کلید موقت (تگ `test-build-<run>`) |
 
 پیش‌نیازهای انتشار رسمی (اگر یکی نباشد، job شکست می‌خورد و چیزی منتشر نمی‌شود):

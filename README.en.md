@@ -291,6 +291,7 @@ Publishing to GitHub Releases is **manual and explicit** (`scripts/resolve-publi
 | Push to any branch (including `main`/`master`) or PR | **Build only**: APKs and metadata saved as workflow artifacts; nothing published |
 | Push of a `v*` tag | **Official release** |
 | Manual workflow dispatch with `publish=true` & `channel=official` (`main`/`master` or `v*`) | **Official release** |
+| Manual workflow dispatch with `publish=true` & `channel=prerelease` (`main`/`master` or `v*`) | **Signed pre-release**: same key and pinned fingerprint as an official release, published with `prerelease: true` under `rc-build-<run>` and deliberately without `chand-update-metadata.json`, so `releases/latest` and the in-app updater never offer it. `version.txt` must carry a pre-release suffix (`1.6.0-rc.1`) or the run is refused. |
 | Manual workflow dispatch with `publish=true` & `channel=test` | **Test pre-release** with ephemeral key (`test-build-<run>`) |
 
 Official release requirements (hard-checked before publishing):
