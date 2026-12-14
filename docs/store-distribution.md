@@ -52,12 +52,19 @@ Myket is a manual step, by design.
 
 1. **Release from `main` first.** Cut the GitHub release as usual (`release-apk.yml`). The workflow
    computes the version with `scripts/compute-version.sh`: the **versionCode** is the CI run number
-   (plus the `VERSION_CODE_OFFSET` repository variable) and the commit is tagged `build-<run>` (the
-   run number); the **versionName** is the semver committed in `version.txt` (validated by the
-   script). The store
+   (plus the `VERSION_CODE_OFFSET` repository variable) and the **versionName** is the semver committed
+   in `version.txt` (validated by the script). The release tag is `v<versionName>` when you push a
+   `v*` tag (the documented path) or `build-<run>` when you publish by hand with
+     `publish=true, channel=official`. The store
    upload reuses that commit and that exact version, so the two channels never disagree about which
    build is newer. Android, both stores and the in-app updater order builds by versionCode only; the
    versionName is display text and may stay the same across builds.
+
+   > **Never upload an artifact from a pre-release run.** `channel=prerelease` publishes a
+   > `rc-build-<run>` pre-release for testers; its `nerkhnama-store-release` has a *later* run number
+   > than the official release, so putting it on the store would make store users newer than the
+   > GitHub build and they could no longer install the official APK over it. An ordinary `main` push
+   > has the same problem for the same reason: the artifact is for testing, not for the store.
 
    > Bump `version.txt` (e.g. `1.1.0` → `1.2.0`) in a commit on `main` before a user-facing release.
 2. **Take the store APK from that same run.** The release run builds and uploads it already:
@@ -103,3 +110,15 @@ Myket is a manual step, by design.
 
 What the store build does not change: the live config (`chand-live-config.json`, ECDSA-signed)
 is fetched by both flavors, and `chand-update-metadata.json` is only read by the github flavor.
+
+## Which run to take the store APK from
+
+| Run | Its `nerkhnama-store-release` | Use it for the store? |
+| --- | --- | --- |
+| push to `main` (build only) | versionCode = that run number | **No** — newer than the release, and nothing is published for it |
+| `channel=prerelease` (`rc-build-<run>`) | versionCode = that run number | **No** — it is a release candidate |
+| `v*` tag push or `channel=official` | versionCode = the release's versionCode | **Yes** — this is the one |
+
+Check it before uploading: the versionCode in the store APK must equal the versionCode of the GitHub
+release you are mirroring (visible in `chand-update-metadata.json` on that release, or in
+`aapt2 dump badging`).

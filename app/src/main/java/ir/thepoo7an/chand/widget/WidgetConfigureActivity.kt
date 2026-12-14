@@ -85,8 +85,23 @@ internal data class WidgetConfigureProfile(
 
 class WidgetConfigureActivity : ComponentActivity() {
 
+    /**
+     * The provider class of the placed widget that owns [appWidgetId], or null when this app owns no such
+     * widget. Used instead of trusting an Intent extra: the caller of an exported activity is unknown, but
+     * [AppWidgetManager.getAppWidgetInfo] is the platform's own answer.
+     */
+    private fun ownedWidgetProviderClass(appWidgetId: Int): String? {
+        if (appWidgetId == AppWidgetManager.INVALID_APPWIDGET_ID) return null
+        val providerClass = runCatching {
+            AppWidgetManager.getInstance(applicationContext)
+                .getAppWidgetInfo(appWidgetId)
+                ?.provider
+                ?.className
+        }.getOrNull() ?: return null
+        return providerClass.takeIf { name -> WidgetBindings.all.any { it.receiverClass.name == name } }
+    }
+
     companion object {
-        const val EXTRA_RECEIVER_CLASS = "ir.thepoo7an.chand.widget.EXTRA_RECEIVER_CLASS"
 
         internal fun resolveProfile(receiverClassName: String?): WidgetConfigureProfile = when (receiverClassName) {
             ChandSingleWidgetReceiver::class.java.name -> WidgetConfigureProfile(
@@ -113,11 +128,31 @@ class WidgetConfigureActivity : ComponentActivity() {
                 titleFa = "تنظیم ویجت لاک‌اسکرین",
                 titleEn = "Lock Screen Widget"
             )
-            else -> WidgetConfigureProfile(
+            ChandSamsungWideRowWidgetReceiver::class.java.name -> WidgetConfigureProfile(
+                maxSelection = 3,
+                cryptoOnly = false,
+                titleFa = "تنظیم نوار تمام‌عرض",
+                titleEn = "Full-Width Row"
+            )
+            ChandSamsungPanelWidgetReceiver::class.java.name -> WidgetConfigureProfile(
+                maxSelection = 6,
+                cryptoOnly = false,
+                titleFa = "تنظیم پنل تمام‌عرض",
+                titleEn = "Full-Width Panel"
+            )
+            ChandWidgetReceiver::class.java.name -> WidgetConfigureProfile(
                 maxSelection = 8,
                 cryptoOnly = false,
                 titleFa = "تنظیم ویجت فهرست",
                 titleEn = "Watchlist Widget"
+            )
+            // Not a widget this app ships: the caller passed something we do not recognise, so the
+            // narrowest useful profile is used and nothing else about it is trusted.
+            else -> WidgetConfigureProfile(
+                maxSelection = 1,
+                cryptoOnly = false,
+                titleFa = "تنظیم ویجت",
+                titleEn = "Widget"
             )
         }
     }
@@ -138,10 +173,15 @@ class WidgetConfigureActivity : ComponentActivity() {
 
         val appContext = applicationContext
         val prefsRepo = PreferencesRepository(appContext)
-        val managerClass = runCatching {
-            AppWidgetManager.getInstance(appContext).getAppWidgetInfo(appWidgetId)?.provider?.className
-        }.getOrNull()
-        val receiverClassName = managerClass ?: intent.getStringExtra(EXTRA_RECEIVER_CLASS)
+        // This activity has to be exported for the launcher to start it, so the only trustworthy answer
+        // to "which widget is this?" comes from the platform: a bound widget always has an info record,
+        // so a missing one (or one belonging to another app) means the id was invented and nothing is
+        // written, updated or remembered for it.
+        val receiverClassName = ownedWidgetProviderClass(appWidgetId)
+        if (receiverClassName == null) {
+            finish()
+            return
+        }
         val profile = resolveProfile(receiverClassName)
 
         setContent {

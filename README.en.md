@@ -6,7 +6,7 @@
 
 **Dollar, currency, gold, coin, crude oil and crypto rates in Toman — no ads, open source, and a clear source for every price**
 <br/>
-Built with **Kotlin**, **Jetpack Compose** and **Jetpack Glance** • Black **AMOLED** theme • **Jalali (Persian)** calendar • 5 widgets (home screen and lock screen)
+Built with **Kotlin**, **Jetpack Compose** and **Jetpack Glance** • Black **AMOLED** theme • **Jalali (Persian)** calendar • 7 widgets (home screen, lock screen and two full-width sizes)
 
 [فارسی](README.md) • **English**
 
@@ -198,12 +198,16 @@ All screenshots below were captured directly from **v1.5.0** UI & widgets in the
 - Checked every **15 minutes** in the background when connected (at most hourly in Data Saver mode) and after every successful foreground fetch.
 - Hysteresis prevents alert spam by firing once per crossing until price returns inside range; includes manual re-arm and a **test notification**.
 
-### 🧩 5. Five Jetpack Glance widgets
+### 🧩 5. Seven Jetpack Glance widgets
 1. **Single rate (default `2×2`):** configurable hero asset in Settings with adaptive typography (`SizeMode.Exact` + `WidgetHeroMetrics` supporting `fontScale` up to `1.3` without clipping).
 2. **`2×1` Ticker:** hero asset, `USDT`, and `GOLD_18K` (switches responsively when resized taller).
 3. **Watchlist `4×2`:** pinned/favorite assets with daily change chips, inline mini sparklines, and freshness status.
 4. **Crypto `2×2`:** `BTC`, `ETH` and `USDT`.
 5. **Lock screen (transparent, Nothing OS-inspired):** dollar plus two other assets without background card; declares `keyguard` category on Android 12+ (`API 31+`) and falls back cleanly as a home widget on earlier versions.
+6. **Full-width `5×1` row (five-column home screens):** three rates on one full-width strip. `minWidth` is 320dp (the Android formula for five cells) and `minResizeWidth` is explicit, so launchers that measure from `minWidth`/`minHeight` place it at the right width and keep it resizable.
+7. **Full-width `5×2` panel (five-column home screens):** up to six assets across the whole screen width.
+
+> **Samsung / One UI Home:** this launcher computes a widget's footprint from `minWidth`/`minHeight` in its own grid (usually 4 or 5 columns, depending on the model and the home screen settings) and often ignores `targetCellWidth`/`height`; without `minResizeWidth`/`height` it also sometimes offers no resize handle at all. That is why all seven widgets now declare an explicit resize floor and why the two full-width sizes exist. See [`docs/widgets.md`](docs/widgets.md).
 
 > **Glass background & battery-friendly sync:** four home widgets support toggling glass translucency (`50%`, `70%` default, `85%`) or following Android 12+ Material You wallpaper colors in solid mode. Widgets refresh via `NetworkCallback` on connectivity return and 15-minute `WorkManager` with a 60-second minimum sync gap across widget receivers.
 
