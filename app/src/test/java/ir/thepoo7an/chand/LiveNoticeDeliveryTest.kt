@@ -58,10 +58,13 @@ class LiveNoticeDeliveryTest {
         org.robolectric.Shadows.shadowOf(app).grantPermissions(android.Manifest.permission.POST_NOTIFICATIONS)
     }
 
-    private fun notificationManager(): ShadowNotificationManager =
-        org.robolectric.Shadows.shadowOf(
-            context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
-        )
+    /** The real service, so channels can be read back through the API the app itself uses. */
+    private fun notificationManager(): NotificationManager =
+        context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+
+    /** The shadow, for the list of what was actually posted. */
+    private fun shadowNotifications(): ShadowNotificationManager =
+        org.robolectric.Shadows.shadowOf(notificationManager())
 
     // ------------------------------------------------------------------ once per notice id
 
@@ -112,7 +115,7 @@ class LiveNoticeDeliveryTest {
         assertFalse(LiveNoticeNotifier.post(context, empty, AppLanguage.FA))
         assertNull(
             "an empty notice must not create a silent notification",
-            notificationManager().allNotifications.firstOrNull()
+            shadowNotifications().allNotifications.firstOrNull()
         )
     }
 
@@ -128,7 +131,7 @@ class LiveNoticeDeliveryTest {
         )
 
         assertTrue("a granted permission must let the notice through", posted)
-        val posted2 = notificationManager().allNotifications
+        val posted2 = shadowNotifications().allNotifications
         assertEquals("one message per notice, never a stack", 1, posted2.size)
         val notification = posted2.single()
         assertEquals("به‌روزرسانی", notification.extras.getCharSequence("android.title")?.toString())
