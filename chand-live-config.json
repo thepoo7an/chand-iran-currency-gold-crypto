@@ -1,10 +1,10 @@
 {
-  "configVersion": 2,
+  "configVersion": 1,
   "minAppVersionCode": 1,
   "maxAppVersionCode": null,
-  "publishedAtIso": "2026-12-15T11:45:00Z",
-  "summaryFa": "پیکربندی آنلاین پایه فعال است؛ حالا یک اطلاعیهٔ زنده هم دارد: از شما می‌خواهیم بگویید در برنامه چه چیزی کم است.",
-  "summaryEn": "Online live configuration active — it now also carries a live notice asking you what the app is missing.",
+  "publishedAtIso": "2026-11-25T06:00:00Z",
+  "summaryFa": "پیکربندی آنلاین پایه فعال است؛ آماده‌ی دریافت آدرس‌های جایگزین، دارایی‌های جدید و اصلاحات لحظه‌ای بدون نیاز به نصب مجدد.",
+  "summaryEn": "Online live configuration active — ready to apply mirror endpoints, new assets, and validation patches without APK reinstall.",
   "endpoints": {
     "tgjuAjaxUrl": "",
     "tgjuTableUrlTemplate": "",
@@ -42,28 +42,12 @@
   "disabledAssetIds": [],
   "assetOverrides": [],
   "extraAssets": [],
-  "liveNotice": {
-    "id": "notice-2026-12-15-feedback",
-    "titleFa": "چه چیزی در نرخ‌نما کم است؟",
-    "titleEn": "What is missing in Nerkhnama?",
-    "bodyFa": "برای نسخهٔ بعدی می‌خواهیم از خودتان بشنویم: بازار یا دارایی‌ای که نیست؟ عددی که به‌نظرتان اشتباه است؟ بخشی که پیداکردنش سخت است؟ هرچه لازم دارید بنویسید — کوتاه یا بلند، فارسی یا انگلیسی. هر پیام خوانده می‌شود و در فهرست کار ما می‌نشیند. ممنون که وقت می‌گذارید.",
-    "bodyEn": "We are planning the next version and want to hear it from you: a market or asset that is missing? A number that looks wrong? A screen that is hard to find your way around? Write anything — short or long, Persian or English. Every message is read and goes on our list. Thank you for the time.",
-    "severity": "INFO",
-    "dismissible": true,
-    "actionLabelFa": "نوشتن پیام",
-    "actionLabelEn": "Write a message",
-    "actionUrl": "https://github.com/thepoo7an/chand-iran-currency-gold-crypto/issues/new?template=feedback.md&title=%5Bfeedback%5D%20"
-  },
+  "liveNotice": null,
   "appliedChanges": [
     {
       "titleFa": "فعال‌سازی همگام‌سازی خودکار منابع و تنظیمات اعتبارسنجی آنلاین",
       "titleEn": "Enabled automatic online sync for API endpoints and market validation rules",
       "category": "CONFIG"
-    },
-    {
-      "titleFa": "انتشار یک اطلاعیهٔ زنده: درخواست بازخورد از کاربران",
-      "titleEn": "Published a live notice asking users for feedback",
-      "category": "NOTICE"
     }
   ],
   "signature": "MEUCIAyHTKS4vXPGR+dQThIsGY8tzSLwBM6IzCuIF5SgyUmkAiEAi+1fp4xcil8gqxDObCTBtJ7X2eJLQcrgq3v+7TjniZI=",
