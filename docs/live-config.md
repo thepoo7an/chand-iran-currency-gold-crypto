@@ -233,3 +233,56 @@ Rollbacks and suppressions are logged through `AppLog` (debug builds) and covere
 - `enableInAppApkUpdates: false` is the kill switch for the self-updater if a release is broken.
 - After editing, verify with a unit test or by running the app in debug and watching logcat
   (`Nerkhnama` tag) — sync failures are logged there in debug builds.
+
+## Reaching every installed user without a new build (live notice)
+
+`liveNotice` is the app's only out-of-band message channel. It is part of the signed config, so publishing a
+message is: edit → **sign** → merge → (purge the CDN cache). No APK, no store review, no server of ours.
+
+### What each installed version does with it
+
+| Version | Banner on the Market screen | OS notification |
+| --- | --- | --- |
+| 1.4.0 – 1.6.0 | **yes** (drawn when the app is opened, dismissal stored per notice `id`) | no |
+| 1.7.0+ (`LiveNoticeCheckWorker`) | yes | **yes** — twice a day, once per notice `id` |
+
+The banner appears on the next launch after the config is applied (`MarketViewModel` syncs the config
+silently at startup; a changed `configVersion` also triggers one silent price refresh). Older versions
+ignore the field, and `ignoreUnknownKeys` means the extra member cannot break their config sync.
+
+The notification path (`app/src/main/java/ir/thepoo7an/chand/notices/`) is deliberately small:
+
+- `LiveNoticeCheckWorker` runs a 12-hour `WorkManager` job (`LiveNoticeSchedule`, `KEEP` semantics), fetches
+  the **same** config through `RemoteConfigService.fetchLiveConfig` (so a release build is fail-closed on the
+  signature), and posts at most **one** notification per notice `id` (`LiveNoticeSeenStore`, its own
+  `chand_live_notice` preferences file — never the user's backed-up settings).
+- It is skipped entirely while the data saver is set to *always*, when notifications are off, or when the
+  permission is missing; posting uses the permission price alerts already ask for, so **no new permission**.
+- It never retries: the next scheduled run is the retry, so a blocked CDN cannot become a wake-up loop.
+- It carries **no executable payload**: only the notice's own title/body text, the language picked by the
+  user's setting with the other language as fallback.
+
+### Publishing a message (checklist)
+
+1. Edit `chand-live-config.json`: bump `configVersion`, set `publishedAtIso`, fill `liveNotice`
+   (`id` **must be new** or users who dismissed the previous one will not see it), keep every other field
+   untouched, and point `actionUrl` at an `https://` page you can read replies on.
+2. Merge it — then run **Actions → Sign live config** (`key_id=prod-2026-11`, `branch=main`). It signs with
+   `LIVE_CONFIG_SIGNING_KEY`, verifies against `gradle/live-config-keys.properties`, and commits the signed
+   file. An unsigned or hand-edited payload is rejected by every installed version (1.4.0+ has the trust
+   store).
+3. Purge the CDN: `https://purge.jsdelivr.net/gh/thepoo7an/chand-iran-currency-gold-crypto@main/chand-live-config.json`.
+   jsDelivr is the first candidate the app tries and it caches `@main`, so without a purge a message can
+   take hours; `raw.githubusercontent.com` (the fallback) revalidates in minutes.
+4. Verify what users will actually receive: fetch both candidate URLs and check `liveNotice.id` and
+   `configVersion`.
+
+### Limits worth knowing
+
+- The banner lives on the **Market screen**, not a system-wide toast; only the notification path (1.7.0+)
+  reaches a user without opening the app.
+- The banner cannot be targeted per version: `minAppVersionCode`/`maxAppVersionCode` gate the **whole**
+  config, not the notice.
+- Dismissal is per `id`, on the device. Re-publishing the same `id` shows nothing to anyone who dismissed
+  it; a new `id` shows it again.
+- A message can be **retracted** the same way: publish `"liveNotice": null` with a higher `configVersion`.
