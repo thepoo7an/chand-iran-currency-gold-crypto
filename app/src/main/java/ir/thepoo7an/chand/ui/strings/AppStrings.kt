@@ -890,6 +890,28 @@ data class DerivedFxStrings(
 }
 
 /**
+ * Strings of the live-notice notification (announcements the operator publishes in the signed live config).
+ * Kept out of [ChandStrings] for the same reason as [DerivedFxStrings]: its constructor is at the JVM's
+ * 255-slot limit. The notice's own title and body always come from the config, never from here.
+ */
+data class LiveNoticeStrings(
+    val channelName: String = "Nerkhnama announcements",
+    val channelDescription: String = "Occasional messages from the app's maintainers: source changes and " +
+        "requests for feedback. One message per announcement, never advertising."
+) {
+    companion object {
+        val EN = LiveNoticeStrings()
+        val FA = LiveNoticeStrings(
+            channelName = "اطلاعیه‌های نرخ‌نما",
+            channelDescription = "پیام‌های گاه‌به‌گاه سازندگان برنامه: تغییر منبع و درخواست بازخورد. " +
+                "برای هر اطلاعیه فقط یک پیام، بدون هیچ تبلیغ."
+        )
+
+        fun forLanguage(isFa: Boolean): LiveNoticeStrings = if (isFa) FA else EN
+    }
+}
+
+/**
  * Strings of the data saver (proposal 16): the Settings section, the indicator and the held-back chart.
  * Kept out of [ChandStrings] for the same reason as [DerivedFxStrings] (its constructor is at the JVM's
  * 255-slot limit), so it is chosen by language directly.
