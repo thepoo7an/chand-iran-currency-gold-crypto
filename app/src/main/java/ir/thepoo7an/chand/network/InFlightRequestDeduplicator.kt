@@ -52,6 +52,10 @@ class InFlightRequestDeduplicator<K : Any, V> {
                 NetworkTrafficRecorder.count(TrafficCounter.DEDUPE_WAITER, trafficOrigin)
                 existing
             } else {
+                // Count the leader *before* the work starts. The block runs on Dispatchers.IO and can record its
+                // own counters (a fetch, a skip) before this line is reached, which made the ledger order - and
+                // the tests that pin it - depend on thread timing.
+                NetworkTrafficRecorder.count(TrafficCounter.DEDUPE_LEADER, trafficOrigin)
                 lateinit var created: Entry<V>
                 val deferred = sharedScope.async(trafficContext) {
                     try {
@@ -64,7 +68,6 @@ class InFlightRequestDeduplicator<K : Any, V> {
                 }
                 created = Entry(deferred = deferred, waiters = AtomicInteger(1))
                 inFlight[key] = created
-                NetworkTrafficRecorder.count(TrafficCounter.DEDUPE_LEADER, trafficOrigin)
                 created
             }
         }
