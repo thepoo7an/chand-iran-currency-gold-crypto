@@ -15,6 +15,10 @@ on:
         description: "Branch to commit the signed config to"
         required: true
         default: main
+      register_key_id:
+        description: "Key rotation: add the secret's public key to the trust store under this id before signing (use the same value as key_id)"
+        required: false
+        default: ""
 
 permissions:
   contents: write
@@ -42,9 +46,67 @@ jobs:
             echo "::error::LIVE_CONFIG_SIGNING_KEY secret is missing; cannot sign the config."
             exit 1
           fi
+          # The secret may be the PEM text, base64 of that PEM, or base64 of the DER body:
+          # the public key in the trust store is base64, so a secret pasted in the same shape
+          # is the obvious mistake to accept instead of failing with an OpenSSL traceback.
           KEY_FILE="$RUNNER_TEMP/live-config-signing-key.pem"
-          printf '%s\n' "$SIGNING_KEY" > "$KEY_FILE"
+          RAW_FILE="$RUNNER_TEMP/live-config-signing-key.raw"
+          DECODED_FILE="$RUNNER_TEMP/live-config-signing-key.decoded"
+          printf '%s' "$SIGNING_KEY" > "$RAW_FILE"
+          if grep -q -- '-----BEGIN' "$RAW_FILE"; then
+            cp "$RAW_FILE" "$KEY_FILE"
+          else
+            if ! tr -d ' \t\r\n' < "$RAW_FILE" | base64 -d > "$DECODED_FILE" 2>/dev/null; then
+              echo "::error::LIVE_CONFIG_SIGNING_KEY is neither PEM text nor valid base64."
+              exit 1
+            fi
+            if grep -q -- '-----BEGIN' "$DECODED_FILE"; then
+              cp "$DECODED_FILE" "$KEY_FILE"
+            elif openssl pkey -pubin -inform DER -in "$DECODED_FILE" -noout 2>/dev/null; then
+              echo "::error::LIVE_CONFIG_SIGNING_KEY decodes to a *public* key. The secret needs the signing *private* key: paste the PEM body of the .pem, or its base64. The base64 public key in gradle/live-config-keys.properties cannot sign anything."
+              exit 1
+            elif ! openssl pkey -inform DER -in "$DECODED_FILE" -out "$KEY_FILE" 2>/dev/null; then
+              # The first bytes only identify the container, never the key: enough to tell a
+              # keystore from a truncated paste without printing anything secret.
+              HEADER="$(od -An -tx1 -N4 "$DECODED_FILE" 2>/dev/null | tr -d ' \n')"
+              echo "::error::LIVE_CONFIG_SIGNING_KEY does not decode to a PEM or DER private key (decoded header: ${HEADER:-empty}; feedfeed is a Java keystore, 3082 is DER such as PKCS#12, 04 is a bare EC point)."
+              exit 1
+            fi
+          fi
+          rm -f "$RAW_FILE" "$DECODED_FILE"
           chmod 600 "$KEY_FILE"
+
+          # The public half of the secret: needed both to register a rotation key and to
+          # compare against the trust store before anything is signed.
+          ACTUAL="$(openssl ec -in "$KEY_FILE" -pubout -outform DER 2>/dev/null | base64 -w0)"
+
+          # Key rotation: trust the secret's public key under a new id *before* signing with it.
+          # The public half is public, so the file it lands in stays safe to commit.
+          REGISTER_ID="${{ inputs.register_key_id }}"
+          if [ -n "$REGISTER_ID" ]; then
+            if grep -q "^liveConfigPublicKeys=.*[=,]${REGISTER_ID}:" gradle/live-config-keys.properties; then
+              echo "Trust store already has $REGISTER_ID."
+            else
+              sed -i "s|^liveConfigPublicKeys=\(.*\)$|liveConfigPublicKeys=\1,${REGISTER_ID}:${ACTUAL}|" \
+                gradle/live-config-keys.properties
+              echo "Registered $REGISTER_ID in the trust store."
+            fi
+          fi
+
+          # Fail here rather than after signing: the public half of the secret is not secret,
+          # and printing both halves of the comparison makes a wrong key a one-line answer.
+          EXPECTED="$(sed -n 's/^liveConfigPublicKeys=//p' gradle/live-config-keys.properties \
+            | tr ',' '\n' | sed -n "s/^${{ inputs.key_id }}://p" | head -1)"
+          if [ -z "$EXPECTED" ]; then
+            echo "::error::gradle/live-config-keys.properties has no '${{ inputs.key_id }}' entry; cannot check the secret against the trust store."
+            exit 1
+          fi
+          if [ "$ACTUAL" != "$EXPECTED" ]; then
+            echo "::error::The secret is the private key for public key $ACTUAL, but the trust store's ${{ inputs.key_id }} is $EXPECTED. Installed apps only trust the latter, so this key cannot publish a config."
+            exit 1
+          fi
+          echo "The secret matches ${{ inputs.key_id }} (public key $ACTUAL)."
+
           echo "LIVE_CONFIG_KEY_FILE=$KEY_FILE" >> "$GITHUB_ENV"
 
       - name: Sign
@@ -67,12 +129,12 @@ jobs:
       - name: Commit the signed config
         run: |
           rm -f "$LIVE_CONFIG_KEY_FILE"
-          if git diff --quiet -- chand-live-config.json; then
+          if git diff --quiet -- chand-live-config.json gradle/live-config-keys.properties; then
             echo "Config already signed with this key; nothing to commit."
             exit 0
           fi
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add chand-live-config.json
+          git add chand-live-config.json gradle/live-config-keys.properties
           git commit -m "chore(live-config): sign with key ${{ inputs.key_id }}"
           git push origin "HEAD:${{ inputs.branch }}"

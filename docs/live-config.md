@@ -185,7 +185,9 @@ python3 scripts/verify-live-config.py --config chand-live-config.json \
 CI runs `scripts/test-live-config-signature.sh` (sign → verify → reformat → tamper → unknown key →
 unsigned → verify the committed file). Store the private key as the `LIVE_CONFIG_SIGNING_KEY`
 Actions secret and use the **Sign live config** workflow (`.github/workflows/sign-live-config.yml`)
-to re-sign after editing.
+to re-sign after editing. The secret may hold the **PEM text**, **base64 of that PEM**, or **base64
+of the DER body** — the workflow normalizes all three, because the *public* key in the trust store is
+base64 and the two are easy to mix up. The private key itself never goes into the repository.
 
 ### Key rotation
 
@@ -198,6 +200,21 @@ to re-sign after editing.
 
 If a private key leaks: add the replacement key (step 1), publish a config signed with it, raise
 `minAppVersionCode` so old clients stop trusting anything, and rotate the CDN path.
+
+**Rotation log**
+
+- **2026-12-15 — `prod-2026-11` private key lost.** The key that signed every publication so far existed only
+  outside the repository and could not be found again. `prod-2026-12`
+  (`MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEO5+nVW3e9/QX7pQMJ+fffOqDeOgAbBef+7gBMsOrZZRzbMKe9DP/EEudw/fMfKkjoJG2pAQB5zUar8GPU54knA==`)
+  was added **next to** it by `Sign live config` (`register_key_id`), and `chand-live-config.json` v2 is signed
+  with `prod-2026-12`.
+  - Builds that shipped before this change trust **only** `prod-2026-11`, so they treat v2 as
+    *signature-invalid*: they keep the v1 config they already have, apply nothing from it and never roll
+    back on that count (`PreferencesRepository.recordMarketRefreshOutcome` only counts failed market
+    refreshes). Expect them to show v1 until they are updated.
+  - Builds from this change on trust both ids, so v2 (and the notice it carries) becomes live for them.
+  - Remove `prod-2026-11` from the trust store after the adoption window; keep `prod-2026-12` in the
+    secret (`LIVE_CONFIG_SIGNING_KEY`) — rotating again is the same one-line dispatch.
 
 ## Self-healing and expiry
 
