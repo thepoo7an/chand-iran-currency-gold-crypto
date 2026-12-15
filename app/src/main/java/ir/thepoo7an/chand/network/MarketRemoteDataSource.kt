@@ -38,7 +38,8 @@ class MarketRemoteDataSource(
     fxApi: ForeignFxCrossRateService = ForeignFxCrossRateService(client, health = health),
     /**
      * TGJU — the Iranian aggregate reference that publishes the **CBI coins** (سکه امامی/بهار/نیم/ربع/گرمی)
-     * that no Iranian exchange lists. Used for those five rows only, live and daily history.
+     * that no Iranian exchange lists, and the live **Brent** benchmark in USD per barrel. One request serves
+     * both: the coins live and as a daily archive, Brent live only.
      */
     private val tgjuApi: TgjuMarketService = TgjuMarketService(client, health = health)
 ) : MarketDataSource {
@@ -91,8 +92,9 @@ class MarketRemoteDataSource(
                 val fxCodeById = effectiveFiats.associate { it.id to it.fxCode.ifBlank { it.symbol } }
                 val knownFx = fx.bestKnown(fxCodeById, cachedAssetsById, nowMillis)
                 val fxDeferred = asyncWithinBudget { fx.resolve(fxCodeById, knownFx, nowMillis) }
-                // One call for the whole TGJU board; the five coin rows are read out of it below.
-                val tgjuCoinsDeferred = asyncWithinBudget { tgjuApi.fetchCoinQuotes(nowMillis) }
+                // One call for the whole TGJU board; the five coin rows and the Brent row are read out of it
+                // below. Oil rides along with the coins, so it costs no extra request, host or permission.
+                val tgjuBoardDeferred = asyncWithinBudget { tgjuApi.fetchBoardQuotes(nowMillis) }
                 val wallexDeferred = asyncWithinBudget { fetchWallexQuotes(nowMillis) }
                 val bitpinDeferred = asyncWithinBudget { fetchBitpinQuotes(nowMillis) }
                 // Nobitex USDT/Toman comes from the `usdt-rls` row of the one /market/stats call (its `latest` is
@@ -151,11 +153,12 @@ class MarketRemoteDataSource(
                 // The coin board is a **quote** source, so it is awaited with the quotes, not after the extras:
                 // waiting for a slow sparkline or a hanging cross-rate mirror first would spend the quotes
                 // deadline and cancel the coins before they were ever awaited (CI caught exactly that).
-                val tgjuCoins = tgjuCoinsDeferred.awaitBy(
+                val tgjuBoard = tgjuBoardDeferred.awaitBy(
                     quotesDeadlineNanos,
-                    emptyMap<String, TgjuMarketService.CoinQuote>(),
-                    "TGJU coin quotes"
+                    TgjuMarketService.BoardQuotes(),
+                    "TGJU board"
                 )
+                val tgjuCoins = tgjuBoard.coins
                 val nobitexUsdt: Pair<Double, Long>? = nobitexUsdtFromStats(nobitexStats)
                 val usdtSpark = usdtSparkDeferred.awaitBy(extrasDeadlineNanos, emptyList(), "USDT sparkline").map { it.priceToman }
                 val btcSpark = btcSparkDeferred.awaitBy(extrasDeadlineNanos, emptyList(), "BTC sparkline").map { it.priceToman }
@@ -163,7 +166,13 @@ class MarketRemoteDataSource(
                 // A cross-rate fetch that misses the budget falls back to the table already known (memo/snapshot).
                 val fxTable = fxDeferred.awaitBy(extrasDeadlineNanos, knownFx, "FX cross rates")
 
-                val oilBatch = OilApiService.EMPTY_BATCH
+                // Brent comes out of the same board. `responded` keeps a failed request apart from a payload
+                // that simply had no `oil_brent` row, so the row is blamed on the provider only when it failed.
+                val oilBatch = OilApiService.batchOf(
+                    providerName = ProviderHealth.TGJU,
+                    quotes = tgjuBoard.oils,
+                    responded = tgjuBoard.responded
+                )
                 val gathered = Gathered(
                     wallex = wallex,
                     bitpin = bitpin,

@@ -70,6 +70,14 @@ class ChandCompact2x1WidgetReceiver : BaseChandWidgetReceiver() {
     override val glanceAppWidget: GlanceAppWidget = ChandCompact2x1Widget()
 }
 
+class ChandSamsungWideRowWidgetReceiver : BaseChandWidgetReceiver() {
+    override val glanceAppWidget: GlanceAppWidget = ChandSamsungWideRowWidget()
+}
+
+class ChandSamsungPanelWidgetReceiver : BaseChandWidgetReceiver() {
+    override val glanceAppWidget: GlanceAppWidget = ChandSamsungPanelWidget()
+}
+
 class ChandLockScreenWidgetReceiver : BaseChandWidgetReceiver() {
     override val glanceAppWidget: GlanceAppWidget = ChandLockScreenWidget()
 }

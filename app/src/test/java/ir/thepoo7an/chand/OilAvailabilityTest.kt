@@ -19,11 +19,12 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 
 /**
- * What the crude-oil row may say when there is no live Iranian oil source.
+ * What the crude-oil row may say when no oil source answered this refresh.
  *
- * `OilApiService.EMPTY_BATCH` is a constant, so oil is never fetched: every oil card is either a stored
- * quote (`CACHED`) or nothing at all (`UNAVAILABLE`). The guarantees under test are the ones a user can
- * actually see:
+ * The batch here is `OilApiService.EMPTY_BATCH` — "no provider ran", which is not the production path any more
+ * (Brent now arrives from `TGJU`'s live board, see `OilTgjuSourceTest`). It is still the sharpest way to state
+ * the degradation rules: with nothing fetched, every oil card is either a stored quote (`CACHED`) or nothing
+ * at all (`UNAVAILABLE`). The guarantees under test are the ones a user can actually see:
  *
  * - no fabricated price: an unavailable row carries no USD value, no Toman value, no sparkline and no
  *   24h change, and it never claims a fetch;
@@ -32,8 +33,7 @@ import org.robolectric.annotation.Config
  *   and let the card print the LIVE chip;
  * - a cached row that is itself unavailable, or whose stored USD value is outside the plausible barrel
  *   range, is not resurrected as a price;
- * - the live path still exists and still says LIVE, so a future Iranian oil feed does not have to
- *   unpick these rules (nothing here removes the consensus engine).
+ * - the live path still says LIVE for a valid quote, which is exactly the path `TGJU` now takes.
  */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [36], application = HermeticTestApplication::class)

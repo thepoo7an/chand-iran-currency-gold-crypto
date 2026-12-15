@@ -39,6 +39,16 @@ internal val all: List<WidgetBinding> = listOf(
         ::ChandCompact2x1Widget
     ),
     WidgetBinding(
+        ChandSamsungWideRowWidgetReceiver::class.java,
+        ChandSamsungWideRowWidget::class.java,
+        ::ChandSamsungWideRowWidget
+    ),
+    WidgetBinding(
+        ChandSamsungPanelWidgetReceiver::class.java,
+        ChandSamsungPanelWidget::class.java,
+        ::ChandSamsungPanelWidget
+    ),
+    WidgetBinding(
         ChandLockScreenWidgetReceiver::class.java,
         ChandLockScreenWidget::class.java,
         ::ChandLockScreenWidget

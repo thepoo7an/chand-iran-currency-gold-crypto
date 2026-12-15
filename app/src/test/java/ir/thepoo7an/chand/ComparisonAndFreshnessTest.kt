@@ -39,6 +39,8 @@ import ir.thepoo7an.chand.ui.theme.ChandTheme
 import ir.thepoo7an.chand.widget.ChandCompact2x1Widget
 import ir.thepoo7an.chand.widget.ChandCompactCryptoWidget
 import ir.thepoo7an.chand.widget.ChandLockScreenWidget
+import ir.thepoo7an.chand.widget.ChandSamsungPanelWidget
+import ir.thepoo7an.chand.widget.ChandSamsungWideRowWidget
 import ir.thepoo7an.chand.widget.ChandSingleAssetWidget
 import ir.thepoo7an.chand.widget.ChandWideListWidget
 import ir.thepoo7an.chand.widget.WidgetStatusHelper
@@ -314,7 +316,7 @@ class ComparisonAndFreshnessTest {
     @Suppress("UNCHECKED_CAST")
     @OptIn(ExperimentalGlanceRemoteViewsApi::class)
     @Test
-    fun `WidgetStatusHelper preserves core formatters, computes age tiers, and composes all 5 widgets`() = runBlocking {
+    fun `WidgetStatusHelper preserves core formatters, computes age tiers, and composes all 7 widgets`() = runBlocking {
         val now = 1_750_000_000_000L
         val staleAsset = MarketAsset(
             id = "USD",
@@ -344,7 +346,8 @@ class ComparisonAndFreshnessTest {
         )
         assertTrue("Expected 45m ago in '$statusWithAge'", statusWithAge.contains("45m ago"))
 
-        // Compose all 5 widgets
+        // Compose every widget at the size its provider declares, including the two full-width ones that
+        // exist for launchers (One UI Home among them) which size widgets from minWidth/minHeight.
         val context = ApplicationProvider.getApplicationContext<Context>()
         val utilsClass = Class.forName("androidx.glance.appwidget.AppWidgetUtilsKt")
         val runGlanceMethod = utilsClass.getDeclaredMethod(
@@ -358,7 +361,9 @@ class ComparisonAndFreshnessTest {
             ChandWideListWidget() to DpSize(320.dp, 180.dp),
             ChandCompactCryptoWidget() to DpSize(180.dp, 180.dp),
             ChandCompact2x1Widget() to DpSize(220.dp, 110.dp),
-            ChandLockScreenWidget() to DpSize(260.dp, 100.dp)
+            ChandLockScreenWidget() to DpSize(260.dp, 100.dp),
+            ChandSamsungWideRowWidget() to DpSize(320.dp, 40.dp),
+            ChandSamsungPanelWidget() to DpSize(320.dp, 110.dp)
         )
         widgets.forEach { (widget, size) ->
             val flow = runGlanceMethod.invoke(null, widget, context, TestGlanceId) as Flow<(@Composable () -> Unit)?>

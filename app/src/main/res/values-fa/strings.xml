@@ -5,6 +5,8 @@
     <string name="widget_crypto_description">نرخ‌نما — رمزارزها (بیت‌کوین، اتریوم، تتر)</string>
     <string name="widget_2x1_description">نرخ‌نما — نوار ۲×۱ (دلار، تتر، طلا)</string>
     <string name="widget_lockscreen_description">نرخ‌نما — ویجت لاک‌اسکرین (شفاف)</string>
+    <string name="widget_samsung_row_description">نرخ‌نما — نوار تمام‌عرض ۵×۱</string>
+    <string name="widget_samsung_panel_description">نرخ‌نما — پنل تمام‌عرض ۵×۲</string>
     <string name="widget_tap_to_open">برای باز کردن نرخ‌نما لمس کنید</string>
     <string name="widget_preview_usd">دلار</string>
     <string name="widget_preview_usdt">تتر</string>

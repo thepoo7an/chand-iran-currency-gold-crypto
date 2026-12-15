@@ -534,9 +534,9 @@ object ProviderHealth {
     const val NOBITEX = "Nobitex"
 
     /**
-     * TGJU — the Iranian aggregate reference used for **gold coins only** (the CBI coins are not listed on any
-     * exchange). Tracked exactly like the exchanges so a block puts it into the same cooldown instead of costing
-     * a request every cycle.
+     * TGJU — the Iranian aggregate reference used for the **CBI gold coins** (not listed on any exchange) and for
+     * **Brent** (not quoted by any exchange). Both come from one board request. Tracked exactly like the
+     * exchanges so a block puts it into the same cooldown instead of costing a request every cycle.
      */
     const val TGJU = "TGJU"
 

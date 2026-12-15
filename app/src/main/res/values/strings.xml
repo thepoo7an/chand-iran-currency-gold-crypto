@@ -5,6 +5,8 @@
     <string name="widget_crypto_description">Nerkhnama — Crypto (BTC, ETH, USDT)</string>
     <string name="widget_2x1_description">Nerkhnama — 2×1 ticker (dollar, Tether, gold)</string>
     <string name="widget_lockscreen_description">Nerkhnama — Lock Screen (Transparent)</string>
+    <string name="widget_samsung_row_description">Nerkhnama — Full-width row (5×1)</string>
+    <string name="widget_samsung_panel_description">Nerkhnama — Full-width panel (5×2)</string>
     <string name="widget_tap_to_open">Tap to open Nerkhnama</string>
     <string name="widget_preview_usd">Dollar</string>
     <string name="widget_preview_usdt">Tether</string>

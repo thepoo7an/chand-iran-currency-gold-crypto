@@ -669,10 +669,12 @@ fun ChandApp(
                 onSetDataSaverMode = viewModel::setDataSaverMode,
                 onSetHideUnpricedCategories = viewModel::setHideUnpricedCategories,
                 activeWidgetInstances = activeWidgetInstances,
-                onConfigureWidgetInstance = { appWidgetId, receiverClassName ->
+                onConfigureWidgetInstance = { appWidgetId, _ ->
+                    // The activity resolves the provider from AppWidgetManager itself, so the receiver
+                    // name is deliberately not passed as an extra: one source of truth, and no extra that
+                    // a third-party caller could forge.
                     val intent = Intent(context, WidgetConfigureActivity::class.java)
                         .putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, appWidgetId)
-                        .putExtra(WidgetConfigureActivity.EXTRA_RECEIVER_CLASS, receiverClassName)
                     runCatching { context.startActivity(intent) }
                 },
                 onDismiss = { showSettingsSheet = false }

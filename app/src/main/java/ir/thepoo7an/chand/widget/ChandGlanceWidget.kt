@@ -429,6 +429,45 @@ class ChandCompact2x1Widget : BaseChandGlanceWidget() {
     }
 }
 
+/**
+ * The full-width half of the family, for launchers that size widgets from `minWidth`/`minHeight` in
+ * their own grid instead of honouring `targetCellWidth`/`targetCellHeight` (One UI Home is the one that
+ * made this necessary: on a 4- or 5-column home screen the 2x1/2x2 presets came out at the wrong width
+ * and sometimes refused to be resized at all). Both draw the same composables as the rest of the family
+ * and are sized from `LocalSize`, so nothing here duplicates layout code - only the footprint the
+ * launcher reserves.
+ */
+class ChandSamsungWideRowWidget : BaseChandGlanceWidget() {
+    override val sizeMode: SizeMode = SizeMode.Exact
+
+    @Composable
+    override fun Content(state: ChandWidgetState) {
+        TickerWidgetContent(state, appWidgetId = null)
+    }
+
+    @Composable
+    override fun Content(state: ChandWidgetState, appWidgetId: Int?) {
+        TickerWidgetContent(state, appWidgetId = appWidgetId)
+    }
+}
+
+/** The five-cell panel: a full-width list at the same height as the 4x2 watchlist. */
+class ChandSamsungPanelWidget : BaseChandGlanceWidget() {
+    override val sizeMode: SizeMode = SizeMode.Responsive(WidgetLayoutSpec.RESPONSIVE_SIZES)
+
+    @Composable
+    override fun Content(state: ChandWidgetState) {
+        Content(state, appWidgetId = null)
+    }
+
+    @Composable
+    override fun Content(state: ChandWidgetState, appWidgetId: Int?) {
+        WatchlistWidgetContent(state, appWidgetId) { assets, prefs, max, custom ->
+            WidgetAssetSelection.watchlist(assets, prefs, max, custom)
+        }
+    }
+}
+
 class RefreshAllWidgetsAction : ActionCallback {
     override suspend fun onAction(
         context: Context,

@@ -12,12 +12,16 @@ import kotlin.math.abs
 
 /**
  * TGJU (تی‌جی‌جی‌یو) — the Iranian price reference the app used before it moved to exchange-only quotes, brought
- * back **for gold coins only**.
+ * back for the two things no Iranian exchange quotes: the **CBI gold coins** and the **Brent crude benchmark**.
  *
  * Why coins need it: everything else on the board is a traded pair on an Iranian exchange (Wallex, Bitpin,
  * Nobitex), but the CBI coins (سکه امامی/بهار/نیم/ربع/گرمی) are not listed on any of them — the app derived them
  * from the gold token (PAXG/XAUT) times a weight, which is a *theoretical* price with no market premium and no
  * history of its own. TGJU publishes the real Tehran coin market, live and as a daily archive.
+ *
+ * Why oil needs it: the same live board carries the Brent benchmark as `oil_brent`, in **USD per barrel**. That is
+ * the one row here that is *not* Rials, so it gets its own parser ([parseOilQuote]) and its own unit instead of
+ * the coin conversion — the app's oil row had no live source at all before this.
  *
  * - **Live**: `https://call5.tgju.org/ajax.json?t={ts}` — one request for the whole board, keyed by slug
  *   (`sekee`, `sekeb`, `nim`, `rob`, `gerami`). Prices are **Rials** and are converted to Toman here (`/10`), so
@@ -58,8 +62,26 @@ class TgjuMarketService(
         val sourceTimestampRaw: String = ""
     )
 
-    /** Live quotes for the coin assets this app shows, keyed by **asset id** (`COIN_EMAMI`, …). */
-    suspend fun fetchCoinQuotes(nowMillis: Long = System.currentTimeMillis()): Map<String, CoinQuote> {
+    /**
+     * What one `ajax.json` request yields: the coin quotes, the Brent quote, and whether the feed answered at all.
+     *
+     * [responded] keeps two empty results apart — "the request failed" (a failed provider, so the caller keeps a
+     * cached price and says so) and "the feed answered but did not carry this slug" (missing data, which is not
+     * the same statement). Both live on one request because the board carries every indicator at once.
+     */
+    data class BoardQuotes(
+        val coins: Map<String, CoinQuote> = emptyMap(),
+        val oils: Map<String, OilApiService.OilQuoteSnapshot> = emptyMap(),
+        val responded: Boolean = false
+    )
+
+    /**
+     * Live board: the coins and the Brent benchmark, from the single `ajax.json` request.
+     *
+     * One request serves both callers on purpose — the oil row and the five coin rows are read out of the same
+     * payload, so adding oil costs no extra request, no extra host and no extra byte on the wire.
+     */
+    suspend fun fetchBoardQuotes(nowMillis: Long = System.currentTimeMillis()): BoardQuotes {
         val url = DEFAULT_AJAX_URL.replace("{ts}", nowMillis.toString())
         val raw = when (
             val outcome = NetworkConfig.executeGetWithRetry(
@@ -71,12 +93,20 @@ class TgjuMarketService(
             )
         ) {
             is NetworkOutcome.Success -> outcome.data
-            is NetworkOutcome.HttpError, is NetworkOutcome.Failure -> return emptyMap()
+            is NetworkOutcome.HttpError, is NetworkOutcome.Failure -> return BoardQuotes()
         }
-        return parseCoinQuotes(raw).also { quotes ->
-            health?.recordParsedPayload(ProviderHealth.TGJU, raw, usable = quotes.isNotEmpty())
+        return parseBoard(raw).also { board ->
+            health?.recordParsedPayload(
+                ProviderHealth.TGJU,
+                raw,
+                usable = board.coins.isNotEmpty() || board.oils.isNotEmpty()
+            )
         }
     }
+
+    /** Live quotes for the coin assets this app shows, keyed by **asset id** (`COIN_EMAMI`, …). */
+    suspend fun fetchCoinQuotes(nowMillis: Long = System.currentTimeMillis()): Map<String, CoinQuote> =
+        fetchBoardQuotes(nowMillis).coins
 
     /**
      * Daily close series for [assetId] (`COIN_EMAMI`, …) in Toman, oldest first.
@@ -132,6 +162,18 @@ class TgjuMarketService(
         internal val ASSET_IDS: Set<String> = SLUG_BY_ASSET_ID.keys
 
         /**
+         * The live-board slug of each crude benchmark this app shows.
+         *
+         * Brent is the row the app has always priced and the only crude the board publishes as a *live* quote
+         * (`p`/`h`/`l` move through the session, in USD per barrel). `oil` and `oil_opec` are dated reference
+         * values on the same board — high = low = last, stamped once a day — so they are deliberately not used
+         * as a live quote, and WTI stays out of the catalog for that reason.
+         */
+        val OIL_SLUG_BY_ASSET_ID: Map<String, String> = linkedMapOf("BRENT" to "oil_brent")
+
+        internal val OIL_ASSET_IDS: Set<String> = OIL_SLUG_BY_ASSET_ID.keys
+
+        /**
          * Rows to ask for, per range. The archive is daily, so a range only decides how many days are drawn;
          * H24 is not served here at all (see the class note).
          */
@@ -155,18 +197,94 @@ class TgjuMarketService(
         }
 
         /**
-         * Parses the bulk `ajax.json` feed. Only the slugs this app shows are read, so a feed of several hundred
-         * indicators costs one request and produces five entries.
+         * Parses the bulk `ajax.json` feed once for both consumers. Only the slugs this app shows are read, so a
+         * feed of several hundred indicators costs one request and produces five coins plus one Brent quote.
          */
-        internal fun parseCoinQuotes(raw: String): Map<String, CoinQuote> = runCatching {
-            val current = JSONObject(raw).optJSONObject("current") ?: return emptyMap()
+        internal fun parseBoard(raw: String): BoardQuotes = runCatching {
+            val current = JSONObject(raw).optJSONObject("current") ?: return BoardQuotes()
+            BoardQuotes(
+                coins = coinQuotesFrom(current),
+                oils = oilQuotesFrom(current),
+                responded = true
+            )
+        }.getOrDefault(BoardQuotes())
+
+        /** Coin half of the board; kept as the coin-only entry point for callers and tests that only want coins. */
+        internal fun parseCoinQuotes(raw: String): Map<String, CoinQuote> = parseBoard(raw).coins
+
+        private fun coinQuotesFrom(current: JSONObject): Map<String, CoinQuote> {
             val out = LinkedHashMap<String, CoinQuote>(SLUG_BY_ASSET_ID.size)
             SLUG_BY_ASSET_ID.forEach { (assetId, slug) ->
                 val obj = current.optJSONObject(slug) ?: return@forEach
                 parseQuote(obj)?.let { out[assetId] = it }
             }
-            out
-        }.getOrDefault(emptyMap())
+            return out
+        }
+
+        private fun oilQuotesFrom(current: JSONObject): Map<String, OilApiService.OilQuoteSnapshot> {
+            val out = LinkedHashMap<String, OilApiService.OilQuoteSnapshot>(OIL_SLUG_BY_ASSET_ID.size)
+            OIL_SLUG_BY_ASSET_ID.forEach { (assetId, slug) ->
+                val obj = current.optJSONObject(slug) ?: return@forEach
+                parseOilQuote(assetId, obj)?.let { out[assetId] = it }
+            }
+            return out
+        }
+
+        /**
+         * One live oil row, in **USD per barrel** — no Rial conversion, unlike [parseQuote], because this is the
+         * one board row that is already dollar-denominated.
+         *
+         * The plausible-barrel range is deliberately *not* applied here: [OilPriceMapper] owns that rule and
+         * rejects an out-of-range price as `INVALID` while keeping the number in the source record, which is
+         * more useful than a row that silently disappeared. `d`/`dp` stay `null` when the feed published neither
+         * (or published zeros with no direction), so the card can say "no 24h change" instead of printing a
+         * fabricated `0.00%`.
+         */
+        internal fun parseOilQuote(assetId: String, obj: JSONObject): OilApiService.OilQuoteSnapshot? {
+            val priceUsd = ProviderParsing.parseNumeric(obj.optString("p")) ?: return null
+            if (!priceUsd.isFinite() || priceUsd <= 0.0) return null
+
+            // TGJU publishes the magnitude and keeps the direction in `dt`, exactly like the coin rows.
+            val sign = if (obj.optString("dt") == "low") -1.0 else 1.0
+            val publishedDiff = ProviderParsing.parseNumeric(obj.optString("d"))
+            val publishedPct = ProviderParsing.parseNumeric(obj.optString("dp"))
+            var diffUsd = (publishedDiff ?: 0.0) * sign
+            var pct = (publishedPct ?: 0.0) * sign
+            val openUsd = ProviderParsing.parseNumeric(obj.optString("o"))?.takeIf { it > 0.0 }
+
+            // Fill in whichever half of (delta, percent) the feed left empty, from the open when it is published.
+            if (publishedDiff == null && publishedPct == null && openUsd != null) {
+                diffUsd = priceUsd - openUsd
+            }
+            if (publishedPct == null && abs(diffUsd) > EPSILON_USD && priceUsd - diffUsd > 0.0) {
+                pct = (diffUsd / (priceUsd - diffUsd)) * 100.0
+            }
+            if (publishedDiff == null && abs(pct) > EPSILON_USD) {
+                val previous = priceUsd / (1.0 + pct / 100.0)
+                if (previous.isFinite() && previous > 0.0) diffUsd = priceUsd - previous
+            }
+
+            val hasChange = (publishedDiff != null || publishedPct != null) &&
+                (abs(diffUsd) > EPSILON_USD || abs(pct) > EPSILON_USD)
+
+            val tsRaw = obj.optString("ts").trim()
+            return OilApiService.OilQuoteSnapshot(
+                assetId = assetId,
+                sourceName = ProviderHealth.TGJU,
+                priceUsd = priceUsd,
+                currency = "USD",
+                unit = OilApiService.UNIT_USD_PER_BARREL,
+                change24hPct = if (hasChange) pct else null,
+                change24hUsd = if (hasChange) diffUsd else null,
+                high24hUsd = ProviderParsing.parseNumeric(obj.optString("h"))?.takeIf { it > 0.0 },
+                low24hUsd = ProviderParsing.parseNumeric(obj.optString("l"))?.takeIf { it > 0.0 },
+                sourceTimestampMillis = parseTimestampMillis(tsRaw) ?: 0L,
+                isPrimary = true
+            )
+        }
+
+        /** Below this a USD delta is noise, not a published move. */
+        private const val EPSILON_USD = 1e-9
 
         /** Testable, slug-free core of the quote parsing (Rial → Toman, sign, timestamps). */
         internal fun parseQuote(obj: JSONObject): CoinQuote? {

@@ -6,7 +6,7 @@
 
 **Dollar, currency, gold, coin, crude oil and crypto rates in Toman — no ads, open source, and a clear source for every price**
 <br/>
-Built with **Kotlin**, **Jetpack Compose** and **Jetpack Glance** • Black **AMOLED** theme • **Jalali (Persian)** calendar • 5 widgets (home screen and lock screen)
+Built with **Kotlin**, **Jetpack Compose** and **Jetpack Glance** • Black **AMOLED** theme • **Jalali (Persian)** calendar • 7 widgets (home screen, lock screen and two full-width sizes)
 
 [فارسی](README.md) • **English**
 
@@ -66,6 +66,7 @@ Built with **Kotlin**, **Jetpack Compose** and **Jetpack Glance** • Black **AM
 - **Diagnostics & Network Usage (`v1.5.0`):** a strictly local on-device JSONL traffic ledger (7-day / 32 MiB cap) records every network call made by the app. From Settings you can view stored record counts and timestamps, build a `ZIP` report and share it only with an app you choose, or delete local data with verified confirmation.
 - **Refreshed header & quick-access Settings (`v1.4.x`):** the market header displays the current Jalali daily date in Tehran time (e.g. `۱۴ آذر` / `Azar 14`), with a standalone circular quick-access Settings button in the top corner of both the Market and Converter screens.
 - **Honest 24H charts & unified delta (`v1.4.2`):** the card badge and detail sheet now strictly share one 24-hour change figure (`AssetChangePresentation`), `USD` 24H charts use live `USDT/TMN` candles (`Wallex` → `Bitpin` → `Nobitex` fallback), and charts show the range date span in the header plus two-line stacked Tehran time and Jalali date axis labels.
+- **Live Brent from `TGJU` (`v1.6.0`):** Brent is read from the same live `TGJU` board that publishes the coins (`oil_brent`, USD per barrel) — no new host, no extra request and no sanctions workaround; the oil row is no longer `EMPTY_BATCH`, its card shows `LIVE` with the publisher's own 24h change, and a missed update keeps the stored price as `CACHED` instead of inventing one.
 - **Clearer source & oil status (`v1.4.1`):** Brent crude oil explicitly shows `CACHED` or `UNAVAILABLE` (never falsely claiming `LIVE`), and each failed provider row in the breakdown sheet names why it did not answer (e.g. timed out, blocked, 5xx).
 
 ---
@@ -176,7 +177,7 @@ All screenshots below were captured directly from **v1.5.0** UI & widgets in the
 | :--- | :---: | :--- | :--- |
 | **Currencies** | **14** | US dollar (`USD`), euro (`EUR`), UAE dirham (`AED`), British pound (`GBP`), Kuwaiti dinar (`KWD`), Turkish lira (`TRY`), Canadian dollar (`CAD`), Swiss franc (`CHF`), Chinese yuan (`CNY`), Australian dollar (`AUD`), Japanese yen (`JPY`), Saudi riyal (`SAR`), Iraqi dinar (`IQD`), Afghan afghani (`AFN`) | Toman • Free-market dollar from the median Tether rate across Iranian exchanges (`Wallex`/`Bitpin`/`Nobitex`), falling back to the cached USD anchor or offline reference; other currencies are "Derived: USD × global rate" (`USD ÷ daily cross rate` from `fawazahmed0/exchange-api` via jsDelivr, Cloudflare Pages fallback, or cached snapshot) |
 | **Gold and coins** | **9** | 18K gold (`GRAM`), 24K gold (`GRAM24`), mesghal (`MESGHAL`), Emami coin (`SEKE`), Bahar Azadi coin (`BAHAR`), half coin (`HALF`), quarter coin (`QUARTER`), gram coin (`GERAMI`), global ounce (`XAU`) | Toman • Global ounce (`XAU`) from domestic gold tokens on Iranian exchanges (`PAXG` or `XAUT` on `Bitpin`/`Nobitex`) × USD; 18K, 24K gold and mesghal derive from `XAU × USD`; physical CBI coins fetch **live Tehran coin board prices** from `TGJU` (one request per cycle, Rial → Toman), falling back to calculated `XAU × USD` estimates with intrinsic value and coin bubble stats when TGJU does not respond |
-| **Crude oil** | **1** | Brent (`BRENT`) | US dollars per barrel (`USD/bbl`); explicitly displayed with `CACHED`/`DELAYED`/`UNAVAILABLE` freshness (never falsely marked `LIVE`) plus live Toman estimate from cached USD (Iranian exchanges publish no live Brent/WTI feed; WTI was removed) |
+| **Crude oil** | **1** | Brent (`BRENT`) | US dollars per barrel (`USD/bbl`) • from `TGJU`: the `oil_brent` key of the same live board the coins use (one request for both; this row is **not** converted from Rials because it is already dollar-denominated), 24h change taken from the publisher, Toman figure only as an estimate from the live dollar, and a missed update keeps the stored price as `CACHED` (never `LIVE`), `UNAVAILABLE` when there is nothing stored (`WTI` and the OPEC basket are dated reference values on that board, not live quotes, so they stay out) |
 | **Cryptocurrencies** | **7** | Tether (`USDT`, labelled `$1 peg`), Bitcoin (`BTC`), Ethereum (`ETH`), Solana (`SOL`), `BNB`, XRP (`XRP`), Dogecoin (`DOGE`) | Toman • from `Wallex`, `Bitpin` and `Nobitex` (Toman pairs; USD price from their USDT pairs). Toncoin was removed: no Iranian exchange lists it |
 
 ### 🔍 2. Sources, price spread and data freshness
@@ -198,12 +199,16 @@ All screenshots below were captured directly from **v1.5.0** UI & widgets in the
 - Checked every **15 minutes** in the background when connected (at most hourly in Data Saver mode) and after every successful foreground fetch.
 - Hysteresis prevents alert spam by firing once per crossing until price returns inside range; includes manual re-arm and a **test notification**.
 
-### 🧩 5. Five Jetpack Glance widgets
+### 🧩 5. Seven Jetpack Glance widgets
 1. **Single rate (default `2×2`):** configurable hero asset in Settings with adaptive typography (`SizeMode.Exact` + `WidgetHeroMetrics` supporting `fontScale` up to `1.3` without clipping).
 2. **`2×1` Ticker:** hero asset, `USDT`, and `GOLD_18K` (switches responsively when resized taller).
 3. **Watchlist `4×2`:** pinned/favorite assets with daily change chips, inline mini sparklines, and freshness status.
 4. **Crypto `2×2`:** `BTC`, `ETH` and `USDT`.
 5. **Lock screen (transparent, Nothing OS-inspired):** dollar plus two other assets without background card; declares `keyguard` category on Android 12+ (`API 31+`) and falls back cleanly as a home widget on earlier versions.
+6. **Full-width `5×1` row (five-column home screens):** three rates on one full-width strip. `minWidth` is 320dp (the Android formula for five cells) and `minResizeWidth` is explicit, so launchers that measure from `minWidth`/`minHeight` place it at the right width and keep it resizable.
+7. **Full-width `5×2` panel (five-column home screens):** up to six assets across the whole screen width.
+
+> **Samsung / One UI Home:** this launcher computes a widget's footprint from `minWidth`/`minHeight` in its own grid (usually 4 or 5 columns, depending on the model and the home screen settings) and often ignores `targetCellWidth`/`height`; without `minResizeWidth`/`height` it also sometimes offers no resize handle at all. That is why all seven widgets now declare an explicit resize floor and why the two full-width sizes exist. See [`docs/widgets.md`](docs/widgets.md).
 
 > **Glass background & battery-friendly sync:** four home widgets support toggling glass translucency (`50%`, `70%` default, `85%`) or following Android 12+ Material You wallpaper colors in solid mode. Widgets refresh via `NetworkCallback` on connectivity return and 15-minute `WorkManager` with a 60-second minimum sync gap across widget receivers.
 

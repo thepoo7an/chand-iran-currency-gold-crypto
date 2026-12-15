@@ -368,7 +368,9 @@ object WidgetSyncCoordinator {
             ChandWidgetReceiver::class.java.name to ("ویجت لیست" to "Watchlist"),
             ChandCryptoWidgetReceiver::class.java.name to ("ویجت رمزارز" to "Crypto"),
             ChandCompact2x1WidgetReceiver::class.java.name to ("نوار ۲×۱" to "2×1 Ticker"),
-            ChandLockScreenWidgetReceiver::class.java.name to ("ویجت لاک‌اسکرین" to "Lock Screen")
+            ChandLockScreenWidgetReceiver::class.java.name to ("ویجت لاک‌اسکرین" to "Lock Screen"),
+            ChandSamsungWideRowWidgetReceiver::class.java.name to ("نوار تمام‌عرض" to "Full-Width Row"),
+            ChandSamsungPanelWidgetReceiver::class.java.name to ("پنل تمام‌عرض" to "Full-Width Panel")
         )
         WidgetBindings.all.forEach { binding ->
             val boundIds = runCatching {

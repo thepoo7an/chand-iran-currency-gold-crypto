@@ -10,6 +10,8 @@ import ir.thepoo7an.chand.model.MarketAsset
 import ir.thepoo7an.chand.widget.ChandCompact2x1WidgetReceiver
 import ir.thepoo7an.chand.widget.ChandCryptoWidgetReceiver
 import ir.thepoo7an.chand.widget.ChandLockScreenWidgetReceiver
+import ir.thepoo7an.chand.widget.ChandSamsungPanelWidgetReceiver
+import ir.thepoo7an.chand.widget.ChandSamsungWideRowWidgetReceiver
 import ir.thepoo7an.chand.widget.ChandSingleWidgetReceiver
 import ir.thepoo7an.chand.widget.ChandWidgetReceiver
 import ir.thepoo7an.chand.widget.WidgetAssetSelection
@@ -133,6 +135,20 @@ class WidgetInstanceConfigTest {
 
         val wide = WidgetConfigureActivity.resolveProfile(ChandWidgetReceiver::class.java.name)
         assertEquals(8, wide.maxSelection)
+
+        // The full-width pair: a row of three and a panel of six, neither restricted to crypto.
+        val samsungRow = WidgetConfigureActivity.resolveProfile(ChandSamsungWideRowWidgetReceiver::class.java.name)
+        assertEquals(3, samsungRow.maxSelection)
+        assertFalse(samsungRow.cryptoOnly)
+
+        val samsungPanel = WidgetConfigureActivity.resolveProfile(ChandSamsungPanelWidgetReceiver::class.java.name)
+        assertEquals(6, samsungPanel.maxSelection)
+        assertFalse(samsungPanel.cryptoOnly)
+
+        // An unknown provider is not the watchlist profile any more: it gets the narrowest one.
+        val unknown = WidgetConfigureActivity.resolveProfile("ir.thepoo7an.chand.widget.NotAWidget")
+        assertEquals(1, unknown.maxSelection)
+        assertEquals(1, WidgetConfigureActivity.resolveProfile(null).maxSelection)
     }
 
     @Test
