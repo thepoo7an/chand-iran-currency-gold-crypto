@@ -42,7 +42,9 @@ object OilPriceMapper {
             accentHex = 0xFF1F2937,
             isPrimaryBenchmark = true
         )
-        // WTI was removed: no Iranian source publishes a live WTI price.
+        // WTI was removed and stays out: TGJU's board carries it only as a dated reference value (high = low =
+        // last, one instant a day), so there is no live quote to attribute. Brent rides that same board and is
+        // the only crude the app prices.
     )
 
     fun mapOilAssets(
