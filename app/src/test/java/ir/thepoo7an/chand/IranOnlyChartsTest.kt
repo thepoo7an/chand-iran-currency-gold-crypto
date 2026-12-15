@@ -193,7 +193,12 @@ class IranOnlyChartsTest {
             "MarketRemoteDataSource.kt",
             "ProviderHealth.kt",
             "ProviderLabels.kt",
-            "GoldUnitBenchmark.kt"
+            "GoldUnitBenchmark.kt",
+            // Brent (2026-12-15) comes off the same board, so the oil batch type and its mapper now name the
+            // provider in their documentation. Both are price *consumers*: the host itself is still the one
+            // named file above, which the URL scan enforces below.
+            "OilApiService.kt",
+            "OilPriceMapper.kt"
         )
         val forbidden = listOf(
             "tgju", "binance", "coingecko", "frankfurter", "er-api.com",
