@@ -12,34 +12,33 @@
 
 <p>
   <a href="https://github.com/thepoo7an/chand-iran-currency-gold-crypto/releases/latest">
-    <img src="https://img.shields.io/github/v/release/thepoo7an/chand-iran-currency-gold-crypto?style=for-the-badge&color=10B981&label=%D8%A2%D8%AE%D8%B1%DB%8C%D9%86%20%D9%86%D8%B3%D8%AE%D9%87%20APK" alt="Latest Release" />
+    <img src="https://img.shields.io/github/v/release/thepoo7an/chand-iran-currency-gold-crypto?style=for-the-badge&color=10B981&label=Latest%20APK" alt="آخرین نسخهٔ APK" />
   </a>
   <a href="https://github.com/thepoo7an/chand-iran-currency-gold-crypto/releases">
-    <img src="https://img.shields.io/github/downloads/thepoo7an/chand-iran-currency-gold-crypto/total?style=for-the-badge&color=3B82F6&label=%D8%AA%D8%B9%D8%AF%D8%A7%D8%AF%20%D8%AF%D8%A7%D9%86%D9%84%D9%88%D8%AF" alt="Total Downloads" />
+    <img src="https://img.shields.io/github/downloads/thepoo7an/chand-iran-currency-gold-crypto/total?style=for-the-badge&color=3B82F6&label=Downloads" alt="تعداد دانلودها" />
   </a>
   <a href="https://github.com/thepoo7an/chand-iran-currency-gold-crypto/stargazers">
-    <img src="https://img.shields.io/github/stars/thepoo7an/chand-iran-currency-gold-crypto?style=for-the-badge&color=F59E0B&label=%D8%B3%D8%AA%D8%A7%D8%B1%D9%87%E2%80%8C%D9%87%D8%A7" alt="GitHub Stars" />
+    <img src="https://img.shields.io/github/stars/thepoo7an/chand-iran-currency-gold-crypto?style=for-the-badge&color=F59E0B&label=Stars" alt="ستاره‌های GitHub" />
   </a>
 </p>
 
 <p>
-  <img src="https://img.shields.io/badge/Version-v1.5.0-06B6D4?style=flat-square" alt="Version 1.5.0" />
   <img src="https://img.shields.io/badge/Android-7.0%2B%20(API%2024--36)-3DDC84?style=flat-square&logo=android&logoColor=white" alt="Android API 24-36" />
   <img src="https://img.shields.io/badge/Kotlin-Jetpack%20Compose%20%2B%20Glance-7F52FF?style=flat-square&logo=kotlin&logoColor=white" alt="Kotlin & Jetpack Compose" />
-  <img src="https://img.shields.io/badge/%D8%AA%D8%A8%D9%84%DB%8C%D8%BA%D8%A7%D8%AA%20%D9%88%20%D8%B1%D8%AF%DB%8C%D8%A7%D8%A8-%D9%86%D8%AF%D8%A7%D8%B1%D8%AF-10B981?style=flat-square" alt="No ads, no trackers" />
+  <img src="https://img.shields.io/badge/Ads%20%26%20trackers-None-10B981?style=flat-square" alt="بدون تبلیغات و ردیاب" />
   <img src="https://img.shields.io/badge/License-MIT-blue?style=flat-square" alt="MIT License" />
-  <a href=".github/workflows/ci.yml">
-    <img src=".github/workflows/ci.yml/badge.svg" alt="Android CI" />
+  <a href="https://github.com/thepoo7an/chand-iran-currency-gold-crypto/actions/workflows/ci.yml">
+    <img src="https://github.com/thepoo7an/chand-iran-currency-gold-crypto/actions/workflows/ci.yml/badge.svg" alt="Android CI" />
   </a>
-  <a href=".github/workflows/codeql.yml">
-    <img src=".github/workflows/codeql.yml/badge.svg" alt="CodeQL" />
+  <a href="https://github.com/thepoo7an/chand-iran-currency-gold-crypto/actions/workflows/codeql.yml">
+    <img src="https://github.com/thepoo7an/chand-iran-currency-gold-crypto/actions/workflows/codeql.yml/badge.svg" alt="CodeQL" />
   </a>
-  <a href=".github/workflows/release-apk.yml">
-    <img src=".github/workflows/release-apk.yml/badge.svg" alt="Release APKs" />
+  <a href="https://github.com/thepoo7an/chand-iran-currency-gold-crypto/actions/workflows/release-apk.yml">
+    <img src="https://github.com/thepoo7an/chand-iran-currency-gold-crypto/actions/workflows/release-apk.yml/badge.svg" alt="Release APKs" />
   </a>
 </p>
 
-[⬇️ دانلود APK](#download) • [🆕 تازه‌های نسخه ۱.۵.۰](#whats-new) • [📸 تصاویر برنامه](#screenshots) • [✨ امکانات](#features) • [🛡 امنیت و حریم خصوصی](#security) • [🛠 ساخت از سورس](#build) • [🇬🇧 English](README.en.md)
+[⬇️ دانلود APK](#download) • [🆕 تازه‌های اخیر](#whats-new) • [📸 تصاویر برنامه](#screenshots) • [✨ امکانات](#features) • [🛡 امنیت و حریم خصوصی](#security) • [🛠 ساخت از سورس](#build) • [🇬🇧 English](README.en.md)
 
 <br/>
 
@@ -61,13 +60,15 @@
 ---
 
 <a id="whats-new"></a>
-## 🆕 تازه‌های نسخهٔ `1.5.0` (و سری `1.4.x`)
+## 🆕 تازه‌های اخیر
 
-- **گزارش عیب‌یابی و مصرف شبکه (`v1.5.0`):** یک دفتر ترافیک کاملاً محلی روی گوشی (`JSONL`، حداکثر ۷ روز و ۳۲ مگابایت) میزان و جزئیات درخواست‌های شبکهٔ خود برنامه را ثبت می‌کند. از تنظیمات می‌توانید وضعیت و بازهٔ زمانی را ببینید، یک آرشیو `ZIP` بسازید و فقط در صورت تمایل با اپ دلخواهتان به اشتراک بگذارید، یا با تأیید آن را به‌طور کامل حذف کنید.
-- **رابط کاربری بازطراحی‌شده با تاریخ روزانه (`v1.4.x`):** هدر صفحهٔ اصلی تاریخ روزانهٔ شمسی به وقت تهران (مانند «۱۴ آذر») را نشان می‌دهد و دسترسی به **تنظیمات** به‌صورت مجزا در بالای صفحهٔ بازار و مبدل قرار گرفته است.
-- **نمودار ۲۴ ساعته و درصد تغییر صادقانه (`v1.4.2`):** نرخ تغییر ۲۴ ساعته در کارت بازار و برگهٔ جزئیات یکسان شده است (`AssetChangePresentation`)؛ نمودار ۲۴ ساعتهٔ دلار از کندل‌های واقعی `USDT/TMN` (با پشتیبانی از `Wallex`، `Bitpin` و `Nobitex`) به‌همراه بازهٔ تاریخ در سرنمودار و محور دوخطی ساعت و تاریخ شمسی استفاده می‌کند.
-- **نفت برنت زنده از `TGJU` (`v1.6.0`):** نرخ برنت از همان تابلوی زندهٔ `TGJU` خوانده می‌شود که سکه‌ها را منتشر می‌کند (`oil_brent`، دلار به ازای هر بشکه) — بدون میزبان تازه، بدون درخواست اضافه و بدون معافیت تحریمی؛ برنت دیگر `EMPTY_BATCH` نیست و کارت آن `LIVE` با درصد تغییر واقعی روز نمایش می‌دهد و در نبود پاسخ منبع، نرخ ذخیره‌شده را با برچسب `CACHED` نگه می‌دارد.
-- **شفافیت بیشتر در منابع و خطاها (`v1.4.1`):** وضعیت نفت برنت در نبود منبع زندهٔ ایرانی به‌صراحت `CACHED` یا `UNAVAILABLE` نمایش داده می‌شود (نه `LIVE`) و برگهٔ جزئیات منابع دقیقاً می‌گوید چرا هر منبع رد یا قطع شده است.
+نسخهٔ کد در [`version.txt`](version.txt) ثبت می‌شود؛ نشان دانلود بالا به آخرین APK منتشرشده لینک می‌دهد.
+
+- **گزارش شبکهٔ دقیق‌تر (`v1.7.1`):** گزارش عیب‌یابی اکنون دانلود واقعی APK را از بررسی نسخه جدا می‌کند، پاسخ‌های تغییرمسیر `3xx` را خطا نمی‌شمارد و خانوادهٔ خطاهای شبکه را ثبت می‌کند. خروجی `ZIP` فایل `calls.csv` هم دارد.
+- **اعلان اطلاعیه‌های اپراتور (`v1.7.0`):** اطلاعیهٔ تازهٔ امضاشده می‌تواند بدون بازکردن برنامه به‌صورت اعلان محلی برسد؛ بدون Firebase یا سرور اعلان جداگانه.
+- **پرتفوی و هشدارهای هوشمند (`v1.6.0`):** پرتفوی محلی با ارزش‌گذاری زنده و سه نوع هشدار (حد تومانی، درصد تغییر ۲۴ساعته و اختلاف دلار آزاد با تتر) اضافه شد. برنت نیز از تابلوی `TGJU` نرخ زنده می‌گیرد.
+
+تاریخچهٔ کامل تغییرات در [`CHANGELOG.md`](CHANGELOG.md) است.
 
 ---
 
@@ -98,7 +99,7 @@
 <a id="screenshots"></a>
 ## 📸 تصاویر نسخهٔ `1.5.0`
 
-تمام اسکرین‌شات‌های زیر مستقیماً از رابط کاربری و ویجت‌های نسخهٔ **`1.5.0`** در تم مشکی **AMOLED** گرفته شده‌اند:
+این تصاویر مستقیماً از رابط کاربری و ویجت‌های نسخهٔ **`1.5.0`** در تم مشکی **AMOLED** گرفته شده‌اند و ممکن است با نسخهٔ فعلی تفاوت داشته باشند:
 
 <table>
   <tr>
@@ -195,9 +196,9 @@
 - **پایداری و پاک‌سازی (`HistoryNormalizer`):** بارگذاری ناموفق یا لغوشده هیچ‌گاه نمودار سالمِ در حال نمایش را پاک نمی‌کند؛ در سری‌های کمتر از ۵ نقطه تشخیص گپ انجام نمی‌شود، فقط جهش‌های تک‌نقطه‌ایِ برگشتی پاک می‌شوند و اسپارک‌لاینِ کهنه پنهان می‌ماند. برگهٔ `USD` و `USDT` همچنین فاصلهٔ درصد دلار آزاد و تتر را بر اساس نمونه‌های سالم روی همین دستگاه می‌سنجد.
 
 ### 🔔 ۴. هشدار قیمت (WorkManager)
-- تعیین حد بالا و/یا پایین تومانی برای هر دارایی؛ ذخیره فقط روی گوشی (`DataStore`).
+- سه نوع قاعده برای هر دارایی: حد بالا/پایین تومانی، درصد تغییر ۲۴ساعته، و اختلاف دلار آزاد با تتر؛ تنظیمات فقط روی گوشی (`DataStore`) ذخیره می‌شوند.
 - بررسی هر **۱۵ دقیقه** در پس‌زمینه (با اینترنت؛ با صرفه‌جویی داده حداکثر ساعتی یک بار) و همچنین بعد از هر دریافت موفق نرخ.
-- هر عبور از حد فقط یک اعلان می‌دهد (**Hysteresis**) و وقتی قیمت به داخل محدوده برگردد، هشدار دوباره فعال می‌شود؛ فعال‌سازی دستی و **اعلان آزمایشی** هم در صفحهٔ هشدارها هست.
+- هر قاعده با **Hysteresis** فقط یک اعلان برای هر عبور می‌دهد؛ امکان فعال‌سازی دوباره و **اعلان آزمایشی** هم هست.
 
 ### 🧩 ۵. هفت ویجت Jetpack Glance
 1. **تک‌نرخی (پیش‌فرض `۲×۲`):** دارایی از تنظیمات انتخاب می‌شود (پیش‌فرض دلار) و اندازهٔ فونت خوانای آن با `SizeMode.Exact` و `WidgetHeroMetrics` بر اساس فضای واقعی ویجت و `fontScale` (تا `۱.۳`) بدون بریدگی محاسبه می‌شود.
@@ -219,13 +220,14 @@
 - **زبان و ارقام مستقل:** فارسی راست‌چین یا انگلیسی چپ‌چین، همراه با انتخاب مجزای ارقام فارسی (`۱۲۳`) یا لاتین (`123`).
 - **صرفه‌جویی در مصرف داده:** خاموش، خودکار (پیش‌فرض؛ روی اینترنت همراه و شبکه‌های حجمی یا هنگام روشن‌بودن Data Saver اندروید) یا همیشه. در این حالت بررسی پس‌زمینهٔ ویجت و هشدارها به حداکثر ساعتی یک‌بار محدود می‌شود و نمودارهای ۱ ماه و ۱ سال با لمس کاربر بارگیری می‌شوند.
 - **کارت تصویری اشتراک‌گذاری قیمت‌ها:** از دکمهٔ اشتراک بالای بازار (برگزیده‌ها، حداکثر ۸ ردیف) یا داخل برگهٔ هر دارایی، بدون اینترنت یک کارت ۱۰۸۰ پیکسلی با تاریخ شمسی، ساعت تهران، منبع و وضعیت تازگی تولید و به پیام‌رسان‌ها فرستاده می‌شود.
+- **پرتفوی شخصی:** ثبت دارایی و مقدار، ارزش‌گذاری با نرخ‌های برنامه، سهم دسته‌ها و تغییر ترکیبی ۲۴ساعته؛ اطلاعات فقط روی گوشی ذخیره می‌شوند.
 - **کارت حمایت از پروژه:** به‌صورت پیش‌فرض پنهان است و تنها در صورت تمایل از تنظیمات فعال می‌شود.
 
-### 📡 ۷. گزارش عیب‌یابی و مصرف شبکه (`v1.5.0`)
+### 📡 ۷. گزارش عیب‌یابی و مصرف شبکه
 در بخش انتهای **تنظیمات ← گزارش عیب‌یابی و مصرف شبکه** می‌توانید رفتار شبکهٔ خود برنامه را روی گوشی ممیزی کنید:
-- **ثبت کاملاً محلی (`TrafficLedger`):** جزئیات هر درخواست (میزبان، مسیر بدون query string، حجم فشرده و بازشدهٔ بدنه، زمان پاسخ، کد وضعیت HTTP، تعداد تلاش، مبدأ مانند تازه‌سازی پیش‌زمینه یا ویجت، و شناسهٔ عملیات) در فایل‌های `JSONL` درون حافظهٔ خصوصی برنامه ذخیره می‌شود (نگهداری حداکثر **۷ روز** یا **۳۲ مگابایت**).
+- **ثبت کاملاً محلی (`TrafficLedger`):** جزئیات هر درخواست (میزبان، مسیر بدون query string، حجم فشرده و بازشدهٔ بدنه، زمان پاسخ، کد وضعیت HTTP، تعداد تلاش، مبدأ، شناسهٔ عملیات و خانوادهٔ خطا) در فایل‌های `JSONL` درون حافظهٔ خصوصی برنامه ذخیره می‌شود (نگهداری حداکثر **۷ روز** یا **۳۲ مگابایت**). تغییرمسیرهای `3xx` موفق‌اند؛ خطای HTTP فقط برای پاسخ‌های `4xx/5xx` ثبت می‌شود.
 - **خط قرمز حریم خصوصی:** هرگز نشانی کامل یا `query string`، هدرها (مثل `Authorization`)، کوکی، توکن، کلید API، بدنهٔ درخواست/پاسخ یا اطلاعات حساب ذخیره و صادر نمی‌شود.
-- **ساخت گزارش و حذف تأییدشده:** دکمهٔ **«ساخت گزارش و اشتراک‌گذاری»** یک فایل `ZIP` (شامل `manifest.json`، `traffic-ledger.jsonl` تا سقف ۸ مگابایت، `traffic-stats.json`، `summary.json` و `README.txt`) می‌سازد و با `FileProvider` اختصاصی فقط به برنامه‌ای که خودتان انتخاب کنید تحویل می‌دهد؛ هیچ سروری در میان نیست. دکمهٔ **«حذف اطلاعات محلی»** تمام داده‌ها و آرشیوها را پاک کرده و کامل‌بودن حذف را راستی‌آزمایی می‌کند. جزئیات فنی در [`docs/traffic-ledger.md`](docs/traffic-ledger.md) و [`docs/traffic-ledger-report.md`](docs/traffic-ledger-report.md).
+- **ساخت گزارش و حذف تأییدشده:** فایل `ZIP` شامل `manifest.json`، `traffic-ledger.jsonl` (تا سقف ۸ مگابایت)، `calls.csv`، `traffic-stats.json`، `summary.json` و `README.txt` است و فقط با انتخاب شما به برنامهٔ دیگری تحویل می‌شود؛ هیچ سروری در میان نیست. دکمهٔ **«حذف اطلاعات محلی»** تمام داده‌ها و آرشیوها را پاک کرده و کامل‌بودن حذف را راستی‌آزمایی می‌کند. جزئیات در [`docs/traffic-ledger.md`](docs/traffic-ledger.md) و [`docs/traffic-ledger-report.md`](docs/traffic-ledger-report.md).
 
 ---
 
@@ -273,16 +275,22 @@
 KEYSTORE_PATH=/path/to/your-upload-key.jks \
 STORE_PASSWORD=your_store_password \
 KEY_PASSWORD=your_key_password \
-CERT_SHA256=<your_release_cert_sha256> \
+CERT_SHA256="REPLACE_WITH_64_HEX_CHAR_CERT_FINGERPRINT" \
 ./gradlew :app:assembleGithubRelease -PenableAbiSplits=true
 
 # یک APK برای کافه‌بازار و مایکت (همان متغیرهای امضا)
-./gradlew :app:assembleStoreRelease -PversionCode=<versionCode>
+KEYSTORE_PATH=/path/to/your-upload-key.jks \
+STORE_PASSWORD=your_store_password \
+KEY_PASSWORD=your_key_password \
+CERT_SHA256="REPLACE_WITH_64_HEX_CHAR_CERT_FINGERPRINT" \
+./gradlew :app:assembleStoreRelease -PversionCode=123
 ```
 
+مقادیر نمونهٔ رمز، اثرانگشت و `versionCode` را با مقادیر خودتان جایگزین کنید؛ `versionCode` باید عدد صحیح و برای به‌روزرسانی نصب قبلی بزرگ‌تر از نسخهٔ نصب‌شده باشد.
+
 ### نسخه‌گذاری
-- **versionName** همان semver داخل [`version.txt`](version.txt) است (`1.5.0`). بیلد محلی و CI هر دو آن را می‌خوانند و `-PversionName=...` می‌تواند جایگزین آن شود. اگر فرمت `MAJOR.MINOR.PATCH[-prerelease][+build]` معتبر نباشد، `scripts/compute-version.sh` بیلد را متوقف می‌کند.
-- **versionCode** در CI از شمارهٔ اجرا به‌علاوهٔ متغیر مخزن `VERSION_CODE_OFFSET` ساخته می‌شود و ریلیز با تگ `build-<run>` منتشر می‌شود؛ بیلد محلی به‌طور پیش‌فرض `1` است (با `-PversionCode=...` تنظیم می‌شود).
+- **versionName** همان semver داخل [`version.txt`](version.txt) است. بیلد محلی و CI هر دو آن را می‌خوانند و `-PversionName=...` می‌تواند جایگزین آن شود. اگر فرمت `MAJOR.MINOR.PATCH[-prerelease][+build]` معتبر نباشد، `scripts/compute-version.sh` بیلد را متوقف می‌کند.
+- **versionCode** در CI از شمارهٔ اجرا به‌علاوهٔ متغیر مخزن `VERSION_CODE_OFFSET` ساخته می‌شود و معیار اندروید برای تشخیص نسخهٔ جدیدتر است؛ `versionName` از `version.txt` می‌آید. انتشار دستی از شاخه با تگ `build-<run>` انجام می‌شود، اما تگ `v*` باید با نسخهٔ داخل فایل یکی باشد؛ بیلد محلی به‌طور پیش‌فرض `1` است (با `-PversionCode=...` تنظیم می‌شود).
 - **پیش از هر انتشار برای کاربران، `version.txt` را در یک commit روی `main` بالا ببرید.** تگ `v*` باید با `version.txt` یکی باشد و یادداشت‌های انتشار بالای صفحهٔ Release از `docs/release-highlights/<version>.md` خوانده می‌شوند.
 
 ### تنظیمات اختیاری ساخت
@@ -296,7 +304,7 @@ CERT_SHA256=<your_release_cert_sha256> \
 | push به یک شاخه (از جمله `main` / `master`) و هر رویداد دیگر | **فقط build**: APKها و `chand-update-metadata.json` به‌عنوان artifact همان اجرا ذخیره می‌شوند و چیزی منتشر نمی‌شود |
 | push تگ `v*` | **انتشار رسمی** |
 | Run workflow با `publish=true` و `channel=official` (فقط از `main`/`master` یا تگ `v*`) | **انتشار رسمی** |
-| Run workflow با `publish=true` و `channel=prerelease` (فقط از `main`/`master` یا تگ `v*`) | **پیش‌انتشار امضاشده** (`prerelease: true`، تگ `rc-build-<run>`، بدون `chand-update-metadata.json`) — برای تست یک نسخهٔ کاندید پیش از تگ‌زدن؛ `releases/latest` و به‌روزرسان داخل برنامه آن را نمی‌بینند و `version.txt` باید پسوند پیش‌انتشار داشته باشد (`1.6.0-rc.1`) وگرنه اجرا رد می‌شود |
+| Run workflow با `publish=true` و `channel=prerelease` (فقط از `main`/`master` یا تگ `v*`) | **پیش‌انتشار امضاشده** (`prerelease: true`، تگ `rc-build-<run>`، بدون `chand-update-metadata.json`) — برای تست یک نسخهٔ کاندید پیش از تگ‌زدن؛ `releases/latest` و به‌روزرسان داخل برنامه آن را نمی‌بینند و `version.txt` باید پسوند پیش‌انتشار داشته باشد (مانند `1.8.0-rc.1`) وگرنه اجرا رد می‌شود |
 | Run workflow با `publish=true` و `channel=test` | **pre-release تستی** با کلید موقت (تگ `test-build-<run>`) |
 
 پیش‌نیازهای انتشار رسمی (اگر یکی نباشد، job شکست می‌خورد و چیزی منتشر نمی‌شود):
@@ -320,7 +328,7 @@ CERT_SHA256=<your_release_cert_sha256> \
 - [`docs/provider-split.md`](docs/provider-split.md) — قرارداد و جداسازی سرویس‌دهنده‌های بازار
 - [`docs/iran-first.md`](docs/iran-first.md) — سیاست طراحی بدون نیاز به فیلترشکن و فهرست دامنه‌ها
 - [`docs/battery.md`](docs/battery.md) — بودجهٔ بیدارشدن، بهینه‌سازی ویجت و صرفه‌جویی باتری
-- [`docs/traffic-ledger.md`](docs/traffic-ledger.md) و [`docs/traffic-ledger-report.md`](docs/traffic-ledger-report.md) — دفتر محلی ترافیک شبکه و قالب گزارش `ZIP`
+- [`docs/traffic-ledger.md`](docs/traffic-ledger.md) و [`docs/traffic-ledger-report.md`](docs/traffic-ledger-report.md) — دفتر محلی ترافیک شبکه و قالب گزارش `ZIP` نسخهٔ ۳
 - [`docs/source-monitor.md`](docs/source-monitor.md) — پایش خودکار سلامت منابع در گیت‌هاب
 - [`docs/store-distribution.md`](docs/store-distribution.md) — نسخه‌های `github` و `store` و روند انتشار در کافه‌بازار و مایکت
 - [`docs/store-listing/README.md`](docs/store-listing/README.md) — متن، تصاویر و چک‌لیست سیاست‌های فروشگاه
