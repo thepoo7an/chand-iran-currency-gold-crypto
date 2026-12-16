@@ -337,9 +337,11 @@ CERT_SHA256="REPLACE_WITH_64_HEX_CHAR_CERT_FINGERPRINT" \
 
 ## ⭐ حمایت و مشارکت
 
-اگر **نرخ‌نما** به کارتان می‌آید، با یک **ستاره (⭐)** کمک کنید دیگران هم پیدایش کنند.
+اگر **نرخ‌نما** برایتان مفید بوده، [به مخزن ستاره بدهید ⭐](https://github.com/thepoo7an/chand-iran-currency-gold-crypto/stargazers) تا دیگران هم راحت‌تر پیدایش کنند. بازخورد فارسی و انگلیسی هر دو پذیرفته‌اند.
 
-- گزارش باگ یا پیشنهاد ارز/ویژگی: **[ثبت Issue](https://github.com/thepoo7an/chand-iran-currency-gold-crypto/issues/new/choose)**
+- گزارش خطا یا مغایرت نرخ: [ثبت گزارش خطا](https://github.com/thepoo7an/chand-iran-currency-gold-crypto/issues/new?template=bug_report.md)
+- درخواست ارز یا قابلیت: [ثبت پیشنهاد](https://github.com/thepoo7an/chand-iran-currency-gold-crypto/issues/new?template=feature_request.md)
+- نظر یا بازخورد عمومی: [ارسال بازخورد](https://github.com/thepoo7an/chand-iran-currency-gold-crypto/issues/new?template=feedback.md)
 - مشارکت در کد یا مستندات: Pull Request همراه با تست، با رعایت قواعد حریم خصوصی و بدون تبلیغات پروژه
 
 ---

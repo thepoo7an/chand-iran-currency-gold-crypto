@@ -336,9 +336,11 @@ Official release requirements (hard-checked before publishing):
 
 ## ⭐ Support and contributing
 
-If **Nerkhnama** helps you daily, give it a **star (⭐)** so more people can discover an open, ad-free tracker.
+If **Nerkhnama** has been useful, [star the repository ⭐](https://github.com/thepoo7an/chand-iran-currency-gold-crypto/stargazers) to help others discover it. Feedback is welcome in Persian or English.
 
-- Bug reports or asset/feature requests: **[Open an issue](https://github.com/thepoo7an/chand-iran-currency-gold-crypto/issues/new/choose)**
+- Report a bug or incorrect rate: [Open a bug report](https://github.com/thepoo7an/chand-iran-currency-gold-crypto/issues/new?template=bug_report.md)
+- Request an asset or feature: [Suggest an improvement](https://github.com/thepoo7an/chand-iran-currency-gold-crypto/issues/new?template=feature_request.md)
+- Share general feedback: [Send feedback](https://github.com/thepoo7an/chand-iran-currency-gold-crypto/issues/new?template=feedback.md)
 - Contributing code or docs: submit a tested Pull Request respecting the project's strict zero-ads, zero-trackers privacy principles
 
 ---
