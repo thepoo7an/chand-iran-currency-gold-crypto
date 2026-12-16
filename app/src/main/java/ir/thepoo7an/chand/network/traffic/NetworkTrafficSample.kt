@@ -9,17 +9,40 @@ package ir.thepoo7an.chand.network.traffic
  * behind one "request" would under-report the network and over-report success.
  */
 enum class NetworkTrafficOutcome {
-    /** A 2xx response (a followed redirect counts here: the status is the final one). */
+    /**
+     * A 2xx response (a followed redirect counts here: the status is the final one), **and** a 3xx one.
+     *
+     * A redirect is not a failure: OkHttp follows it inside the same call, and the hardened updater transport
+     * follows the 302 to the asset host itself. Recording that leg as `HTTP_ERROR` used to paint a working
+     * download as an error and was the reason `redirectHops` read as zero everywhere. A 304 belongs here too:
+     * "not modified" is a valid answer.
+     */
     SUCCESS,
 
-    /** A response arrived, but its status is not 2xx. */
+    /** A response arrived, but its status is neither 2xx nor 3xx. */
     HTTP_ERROR,
 
     /** No response: connection refused/reset, read timeout, TLS handshake failure, DNS failure… */
     IO_FAILURE,
 
     /** The caller cancelled the call (its coroutine was cancelled or the call was cancelled). */
-    CANCELLED
+    CANCELLED;
+
+    companion object {
+        /**
+         * What a status code alone means, with no failure to override it.
+         *
+         * 2xx and 3xx are success — the same rule the listener applies — because a redirect leg is not an
+         * error (the hardened updater transport follows it itself) and a 304 is a valid answer. Only 4xx and
+         * 5xx are [HTTP_ERROR]. A call that ended with no status at all stays [HTTP_ERROR] so existing totals
+         * do not move: it means "ended without an answer", which is what the report already counted.
+         */
+        fun forStatus(code: Int?): NetworkTrafficOutcome = when {
+            code == null -> HTTP_ERROR
+            code in 200..399 -> SUCCESS
+            else -> HTTP_ERROR
+        }
+    }
 }
 
 /**
@@ -104,7 +127,11 @@ data class NetworkTrafficSample(
     val origin: TrafficOrigin? = null,
     /** The logical operation this call was made for, when it had one. */
     val operationId: Long? = null,
-    val bodyState: BodyReadState = BodyReadState.UNKNOWN
+    val bodyState: BodyReadState = BodyReadState.UNKNOWN,
+    /** Why the call failed, in a family a reader can act on; [NetworkFailureReason.NONE] when it did not. */
+    val failureReason: NetworkFailureReason = NetworkFailureReason.NONE,
+    /** Simple name of the exception class, for the cases where the family is too coarse. Never its message. */
+    val failureClass: String? = null
 )
 
 /** Totals over a list of samples; the shape a later stage will persist and show. */

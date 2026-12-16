@@ -35,20 +35,26 @@ build (debug و release) یکسان‌اند. هیچ نسخهٔ دوم و ناه
 
 | عضو | محتوا |
 |---|---|
-| `manifest.json` | `reportVersion` (=۲)، زمان ساخت، نسخهٔ برنامه (`appVersionName`/`appVersionCode`)، `applicationId`، نسخهٔ schema دفتر، دورهٔ نگهداری و سقف حجم، بازهٔ پوشش رکوردهای موجود، تعداد رکورد، `truncated`، `readIncomplete`، `unreadableShards`، `recordsLost` |
+| `manifest.json` | `reportVersion` (=۳)، زمان ساخت، نسخهٔ برنامه (`appVersionName`/`appVersionCode`)، `applicationId`، نسخهٔ schema دفتر، دورهٔ نگهداری و سقف حجم، بازهٔ پوشش رکوردهای موجود، تعداد رکورد، `truncated`، `readIncomplete`، `unreadableShards`، `recordsLost` |
 | `traffic-ledger.jsonl` | همان خط‌های JSONL دفتر، بدون تغییر، فقط برای رکوردهای داخل بازه و تا سقف حجم |
 | `traffic-stats.json` | شمارنده‌های همین **process** + `caveat` + `processUptimeMillis` |
-| `summary.json` | جمع‌ها به‌تفکیک دسته/مبدأ/provider، `integrity` (شامل تفکیک روزهای کاملاً حذف‌شده از روزهای نیمه‌بریده)، `limitations` |
+| `calls.csv` | همان رکوردهای `call` به‌صورت یک ردیف در هر درخواست، برای صفحه‌گسترده (ستون‌ها: زمان، shard، host، route، method، status، attempt، redirectHops، outcome، failureReason، failureClass، بایت‌ها، مدت، مبدأ، provider، operationId). مرجع، خودِ JSONL است |
+| `summary.json` | جمع‌ها به‌تفکیک دسته/مبدأ/provider و **دلیل شکست** (`failures`)، `integrity` (شامل تفکیک روزهای کاملاً حذف‌شده از روزهای نیمه‌بریده)، `limitations` |
 | `README.txt` | معنای فیلدها و محدودیت‌ها، به‌صورت متن ساده برای کسی که آرشیو را باز می‌کند |
 
 ## ۳) معنای فیلدهای `traffic-ledger.jsonl`
 
-هر خط یک شیء JSON است که با `v` (نسخهٔ schema) و `kind` شروع می‌شود. سه نوع:
+هر خط یک شیء JSON است که با `v` (نسخهٔ schema؛ اکنون ۲) و `kind` شروع می‌شود. سه نوع:
 
 - **`call`** — یک درخواست HTTP:
   `host` و `route` (فقط مسیر، **بدون query string**)، `method`، `statusCode`، `attempt`،
   `redirectHops`، `encodedBodyBytes`، `decodedBodyBytes`، `durationMillis`، `outcome`،
-  `bodyState`، `origin`، `operationId`.
+  `bodyState`، `origin`، `operationId`، `failureReason`، `failureClass`.
+  `failureReason` خانوادهٔ شکست است (`UNKNOWN_HOST`، `CONNECT_TIMEOUT`، `READ_TIMEOUT`،
+  `CALL_TIMEOUT`، `TLS`، `CONNECT_REFUSED`، `CONNECTION_RESET`، `PROTOCOL`، `OTHER`، یا `NONE`)
+  و `failureClass` فقط **نام کلاس** استثناست — پیام استثنا ثبت نمی‌شود، چون می‌تواند host یا
+  مسیر داشته باشد. ردپای ۳xx و ۳۰۴ شکست نیست: `SUCCESS` ثبت می‌شود و `HTTP_ERROR` فقط برای
+  ۴xx/۵xx است.
 - **`operation`** — یک کار منطقی (به‌روزرسانی بازار، بارگذاری نمودار، ویجت):
   `operationKind`، `outcome`، `durationMillis`، `callCount`، `redirectHops`، و جمع بایت‌های
   همان callهای **لینک‌شده**.

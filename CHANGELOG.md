@@ -7,6 +7,25 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+- **گزارش عیب‌یابی ترافیک دیگر سه چیز را اشتباه نمی‌گوید.** این‌ها از گزارش واقعی ۶۵ ساعتهٔ روی گوشی پیدا شدند،
+  نه از حدس: (۱) هر پاسخ **۳xx** (از جمله ۳۰۲ دانلود تازه‌سازی) «خطا» شمرده می‌شد، در حالی که ریدایرکت شکست
+  نیست؛ حالا `SUCCESS` است و `HTTP_ERROR` فقط برای ۴xx/۵xx. (۲) دانلود واقعی فایل نصبی از
+  `release-assets.githubusercontent.com` — که نام فایل در query string است و دفتر آن را حذف می‌کند — به‌جای
+  «دانلود» زیر «بررسی به‌روزرسانی» ثبت می‌شد؛ چند مگابایت با چند کیلوبایت اشتباه گرفته می‌شد. (۳) هر شکستی
+  فقط `IO_FAILURE` بود و دلیلش معلوم نمی‌شد؛ حالا هر رکورد `call` فیلد `failureReason` دارد
+  (`UNKNOWN_HOST`، `CONNECT_TIMEOUT`، `READ_TIMEOUT`، `CALL_TIMEOUT`، `TLS`، `CONNECT_REFUSED`،
+  `CONNECTION_RESET`، `PROTOCOL`، `OTHER`) و `failureClass` (فقط نام کلاس استثنا، هرگز پیامش). دفتر به
+  schema نسخهٔ ۲ رفت؛ خط‌های نسخهٔ ۱ بی‌تغییر خوانده می‌شوند.
+
+### Added
+- **`calls.csv` در بستهٔ گزارش.** همان رکوردهای `call` به‌صورت یک ردیف در هر درخواست، برای صفحه‌گسترده؛ و در
+  `summary.json` بخش `failures` (شکست‌ها به‌تفکیک خانواده). `reportVersion` = ۳. هیچ ورودی قبلی حذف نشده است.
+
+### Changed
+- **مستندسازی:** `README.txt` داخل بسته و `docs/traffic-ledger-report.md` معنای `failureReason` و این قاعده را
+  که ۳xx شکست نیست توضیح می‌دهند.
+
 ## [1.7.0] - 2026-12-15
 
 نسخهٔ رسمی ۱٫۷٫۰: **پیام اپراتور حالا به‌صورت اعلان هم می‌رسد** — بدون Firebase، بدون حساب، بدون سرور ما و

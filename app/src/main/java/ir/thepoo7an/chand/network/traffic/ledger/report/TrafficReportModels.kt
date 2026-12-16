@@ -130,6 +130,11 @@ data class TrafficReportSummaryFile(
     val bytes: Bytes,
     val byOrigin: List<OriginRow>,
     val byProvider: List<ProviderRow>,
+    /**
+     * Why calls failed, by family (schema 2). Ordered by count, so the first row is the answer to "what is
+     * wrong" without reading the raw lines. Empty when nothing failed.
+     */
+    val failures: List<FailureRow>,
     val counters: List<CounterRow>,
     val integrity: Integrity,
     val limitations: List<String>
@@ -161,6 +166,13 @@ data class TrafficReportSummaryFile(
         /** Operation records are aggregates of *linked* calls; they are reported, never added to the above. */
         val operationEncodedBodyBytes: Long,
         val operationDecodedBodyBytes: Long
+    )
+
+    /** One failure family: `UNKNOWN_HOST`, `READ_TIMEOUT`, `TLS`, … and how many calls ended in it. */
+    @Serializable
+    data class FailureRow(
+        val reason: String,
+        val calls: Int
     )
 
     @Serializable
