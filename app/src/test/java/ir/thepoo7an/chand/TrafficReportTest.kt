@@ -471,7 +471,10 @@ class TrafficReportTest {
             setOf(
                 "v", "kind", "sessionId", "seq", "timestampMillis", "origin", "operationId", "providerId",
                 "host", "route", "method", "statusCode", "attempt", "redirectHops", "encodedBodyBytes",
-                "decodedBodyBytes", "durationMillis", "outcome", "bodyState"
+                "decodedBodyBytes", "durationMillis", "outcome", "bodyState",
+                // Ledger schema 2: a failure family and an exception *class name*. Neither can hold a
+                // payload - the message, which could, is deliberately never recorded.
+                "failureReason", "failureClass"
             ),
             keys
         )
