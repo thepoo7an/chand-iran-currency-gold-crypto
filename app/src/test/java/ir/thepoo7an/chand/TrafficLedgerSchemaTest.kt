@@ -84,7 +84,7 @@ class TrafficLedgerSchemaTest {
             nowMillis = 1L
         ) as TrafficCallRecord
 
-        assertEquals(1, record.v)
+        assertEquals(TrafficLedgerSchema.CURRENT_VERSION, record.v)
         assertEquals("7-3", record.recordId)
         assertEquals(TrafficOrigin.WIDGET_SYNC, record.origin)
         assertEquals(42L, record.operationId)

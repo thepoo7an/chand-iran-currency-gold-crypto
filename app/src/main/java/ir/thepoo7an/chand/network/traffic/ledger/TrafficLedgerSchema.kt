@@ -183,7 +183,13 @@ object TrafficLedgerSchema {
         } catch (_: Throwable) {
             return TrafficLedgerLine.Malformed
         }
-        return decoded?.let { TrafficLedgerLine.Record(it) } ?: TrafficLedgerLine.Unsupported(version)
+        return when {
+            decoded != null -> TrafficLedgerLine.Record(decoded)
+            // A version this build knows but a line it cannot understand is a *torn* line, not a foreign
+            // one: reporting it as "unknown version" would hide a corrupt record behind a version number.
+            version in 1..CURRENT_VERSION -> TrafficLedgerLine.Malformed
+            else -> TrafficLedgerLine.Unsupported(version)
+        }
     }
 
     /** Encodes one record as a single line, without its newline. */

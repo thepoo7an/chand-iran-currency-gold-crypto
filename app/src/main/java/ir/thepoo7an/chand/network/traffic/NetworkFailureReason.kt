@@ -30,7 +30,7 @@ enum class NetworkFailureReason {
     /** The TCP/TLS connection was not established in time. */
     CONNECT_TIMEOUT,
 
-    /** The connection was up but the response (headers or body) did not arrive in time. */
+    /** The connection was up but the response (headers or body) did not arrive in time - or a write stalled. */
     READ_TIMEOUT,
 
     /** The whole call exceeded its call timeout: several of the above happened, slowly. */
@@ -57,8 +57,11 @@ enum class NetworkFailureReason {
         fun classify(error: Throwable?): NetworkFailureReason = when {
             error == null -> NONE
             error is UnknownHostException -> UNKNOWN_HOST
-            error is SocketTimeoutException -> timeoutOf(error.message)
-            error is InterruptedIOException -> timeoutOf(error.message)
+            // SocketTimeoutException is an InterruptedIOException, so it must come first: it is what OkHttp
+            // throws when a *phase* of the call timed out (connect, read, write).
+            error is SocketTimeoutException -> socketTimeoutOf(error.message)
+            // A bare InterruptedIOException is OkHttp's call timeout: the whole call ran out of budget.
+            error is InterruptedIOException -> CALL_TIMEOUT
             // SSLException is checked before the socket family: a handshake failure is not a reset.
             error is SSLException -> TLS
             error is ProtocolException -> PROTOCOL
@@ -80,17 +83,15 @@ enum class NetworkFailureReason {
                 ?.takeIf { it.isNotBlank() }
 
         /**
-         * OkHttp reports all three timeouts as an [InterruptedIOException]; the only thing that separates
-         * them is the message, which is stable in OkHttp itself ("connect timed out", "timeout", "read timed
-         * out"). A message that names no phase is reported as a read timeout, the commonest of the three.
+         * A [SocketTimeoutException] names the phase in its message - "connect timed out" for a connect
+         * timeout, a bare "timeout" for a read (or write) timeout. OkHttp's own text is stable, but a message
+         * that names no phase is still a phase timeout and is reported as a read timeout, the commonest one;
+         * a whole-call timeout never arrives here, because it is a plain [InterruptedIOException].
          */
-        private fun timeoutOf(message: String?): NetworkFailureReason {
+        private fun socketTimeoutOf(message: String?): NetworkFailureReason {
             val text = message?.lowercase().orEmpty()
             return when {
                 "connect" in text -> CONNECT_TIMEOUT
-                "read" in text -> READ_TIMEOUT
-                "call" in text -> CALL_TIMEOUT
-                text == "timeout" -> CALL_TIMEOUT
                 else -> READ_TIMEOUT
             }
         }

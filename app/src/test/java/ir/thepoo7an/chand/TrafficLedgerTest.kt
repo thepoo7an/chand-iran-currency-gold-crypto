@@ -19,6 +19,7 @@ import ir.thepoo7an.chand.network.traffic.ledger.TrafficLedger
 import ir.thepoo7an.chand.network.traffic.ledger.TrafficLedgerPolicy
 import ir.thepoo7an.chand.network.traffic.ledger.TrafficLedgerRecorder
 import ir.thepoo7an.chand.network.traffic.ledger.TrafficLedgerRecords
+import ir.thepoo7an.chand.network.traffic.ledger.TrafficLedgerSchema
 import ir.thepoo7an.chand.network.traffic.ledger.TrafficLedgerStore
 import ir.thepoo7an.chand.network.traffic.ledger.TrafficOperationRecord
 import java.io.File
@@ -441,7 +442,12 @@ class TrafficLedgerTest {
         val good = TrafficLedgerRecords.from(callEvent(), sessionId = 1L, seq = 1L, nowMillis = clockMillis)
         store.append(listOf(good))
         val shard = store.shards().single()
-        val newer = """{"v":2,"kind":"call","sessionId":9,"seq":9,"timestampMillis":$midnight}"""
+        // A complete record from a schema this build has never seen: the version is the only thing wrong
+        // with it, so it must be counted as unsupported, not confused with a torn line.
+        val newer = TrafficLedgerSchema.encode(good).replace(
+            "\"v\":${TrafficLedgerSchema.CURRENT_VERSION}",
+            "\"v\":${TrafficLedgerSchema.CURRENT_VERSION + 1}"
+        )
         shard.appendText(listOf(newer, "not a ledger line", """{"v":1,"kind":"call","sessionId":8""").joinToString("\n") + "\n")
 
         val read = store.read()
