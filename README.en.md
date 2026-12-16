@@ -23,23 +23,22 @@ Built with **Kotlin**, **Jetpack Compose** and **Jetpack Glance** • Black **AM
 </p>
 
 <p>
-  <img src="https://img.shields.io/badge/Version-v1.5.0-06B6D4?style=flat-square" alt="Version 1.5.0" />
   <img src="https://img.shields.io/badge/Android-7.0%2B%20(API%2024--36)-3DDC84?style=flat-square&logo=android&logoColor=white" alt="Android API 24-36" />
   <img src="https://img.shields.io/badge/Kotlin-Jetpack%20Compose%20%2B%20Glance-7F52FF?style=flat-square&logo=kotlin&logoColor=white" alt="Kotlin & Jetpack Compose" />
   <img src="https://img.shields.io/badge/Ads%20%26%20trackers-None-10B981?style=flat-square" alt="No ads, no trackers" />
   <img src="https://img.shields.io/badge/License-MIT-blue?style=flat-square" alt="MIT License" />
-  <a href=".github/workflows/ci.yml">
-    <img src=".github/workflows/ci.yml/badge.svg" alt="Android CI" />
+  <a href="https://github.com/thepoo7an/chand-iran-currency-gold-crypto/actions/workflows/ci.yml">
+    <img src="https://github.com/thepoo7an/chand-iran-currency-gold-crypto/actions/workflows/ci.yml/badge.svg" alt="Android CI" />
   </a>
-  <a href=".github/workflows/codeql.yml">
-    <img src=".github/workflows/codeql.yml/badge.svg" alt="CodeQL" />
+  <a href="https://github.com/thepoo7an/chand-iran-currency-gold-crypto/actions/workflows/codeql.yml">
+    <img src="https://github.com/thepoo7an/chand-iran-currency-gold-crypto/actions/workflows/codeql.yml/badge.svg" alt="CodeQL" />
   </a>
-  <a href=".github/workflows/release-apk.yml">
-    <img src=".github/workflows/release-apk.yml/badge.svg" alt="Release APKs" />
+  <a href="https://github.com/thepoo7an/chand-iran-currency-gold-crypto/actions/workflows/release-apk.yml">
+    <img src="https://github.com/thepoo7an/chand-iran-currency-gold-crypto/actions/workflows/release-apk.yml/badge.svg" alt="Release APKs" />
   </a>
 </p>
 
-[⬇️ Download APK](#download) • [🆕 What's New in v1.5.0](#whats-new) • [📸 Screenshots](#screenshots) • [✨ Features](#features) • [🛡 Security & permissions](#security) • [🛠 Build from source](#build)
+[⬇️ Download APK](#download) • [🆕 Recent changes](#whats-new) • [📸 Screenshots](#screenshots) • [✨ Features](#features) • [🛡 Security & permissions](#security) • [🛠 Build from source](#build)
 
 <br/>
 
@@ -61,13 +60,15 @@ Built with **Kotlin**, **Jetpack Compose** and **Jetpack Glance** • Black **AM
 ---
 
 <a id="whats-new"></a>
-## 🆕 What's New in `v1.5.0` (and the `v1.4.x` series)
+## 🆕 Recent changes
 
-- **Diagnostics & Network Usage (`v1.5.0`):** a strictly local on-device JSONL traffic ledger (7-day / 32 MiB cap) records every network call made by the app. From Settings you can view stored record counts and timestamps, build a `ZIP` report and share it only with an app you choose, or delete local data with verified confirmation.
-- **Refreshed header & quick-access Settings (`v1.4.x`):** the market header displays the current Jalali daily date in Tehran time (e.g. `۱۴ آذر` / `Azar 14`), with a standalone circular quick-access Settings button in the top corner of both the Market and Converter screens.
-- **Honest 24H charts & unified delta (`v1.4.2`):** the card badge and detail sheet now strictly share one 24-hour change figure (`AssetChangePresentation`), `USD` 24H charts use live `USDT/TMN` candles (`Wallex` → `Bitpin` → `Nobitex` fallback), and charts show the range date span in the header plus two-line stacked Tehran time and Jalali date axis labels.
-- **Live Brent from `TGJU` (`v1.6.0`):** Brent is read from the same live `TGJU` board that publishes the coins (`oil_brent`, USD per barrel) — no new host, no extra request and no sanctions workaround; the oil row is no longer `EMPTY_BATCH`, its card shows `LIVE` with the publisher's own 24h change, and a missed update keeps the stored price as `CACHED` instead of inventing one.
-- **Clearer source & oil status (`v1.4.1`):** Brent crude oil explicitly shows `CACHED` or `UNAVAILABLE` (never falsely claiming `LIVE`), and each failed provider row in the breakdown sheet names why it did not answer (e.g. timed out, blocked, 5xx).
+The source version is recorded in [`version.txt`](version.txt); the download badge above links to the latest published APK.
+
+- **More useful network diagnostics (`v1.7.1`):** APK downloads are distinguished from update checks, `3xx` redirects are not counted as failures, and network failures are classified. The exported `ZIP` now also includes `calls.csv`.
+- **Operator notices (`v1.7.0`):** new signed notices can arrive as local notifications without opening the app; no Firebase or separate notification server is used.
+- **Portfolio and smarter alerts (`v1.6.0`):** a local portfolio with live valuation and three alert rule types (Toman thresholds, 24-hour percentage change, and USD/Tether spread) were added. Brent also gets a live quote from `TGJU`.
+
+See [`CHANGELOG.md`](CHANGELOG.md) for the full history.
 
 ---
 
@@ -98,7 +99,7 @@ All files attached to GitHub Releases are the `github` flavor; the `store` APK i
 <a id="screenshots"></a>
 ## 📸 Screenshots (`v1.5.0`)
 
-All screenshots below were captured directly from **v1.5.0** UI & widgets in the black **AMOLED** theme:
+These screenshots were captured directly from the **v1.5.0** UI and widgets in the black **AMOLED** theme; the app has changed since then:
 
 <table>
   <tr>
@@ -195,9 +196,9 @@ All screenshots below were captured directly from **v1.5.0** UI & widgets in the
 - **Background resilience & `HistoryNormalizer`:** failed/cancelled reloads never erase a displayed chart; only reverting single-point spikes are pruned, `< 5` point series skip gap detection, and stale/insufficient sparklines stay hidden. `USD`/`USDT` sheets also track the local free-market dollar vs. Tether spread.
 
 ### 🔔 4. Price alerts (WorkManager)
-- Per-asset upper and/or lower Toman thresholds stored locally (`DataStore`).
+- Three rule types per asset: upper/lower Toman thresholds, 24-hour percentage change, and free-market USD vs. Tether spread; rules are stored locally (`DataStore`).
 - Checked every **15 minutes** in the background when connected (at most hourly in Data Saver mode) and after every successful foreground fetch.
-- Hysteresis prevents alert spam by firing once per crossing until price returns inside range; includes manual re-arm and a **test notification**.
+- Hysteresis fires once per crossing for each rule; includes manual re-arm and a **test notification**.
 
 ### 🧩 5. Seven Jetpack Glance widgets
 1. **Single rate (default `2×2`):** configurable hero asset in Settings with adaptive typography (`SizeMode.Exact` + `WidgetHeroMetrics` supporting `fontScale` up to `1.3` without clipping).
@@ -219,13 +220,14 @@ All screenshots below were captured directly from **v1.5.0** UI & widgets in the
 - **Independent language & numerals:** RTL Persian or LTR English paired independently with Persian (`۱۲۳`) or Latin (`123`) digits.
 - **Data saver mode:** Off, Automatic (default on metered networks or Android Data Saver) or Always — throttles background syncs to once per hour and loads `1M`/`1Y` charts on demand.
 - **Offline price card sharing:** renders an honest 1080 px themed PNG card (`ShareImageFileProvider`) with Jalali timestamp, source labels, freshness warnings, and derived tags.
+- **Personal portfolio:** on-device holdings, live valuation, category allocation, and combined 24-hour change.
 - **Support-the-project card:** hidden by default and opt-in from Settings.
 
-### 📡 7. Diagnostics & Network Usage (`v1.5.0`)
+### 📡 7. Diagnostics & Network Usage
 At the bottom of **Settings → Diagnostics & network usage**, you can audit the app's own network activity on-device:
-- **Strictly local ledger (`TrafficLedger`):** logs host, path (no query string), separate compressed/decoded byte counts, latency, HTTP status, attempt count, origin (`FOREGROUND_REFRESH`, `WIDGET_SYNC`, etc.) and operation ID in private `JSONL` shards (capped at **7 days** and **32 MiB**).
+- **Strictly local ledger (`TrafficLedger`):** logs host, path (no query string), separate compressed/decoded byte counts, latency, HTTP status, attempt count, origin, operation ID and failure family in private `JSONL` shards (capped at **7 days** and **32 MiB**). `3xx` redirects are successful; only `4xx/5xx` responses count as HTTP errors.
 - **Never recorded or exported:** full URLs with query strings, headers (`Authorization`), cookies, tokens, API keys, request/response bodies, or account data are never captured anywhere.
-- **User-initiated ZIP report & verified wipe:** **Build report & share** packages `manifest.json`, `traffic-ledger.jsonl` (capped at 8 MiB), `traffic-stats.json`, `summary.json` and `README.txt` and shares only to the target app you pick via Android's share sheet (`TrafficReportFileProvider`) — nothing is ever uploaded automatically. **Delete local data** verifies complete deletion of shards and exported archives. See [`docs/traffic-ledger.md`](docs/traffic-ledger.md) and [`docs/traffic-ledger-report.md`](docs/traffic-ledger-report.md).
+- **User-initiated ZIP report & verified wipe:** **Build report & share** packages `manifest.json`, `traffic-ledger.jsonl` (capped at 8 MiB), `calls.csv`, `traffic-stats.json`, `summary.json` and `README.txt` and shares only to the target app you pick via Android's share sheet (`TrafficReportFileProvider`) — nothing is ever uploaded automatically. **Delete local data** verifies complete deletion of shards and exported archives. See [`docs/traffic-ledger.md`](docs/traffic-ledger.md) and [`docs/traffic-ledger-report.md`](docs/traffic-ledger-report.md).
 
 ---
 
@@ -273,16 +275,22 @@ More details in [`SECURITY.md`](SECURITY.md) and [`docs/live-config.md`](docs/li
 KEYSTORE_PATH=/path/to/your-upload-key.jks \
 STORE_PASSWORD=your_store_password \
 KEY_PASSWORD=your_key_password \
-CERT_SHA256=<your_release_cert_sha256> \
+CERT_SHA256="REPLACE_WITH_64_HEX_CHAR_CERT_FINGERPRINT" \
 ./gradlew :app:assembleGithubRelease -PenableAbiSplits=true
 
 # Single store APK for Cafe Bazaar and Myket (same signing credentials)
-./gradlew :app:assembleStoreRelease -PversionCode=<versionCode>
+KEYSTORE_PATH=/path/to/your-upload-key.jks \
+STORE_PASSWORD=your_store_password \
+KEY_PASSWORD=your_key_password \
+CERT_SHA256="REPLACE_WITH_64_HEX_CHAR_CERT_FINGERPRINT" \
+./gradlew :app:assembleStoreRelease -PversionCode=123
 ```
 
+Replace the sample passwords, certificate fingerprint and `versionCode` with your own values. `versionCode` must be an integer and must be higher than the installed build when upgrading it.
+
 ### Versioning
-- **versionName** tracks semver in [`version.txt`](version.txt) (currently `1.5.0`). Local builds and CI read it (`-PversionName=...` overrides); `scripts/compute-version.sh` validates strict semver.
-- **versionCode** in CI is derived from run number + `VERSION_CODE_OFFSET` (`build-<run>` release tag); local builds default to `1` (`-PversionCode=...` overrides).
+- **versionName** tracks semver in [`version.txt`](version.txt). Local builds and CI read it (`-PversionName=...` overrides); `scripts/compute-version.sh` validates strict semver.
+- **versionCode** in CI is derived from run number + `VERSION_CODE_OFFSET` and is Android's signal for which build is newer; `versionName` comes from `version.txt`. Manual releases from a branch use a `build-<run>` tag, while a `v*` tag must match the version in the file. Local builds default to `1` (`-PversionCode=...` overrides).
 - **Before any public release, bump `version.txt`** on `main`. A `v*` tag must match `version.txt`, and user-facing release notes are pulled from `docs/release-highlights/<version>.md`.
 
 ### Optional build properties
@@ -296,7 +304,7 @@ Publishing to GitHub Releases is **manual and explicit** (`scripts/resolve-publi
 | Push to any branch (including `main`/`master`) or PR | **Build only**: APKs and metadata saved as workflow artifacts; nothing published |
 | Push of a `v*` tag | **Official release** |
 | Manual workflow dispatch with `publish=true` & `channel=official` (`main`/`master` or `v*`) | **Official release** |
-| Manual workflow dispatch with `publish=true` & `channel=prerelease` (`main`/`master` or `v*`) | **Signed pre-release**: same key and pinned fingerprint as an official release, published with `prerelease: true` under `rc-build-<run>` and deliberately without `chand-update-metadata.json`, so `releases/latest` and the in-app updater never offer it. `version.txt` must carry a pre-release suffix (`1.6.0-rc.1`) or the run is refused. |
+| Manual workflow dispatch with `publish=true` & `channel=prerelease` (`main`/`master` or `v*`) | **Signed pre-release**: same key and pinned fingerprint as an official release, published with `prerelease: true` under `rc-build-<run>` and deliberately without `chand-update-metadata.json`, so `releases/latest` and the in-app updater never offer it. `version.txt` must carry a pre-release suffix (for example `1.8.0-rc.1`) or the run is refused. |
 | Manual workflow dispatch with `publish=true` & `channel=test` | **Test pre-release** with ephemeral key (`test-build-<run>`) |
 
 Official release requirements (hard-checked before publishing):
@@ -319,7 +327,7 @@ Official release requirements (hard-checked before publishing):
 - [`docs/provider-split.md`](docs/provider-split.md) — provider separation and HTTP failure contract
 - [`docs/iran-first.md`](docs/iran-first.md) — VPN-free Iran-first network architecture & host audit
 - [`docs/battery.md`](docs/battery.md) — background wakeup budget & widget sync optimizations
-- [`docs/traffic-ledger.md`](docs/traffic-ledger.md) & [`docs/traffic-ledger-report.md`](docs/traffic-ledger-report.md) — on-device traffic ledger & ZIP report v2 spec
+- [`docs/traffic-ledger.md`](docs/traffic-ledger.md) & [`docs/traffic-ledger-report.md`](docs/traffic-ledger-report.md) — on-device traffic ledger & ZIP report v3 spec
 - [`docs/source-monitor.md`](docs/source-monitor.md) — automated 6-hourly source health monitor
 - [`docs/store-distribution.md`](docs/store-distribution.md) — `github` vs `store` flavors & Cafe Bazaar/Myket workflow
 - [`docs/store-listing/README.md`](docs/store-listing/README.md) — store listing copy, screenshots & policy checklist
