@@ -16,6 +16,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### نکتهٔ تست
 - پس از نصب، یک بستهٔ گزارش عیب‌یابی بگیرید و ببینید رکوردهای `call` فیلد `failureReason` دارند، ۳۰۲ها
   `SUCCESS` شمرده شده‌اند، و دانلود فایل نصبی زیر `UPDATE_DOWNLOAD` آمده است.
+- این کاندید منتشر شد (`rc-build`، `prerelease: true`، بدون `chand-update-metadata.json`) و `version.txt`
+  برای انتشار رسمی به `1.7.1` برگشت.
 
 ## [1.7.1] - 2026-12-16
 
