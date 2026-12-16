@@ -1,10 +1,10 @@
 {
-  "configVersion": 2,
+  "configVersion": 3,
   "minAppVersionCode": 1,
   "maxAppVersionCode": null,
-  "publishedAtIso": "2026-12-15T11:45:00Z",
-  "summaryFa": "پیکربندی آنلاین پایه فعال است؛ حالا یک اطلاعیهٔ زنده هم دارد: از شما می‌خواهیم بگویید در برنامه چه چیزی کم است.",
-  "summaryEn": "Online live configuration active — it now also carries a live notice asking you what the app is missing.",
+  "publishedAtIso": "2026-12-16T08:15:00Z",
+  "summaryFa": "پیکربندی آنلاین پایه فعال است؛ اطلاعیهٔ زندهٔ تازه انتشار ۱٫۷٫۰ و اعلان‌ها را اعلام می‌کند و دکمهٔ پاسخ باز است.",
+  "summaryEn": "Online live configuration active — the live notice now announces 1.7.0 and its notifications, with the reply button still open.",
   "endpoints": {
     "tgjuAjaxUrl": "",
     "tgjuTableUrlTemplate": "",
@@ -43,11 +43,11 @@
   "assetOverrides": [],
   "extraAssets": [],
   "liveNotice": {
-    "id": "notice-2026-12-15-feedback",
-    "titleFa": "چه چیزی در نرخ‌نما کم است؟",
-    "titleEn": "What is missing in Nerkhnama?",
-    "bodyFa": "برای نسخهٔ بعدی می‌خواهیم از خودتان بشنویم: بازار یا دارایی‌ای که نیست؟ عددی که به‌نظرتان اشتباه است؟ بخشی که پیداکردنش سخت است؟ هرچه لازم دارید بنویسید — کوتاه یا بلند، فارسی یا انگلیسی. هر پیام خوانده می‌شود و در فهرست کار ما می‌نشیند. ممنون که وقت می‌گذارید.",
-    "bodyEn": "We are planning the next version and want to hear it from you: a market or asset that is missing? A number that looks wrong? A screen that is hard to find your way around? Write anything — short or long, Persian or English. Every message is read and goes on our list. Thank you for the time.",
+    "id": "notice-2026-12-16-v170",
+    "titleFa": "نرخ‌نما ۱٫۷٫۰ آمد",
+    "titleEn": "Nerkhnama 1.7.0 is out",
+    "bodyFa": "پیام‌های ما حالا به‌صورت اعلان هم به گوشی می‌رسند — همان اعلانی که همین حالا دیدید. بدون Firebase، بدون حساب، بدون مجوز تازه: روزی دو بار بررسی می‌شود و برای هر پیام فقط یک اعلان می‌آید. در همین نسخه کلید امنیتی لایوکانفیگ هم چرخید تا ارسال پیام‌ها بعد از گم‌شدن کلید قبلی ادامه پیدا کند. اگر بازار یا دارایی یا عددی کم است، دکمهٔ زیر هنوز همان فرم است؛ هر پیام خوانده می‌شود.",
+    "bodyEn": "Our messages now also reach your phone as notifications — the one you just got. No Firebase, no account, no new permission: checked twice a day, one notification per message. This build also rotated the live-config key so messages keep flowing after the old key was lost. If a market, asset or number is missing, the button below is still the same form; every message is read.",
     "severity": "INFO",
     "dismissible": true,
     "actionLabelFa": "نوشتن پیام",
@@ -64,8 +64,13 @@
       "titleFa": "انتشار یک اطلاعیهٔ زنده: درخواست بازخورد از کاربران",
       "titleEn": "Published a live notice asking users for feedback",
       "category": "NOTICE"
+    },
+    {
+      "titleFa": "اطلاعیهٔ انتشار ۱٫۷٫۰: اعلان پیام‌ها و چرخش کلید",
+      "titleEn": "Published the 1.7.0 notice: notifications and the key rotation",
+      "category": "NOTICE"
     }
   ],
-  "signature": "MEUCIQCnoF1//oJeR8Wya6+DlDnACHP9mH2rD+kPlOX03VarXgIgQf47CxDI1Q64ZC04Tz5keZjlPUJYgAvMEkojiBgk/U0=",
+  "signature": "MEYCIQD05c8sDKGIdLPyMwPdfqraEAKgw7pSckdHgp/k2GNhjAIhAIsXZs0qWdEiRb17PwkZ2OWrbRgmfkeRefASuN5Ztazm",
   "keyId": "prod-2026-12"
 }
