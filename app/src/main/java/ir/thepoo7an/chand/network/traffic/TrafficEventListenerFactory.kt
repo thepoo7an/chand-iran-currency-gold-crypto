@@ -89,7 +89,7 @@ private class TrafficCallListener : EventListener() {
     }
 
     override fun callEnd(call: Call) {
-        report(call, failureOutcome = null)
+        report(call, failureOutcome = null, failure = null)
     }
 
     override fun callFailed(call: Call, ioe: IOException) {
@@ -98,11 +98,17 @@ private class TrafficCallListener : EventListener() {
         val wasCancelled = cancelled || call.isCanceled()
         report(
             call = call,
-            failureOutcome = if (wasCancelled) NetworkTrafficOutcome.CANCELLED else NetworkTrafficOutcome.IO_FAILURE
+            failureOutcome = if (wasCancelled) NetworkTrafficOutcome.CANCELLED else NetworkTrafficOutcome.IO_FAILURE,
+            // A cancelled call is not a diagnosis: the reason is the cancellation itself.
+            failure = if (wasCancelled) null else ioe
         )
     }
 
-    private fun report(call: Call, failureOutcome: NetworkTrafficOutcome?) {
+    private fun report(
+        call: Call,
+        failureOutcome: NetworkTrafficOutcome?,
+        failure: IOException?
+    ) {
         if (!reported.compareAndSet(false, true)) return
         try {
             if (!NetworkTrafficRecorder.isEnabled) return
@@ -113,12 +119,8 @@ private class TrafficCallListener : EventListener() {
             val host = ProviderAttribution.hostOf(url)
             val route = ProviderAttribution.routeOf(url)
             val code = statusCode
-            val outcome = failureOutcome
-                ?: if (code != null && code in 200..299) {
-                    NetworkTrafficOutcome.SUCCESS
-                } else {
-                    NetworkTrafficOutcome.HTTP_ERROR
-                }
+            // 3xx counts as success: a redirect leg is not an error and a 304 is a valid answer.
+            val outcome = failureOutcome ?: NetworkTrafficOutcome.forStatus(code)
 
             state.onCallFinished(
                 NetworkTrafficSample(
@@ -139,7 +141,9 @@ private class TrafficCallListener : EventListener() {
                     decodedBodyBytes = 0L,
                     durationMillis = (System.nanoTime() - startedNanos) / 1_000_000L,
                     outcome = outcome,
-                    startedAtEpochMillis = startedAtEpochMillis
+                    startedAtEpochMillis = startedAtEpochMillis,
+                    failureReason = NetworkFailureReason.classify(failure),
+                    failureClass = NetworkFailureReason.classNameOf(failure)
                 )
             )
         } catch (_: Throwable) {

@@ -53,12 +53,32 @@ object ProviderAttribution {
         val h = host.trimEnd('.').lowercase(Locale.US)
         val p = path.lowercase(Locale.US)
         if ("github" !in h) return null
-        return if (p.endsWith(".apk") || "/releases/download/" in p) {
+        return if (isAssetTransfer(h, p)) {
             TrafficOrigin.UPDATE_DOWNLOAD
         } else {
             TrafficOrigin.UPDATE_CHECK
         }
     }
+
+    /**
+     * Whether this URL is an **asset transfer** (the thing that costs megabytes) rather than a lookup.
+     *
+     * Three shapes mean the same thing and only one of them was recognised before:
+     * - the asset name is in the path: `…/releases/download/v1.7.0/Nerkhnama-universal-release.apk`;
+     * - the asset is behind the release-asset host, where the file name lives in the **query string** — which
+     *   this ledger drops on purpose — and the path is only `/github-production-release-asset/<id>/<id>`. This
+     *   was the hole that made two 3.2 MB APK downloads look like 36 update *checks* costing 188 KB each.
+     */
+    private fun isAssetTransfer(host: String, lowercasePath: String): Boolean =
+        lowercasePath.endsWith(".apk") ||
+            "/releases/download/" in lowercasePath ||
+            ASSET_HOST in host ||
+            lowercasePath.startsWith(RELEASE_ASSET_PATH)
+
+    /** The CDN host GitHub redirects a release asset to; it carries no file name in the path. */
+    private const val ASSET_HOST = "release-assets.githubusercontent.com"
+
+    private const val RELEASE_ASSET_PATH = "/github-production-release-asset"
 
     /**
      * Provider or subsystem for a call that was not tagged with a provider.
@@ -74,7 +94,7 @@ object ProviderAttribution {
             "wallex" in h -> ProviderHealth.WALLEX
             "bitpin" in h -> ProviderHealth.BITPIN
             "nobitex" in h -> ProviderHealth.NOBITEX
-            "github" in h -> if (p.endsWith(".apk") || "/releases/download/" in p) {
+            "github" in h -> if (isAssetTransfer(h, p)) {
                 UPDATER_DOWNLOAD
             } else {
                 UPDATER

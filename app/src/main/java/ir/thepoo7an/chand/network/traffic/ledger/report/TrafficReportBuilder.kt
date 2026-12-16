@@ -2,6 +2,7 @@ package ir.thepoo7an.chand.network.traffic.ledger.report
 
 import android.content.Context
 import ir.thepoo7an.chand.BuildConfig
+import ir.thepoo7an.chand.network.traffic.NetworkFailureReason
 import ir.thepoo7an.chand.network.traffic.ledger.TrafficCallRecord
 import ir.thepoo7an.chand.network.traffic.ledger.TrafficCounterRecord
 import ir.thepoo7an.chand.network.traffic.ledger.TrafficLedger
@@ -158,6 +159,7 @@ class TrafficReportBuilder(
             ZipOutputStream(BufferedOutputStream(FileOutputStream(temporary))).use { zip ->
                 zip.put("manifest.json", json.encodeToString(TrafficReportManifest.serializer(), manifest))
                 zip.put("traffic-ledger.jsonl", selection.jsonl)
+                zip.put("calls.csv", callRowsCsv(included))
                 zip.put("traffic-stats.json", json.encodeToString(TrafficStatsSnapshot.serializer(), snapshot))
                 zip.put("summary.json", json.encodeToString(TrafficReportSummaryFile.serializer(), summary))
                 zip.put("README.txt", TrafficReportFiles.README)
@@ -378,6 +380,12 @@ class TrafficReportBuilder(
             .sortedWith(compareByDescending<TrafficReportSummaryFile.ProviderRow> { it.calls }
                 .thenBy { it.providerId })
 
+        val failureRows = calls
+            .filter { it.failureReason != NetworkFailureReason.NONE }
+            .groupBy { it.failureReason }
+            .map { (reason, group) -> TrafficReportSummaryFile.FailureRow(reason = reason.name, calls = group.size) }
+            .sortedByDescending { it.calls }
+
         val counterRows = counters.groupBy { it.counter.name to it.origin?.name }
             .map { (key, group) ->
                 TrafficReportSummaryFile.CounterRow(
@@ -411,6 +419,7 @@ class TrafficReportBuilder(
             ),
             byOrigin = byOrigin,
             byProvider = byProvider,
+            failures = failureRows,
             counters = counterRows,
             integrity = TrafficReportSummaryFile.Integrity(
                 malformedLinesExcluded = read.malformedLines,
@@ -469,7 +478,53 @@ class TrafficReportBuilder(
     internal companion object {
         /** The exact set of entries an archive holds; the tests assert against this list. */
         val ENTRY_NAMES = listOf(
-            "manifest.json", "traffic-ledger.jsonl", "traffic-stats.json", "summary.json", "README.txt"
+            "manifest.json", "traffic-ledger.jsonl", "calls.csv", "traffic-stats.json", "summary.json",
+            "README.txt"
         )
+
+        /**
+         * The same call rows as `traffic-ledger.jsonl`, flattened for a spreadsheet.
+         *
+         * The JSONL is the record of authority; this file exists because a 3,000-line JSONL is not something
+         * a person opens. Columns are fixed and named in the header, one row per call, values escaped by the
+         * usual CSV rule (quote when the value contains a comma, a quote or a newline). Times are epoch
+         * milliseconds plus the UTC day shard, so no date parsing is needed to sort.
+         */
+        internal fun callRowsCsv(records: List<TrafficLedgerRecord>): String {
+            val header = "timestampMillis,shard,host,route,method,statusCode,attempt,redirectHops,outcome," +
+                "failureReason,failureClass,encodedBodyBytes,decodedBodyBytes,durationMillis,origin," +
+                "providerId,operationId"
+            val rows = records.mapNotNull { record ->
+                val call = record as? TrafficCallRecord ?: return@mapNotNull null
+                listOf(
+                    call.timestampMillis.toString(),
+                    TrafficLedgerPolicy.shardName(call.timestampMillis),
+                    call.host,
+                    call.route,
+                    call.method,
+                    call.statusCode?.toString().orEmpty(),
+                    call.attempt.toString(),
+                    call.redirectHops.toString(),
+                    call.outcome.name,
+                    call.failureReason.name,
+                    call.failureClass.orEmpty(),
+                    call.encodedBodyBytes.toString(),
+                    call.decodedBodyBytes.toString(),
+                    call.durationMillis.toString(),
+                    call.origin?.name.orEmpty(),
+                    call.providerId,
+                    call.operationId?.toString().orEmpty()
+                ).joinToString(",") { csvField(it) }
+            }
+            return (listOf(header) + rows).joinToString("\n") + "\n"
+        }
+
+        /** Quotes a field only when it needs it; a route with a comma is the case that matters. */
+        private fun csvField(raw: String): String =
+            if (raw.any { it == ',' || it == '"' || it == '\n' || it == '\r' }) {
+                "\"" + raw.replace("\"", "\"\"") + "\""
+            } else {
+                raw
+            }
     }
 }

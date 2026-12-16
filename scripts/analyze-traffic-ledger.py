@@ -63,6 +63,23 @@ REQUIRED_KEYS = {
     },
 }
 
+# Ledger schema versions this reader understands. 2 added `failureReason`/`failureClass` to a call; a
+# version-1 line is still read (it simply has no reason to report) and counted as such, never as unknown.
+SCHEMA_VERSIONS = (1, 2)
+
+# Fields a *version-2* call line must carry on top of the version-1 set. Checked per version so that an
+# old shard is read for what it is instead of being called malformed for a field that did not exist yet.
+REQUIRED_KEYS_V2 = {
+    KIND_CALL: {"failureReason", "failureClass"},
+}
+
+# The failure families the app can report (`NetworkFailureReason`). NONE is kept out of the table: a call
+# that did not fail has no reason, and printing thousands of NONE rows would bury the ones that matter.
+FAILURE_REASONS = (
+    "UNKNOWN_HOST", "CONNECT_TIMEOUT", "READ_TIMEOUT", "CALL_TIMEOUT", "TLS", "CONNECT_REFUSED",
+    "CONNECTION_RESET", "PROTOCOL", "OTHER",
+)
+
 BODY_STATES = ("ABSENT", "EMPTY", "UNREAD", "READ", "UNKNOWN")
 OUTCOMES = ("SUCCESS", "HTTP_ERROR", "IO_FAILURE", "CANCELLED")
 NULL_ORIGIN = "(null)"
@@ -139,6 +156,7 @@ class Loaded:
         self.shards: list[dict] = []
         self.malformed = 0
         self.unsupported = 0
+        self.versions = {}
         self.duplicate_lines = 0
         self.outside_window = 0
         self.blank_lines = 0
@@ -206,12 +224,17 @@ def load(directory: str, from_millis: int, to_millis: int) -> Loaded:
                     shard["malformed"] += 1
                     continue
                 version = obj.get("v")
-                if not isinstance(version, int) or version != 1:
+                if not isinstance(version, int) or version not in SCHEMA_VERSIONS:
                     loaded.unsupported += 1
                     shard["unsupported"] += 1
                     continue
                 kind = obj.get("kind")
-                if kind not in REQUIRED_KEYS or not REQUIRED_KEYS[kind].issubset(obj.keys()):
+                version_keys = REQUIRED_KEYS_V2.get(kind, set()) if version >= 2 else set()
+                if (
+                    kind not in REQUIRED_KEYS
+                    or not REQUIRED_KEYS[kind].issubset(obj.keys())
+                    or not version_keys.issubset(obj.keys())
+                ):
                     loaded.malformed += 1
                     shard["malformed"] += 1
                     if len(loaded.malformed_samples) < 5:
@@ -227,6 +250,7 @@ def load(directory: str, from_millis: int, to_millis: int) -> Loaded:
                     continue
 
                 shard["records"] += 1
+                loaded.versions[version] = loaded.versions.get(version, 0) + 1
                 record = dict(obj)
                 record["_shard"] = shard["name"]
                 # Exact on-disk size of this record (its line plus the newline), so a window's byte count
@@ -323,6 +347,15 @@ def analyse(loaded: Loaded, from_millis: int, to_millis: int, android_bytes: int
     outcomes = Counter(str(r.get("outcome")) for r in call_records)
     operation_outcomes = Counter(str(r.get("outcome")) for r in operation_records)
 
+    # Why calls failed (schema 2). A version-1 line has no reason and is counted as `unmeasured`, which is
+    # the honest label: "not recorded" is not "did not fail".
+    failure_reasons = Counter(
+        str(r.get("failureReason") or "unmeasured")
+        for r in call_records
+        if str(r.get("failureReason") or "unmeasured") != "NONE"
+    )
+    measured_failures = sum(failure_reasons[reason] for reason in FAILURE_REASONS)
+
     retried = [r for r in call_records if as_int(r.get("attempt"), 1) > 1]
     redirect_hops = sum(as_int(r.get("redirectHops")) for r in call_records)
     null_operation = [r for r in call_records if r.get("operationId") in (None, 0)]
@@ -387,6 +420,14 @@ def analyse(loaded: Loaded, from_millis: int, to_millis: int, android_bytes: int
         "by_provider": {key: dict(value) for key, value in sorted(by_provider.items())},
         "body_states": {state: body_states.get(state, 0) for state in BODY_STATES},
         "outcomes": {outcome: outcomes.get(outcome, 0) for outcome in OUTCOMES},
+        "failures": {
+            "by_reason": [
+                {"reason": reason, "calls": failure_reasons[reason]}
+                for reason in sorted(failure_reasons, key=lambda name: (-failure_reasons[name], name))
+            ],
+            "measured_failures": measured_failures,
+            "unmeasured": failure_reasons.get("unmeasured", 0),
+        },
         "operation_outcomes": dict(sorted(operation_outcomes.items())),
         "call_shape": {
             "retried_calls": len(retried),
@@ -405,6 +446,8 @@ def analyse(loaded: Loaded, from_millis: int, to_millis: int, android_bytes: int
             "duplicate_lines": duplicate_keys,
             "malformed_lines": loaded.malformed,
             "unsupported_records": loaded.unsupported,
+            "schema_versions_read": {str(version): count
+                                     for version, count in sorted(loaded.versions.items())},
             "blank_lines": loaded.blank_lines,
             "outside_window": loaded.outside_window,
             "day_mismatch_lines": sum(shard["day_mismatch"] for shard in loaded.shards),
@@ -519,6 +562,18 @@ def print_report(result: dict, stream=sys.stdout) -> None:
     out("\n| body state | calls |\n|---|---:|\n")
     for state, count in result["body_states"].items():
         out(f"| {state} | {count} |\n")
+    failures = result["failures"]
+    out("\n### Why calls failed (ledger schema 2)\n\n")
+    if failures["by_reason"]:
+        out("| failure reason | calls |\n|---|---:|\n")
+        for row in failures["by_reason"]:
+            out(f"| {row['reason']} | {row['calls']} |\n")
+    else:
+        out("_No call in this window carried a failure reason._\n")
+    if failures["unmeasured"]:
+        out(f"\n{failures['unmeasured']} call(s) have no reason because they were written before ledger "
+            "schema 2: not recorded is not the same as not failed.\n")
+    out("\n")
     shape = result["call_shape"]
     out(f"\nRetried calls (`attempt > 1`): **{shape['retried_calls']}** · redirect hops inside calls: "
         f"**{shape['redirect_hops']}** · calls carrying an operation id: **{shape['calls_with_operation']}** · "
@@ -540,6 +595,7 @@ def print_report(result: dict, stream=sys.stdout) -> None:
     out(f"| duplicate `(sessionId, seq)` lines | {integrity['duplicate_lines']} | must be 0 |\n")
     out(f"| malformed lines | {integrity['malformed_lines']} | 0, or explained (torn last line) |\n")
     out(f"| unknown schema version | {integrity['unsupported_records']} | 0 for a single-version run |\n")
+    out(f"| schema versions read | {integrity['schema_versions_read']} | 1 and/or 2; both are understood |\n")
     out(f"| blank lines | {integrity['blank_lines']} | must be 0 |\n")
     out(f"| records outside the window | {integrity['outside_window']} | expected: whatever the shards hold "
         "outside the requested range |\n")
@@ -586,14 +642,19 @@ def print_report(result: dict, stream=sys.stdout) -> None:
 
 
 def _call(session: int, seq: int, ts: int, *, origin="WIDGET_SYNC", operation=42, encoded=80,
-          decoded=120, body="READ", outcome="SUCCESS", provider="wallex", attempt=1) -> dict:
-    return {
-        "v": 1, "kind": KIND_CALL, "sessionId": session, "seq": seq, "timestampMillis": ts,
+          decoded=120, body="READ", outcome="SUCCESS", provider="wallex", attempt=1, version=1,
+          failure_reason="NONE", failure_class=None) -> dict:
+    record = {
+        "v": version, "kind": KIND_CALL, "sessionId": session, "seq": seq, "timestampMillis": ts,
         "origin": origin, "operationId": operation, "providerId": provider, "host": "api.wallex.ir",
         "route": "/v1/markets", "method": "GET", "statusCode": 200, "attempt": attempt,
         "redirectHops": 0, "encodedBodyBytes": encoded, "decodedBodyBytes": decoded,
         "durationMillis": 30, "outcome": outcome, "bodyState": body,
     }
+    if version >= 2:
+        record["failureReason"] = failure_reason
+        record["failureClass"] = failure_class
+    return record
 
 
 def _operation(session: int, seq: int, ts: int, *, call_count=2, origin="USER_MANUAL") -> dict:
@@ -699,6 +760,30 @@ def self_test() -> int:
         check("android difference", window["android"]["difference_from_encoded"], 4096 - 200)
         check("window keeps the separate byte sums",
               (window["bytes"]["encoded_body_bytes"], window["bytes"]["decoded_body_bytes"]), (200, 300))
+
+        # A ledger written by a schema-2 build: the reasons are read, and a version-1 line next to them is
+        # still read (as `unmeasured`) rather than counted as an unknown version.
+        v2_dir = os.path.join(directory, "v2")
+        os.makedirs(v2_dir)
+        _write(os.path.join(v2_dir, "traffic-2026-11-27.jsonl"), [
+            _call(500, 1, day_one + 60_000, version=2, outcome="IO_FAILURE", body="ABSENT",
+                  failure_reason="UNKNOWN_HOST", failure_class="UnknownHostException"),
+            _call(500, 2, day_one + 61_000, version=2, outcome="IO_FAILURE", body="ABSENT",
+                  failure_reason="READ_TIMEOUT", failure_class="SocketTimeoutException"),
+            _call(500, 3, day_one + 62_000, version=2, outcome="IO_FAILURE", body="ABSENT",
+                  failure_reason="UNKNOWN_HOST", failure_class="UnknownHostException"),
+            _call(500, 4, day_one + 63_000, version=2),
+            _call(500, 5, day_one + 64_000, version=1, outcome="IO_FAILURE", body="ABSENT"),
+        ])
+        v2 = analyse(load(v2_dir, day_one, day_end), day_one, day_end, None)
+        reasons = {row["reason"]: row["calls"] for row in v2["failures"]["by_reason"]}
+        check("v2 failure reasons are grouped", reasons.get("UNKNOWN_HOST"), 2)
+        check("v2 second reason", reasons.get("READ_TIMEOUT"), 1)
+        check("a successful call has no reason row", "NONE" in reasons, False)
+        check("a version-1 failure is not given a reason", reasons.get("unmeasured"), 1)
+        check("no version-2 line was rejected", v2["integrity"]["unsupported_records"], 0)
+        check("both schema versions were read", v2["integrity"]["schema_versions_read"], {"1": 1, "2": 4})
+        check("v2 calls all read", v2["counts"]["calls"], 5)
 
         empty_dir = os.path.join(directory, "empty")
         os.makedirs(empty_dir)

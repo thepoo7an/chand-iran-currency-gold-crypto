@@ -1,6 +1,7 @@
 package ir.thepoo7an.chand.network.traffic.ledger
 
 import ir.thepoo7an.chand.network.traffic.BodyReadState
+import ir.thepoo7an.chand.network.traffic.NetworkFailureReason
 import ir.thepoo7an.chand.network.traffic.NetworkTrafficOutcome
 import ir.thepoo7an.chand.network.traffic.NetworkTrafficSample
 import ir.thepoo7an.chand.network.traffic.TrafficCounter
@@ -77,7 +78,14 @@ data class TrafficCallRecord(
     val decodedBodyBytes: Long,
     val durationMillis: Long,
     val outcome: NetworkTrafficOutcome,
-    val bodyState: BodyReadState
+    val bodyState: BodyReadState,
+    /**
+     * Why the call failed, in a family a reader can act on (schema 2). `NONE` when the call did not fail.
+     * A family and not a message: an IOException's text can carry a host, a path or a header value.
+     */
+    val failureReason: NetworkFailureReason = NetworkFailureReason.NONE,
+    /** Simple name of the exception class (schema 2), for when the family is too coarse. Never its message. */
+    val failureClass: String? = null
 ) : TrafficLedgerRecord()
 
 /** One logical operation (a market cycle, a chart load, a widget sync…), as S1 measured it. */
@@ -134,8 +142,15 @@ sealed interface TrafficLedgerLine {
  */
 object TrafficLedgerSchema {
 
-    /** The only version this build writes. A bump must come with an entry in [TrafficLedgerMigrations]. */
-    const val CURRENT_VERSION = 1
+    /**
+     * The only version this build writes. A bump must come with an entry in [TrafficLedgerMigrations].
+     *
+     * 1 - first production schema.
+     * 2 - a failed call says *why*: `failureReason` (a family such as `UNKNOWN_HOST`, `READ_TIMEOUT`, `TLS`)
+     *     and `failureClass` (the exception's simple name). Both are optional, so a version-1 line still
+     *     reads: it simply carries no reason.
+     */
+    const val CURRENT_VERSION = 2
 
     /** Discriminator field of the sealed hierarchy: `"call"`, `"operation"`, `"counter"`. */
     const val KIND_FIELD = "kind"
@@ -179,16 +194,26 @@ object TrafficLedgerSchema {
 /**
  * The explicit conversion table between on-disk versions.
  *
- * Version 1 is the first schema that has ever been written, so there is nothing to lift today - and that is
- * written down here rather than implied by a `when` that would otherwise look like a bug. A version this
- * build cannot read returns `null`, which [TrafficLedgerSchema.decode] reports as
- * [TrafficLedgerLine.Unsupported] and the reader counts; it is never silently reinterpreted.
+ * Version 1 to 2 only *added* two optional fields (`failureReason`, `failureClass`), so the lift is a
+ * stamping of the new version over a line that already decodes - it is here, explicitly, because the rule is
+ * that a bump comes with an entry, not because the shape changed. A version this build cannot read returns
+ * `null`, which [TrafficLedgerSchema.decode] reports as [TrafficLedgerLine.Unsupported] and the reader
+ * counts; it is never silently reinterpreted, and a record from the future is never guessed at.
  */
 object TrafficLedgerMigrations {
 
     /** Lifts a line written by [fromVersion] to [TrafficLedgerSchema.CURRENT_VERSION], or null if it cannot. */
     fun migrate(fromVersion: Int, element: JsonObject): TrafficLedgerRecord? = when (fromVersion) {
-        // No version has ever been retired: nothing below 1 exists, and anything above it is from the future.
+        // Version 1 -> 2 only added two optional fields, so the same line decodes with the new defaults;
+        // stamping the current version on it keeps a re-read consistent with what the build now writes.
+        1 -> runCatching {
+            val lifted = element + ("v" to JsonPrimitive(TrafficLedgerSchema.CURRENT_VERSION))
+            TrafficLedgerSchema.json.decodeFromJsonElement(
+                TrafficLedgerRecord.serializer(),
+                JsonObject(lifted)
+            )
+        }.getOrNull()
+        // Nothing below 1 exists, and anything above the current version is from the future.
         else -> null
     }
 }
@@ -283,6 +308,15 @@ object TrafficLedgerPrivacy {
 
     fun method(raw: String): String =
         raw.trim().uppercase(Locale.US).take(8)
+
+    /**
+     * An exception's simple class name, already reduced by [NetworkFailureReason.classNameOf]; this is the
+     * last gate before it reaches a line, so a caller that skips the classifier cannot leak anything else.
+     */
+    fun failureClass(raw: String?): String? =
+        raw?.filter { it.isLetterOrDigit() || it == '_' || it == '$' || it == '.' }
+            ?.take(NetworkFailureReason.MAX_CLASS_NAME_LENGTH)
+            ?.takeIf { it.isNotBlank() }
 }
 
 /** Maps the measurement events of S0/S1 onto the ledger's three record types. */
@@ -334,7 +368,9 @@ object TrafficLedgerRecords {
             decodedBodyBytes = sample.decodedBodyBytes,
             durationMillis = sample.durationMillis,
             outcome = sample.outcome,
-            bodyState = sample.bodyState
+            bodyState = sample.bodyState,
+            failureReason = sample.failureReason,
+            failureClass = TrafficLedgerPrivacy.failureClass(sample.failureClass)
         )
 }
 

@@ -19,8 +19,12 @@ object TrafficReportFiles {
      *     (`shardsFullyExcludedForSize`) or *partly* included (`shardsPartiallyIncludedForSize`) instead of
      *     the single previous `shardsDroppedForSize`. `recordsLost` now always describes the whole readable
      *     ledger, never the exported subset. A reader of version 1 still finds every entry it knew.
+     * 3 - adds `calls.csv` (the same call rows, flattened for a spreadsheet) and `failures` in
+     *     `summary.json` (why calls failed, by family). Requires ledger schema 2, which is where a failed
+     *     call started saying `failureReason`/`failureClass`; a version-1 line reads as `NONE`. A reader of
+     *     version 2 still finds every entry it knew.
      */
-    const val REPORT_VERSION = 2
+    const val REPORT_VERSION = 3
 
     /** Report files live in `cacheDir/traffic-reports/`, never in the ledger directory. */
     const val DIRECTORY = "traffic-reports"
@@ -60,8 +64,10 @@ object TrafficReportFiles {
                                 counter    an app decision that moved no bytes (a cache hit, a skipped
                                            widget sync), with its origin and value
         traffic-stats.json    The ledger's own write counters, as read from the running process.
-        summary.json          Totals per category, per origin and per provider, plus the integrity facts
-                              and the limitations of every number in this archive.
+        summary.json          Totals per category, per origin, per provider and per failure family, plus
+                              the integrity facts and the limitations of every number in this archive.
+        calls.csv             The same call rows as traffic-ledger.jsonl, one row per call, for a
+                              spreadsheet. The JSONL remains the record of authority.
         README.txt            This file.
 
         What the byte counts mean
@@ -72,6 +78,13 @@ object TrafficReportFiles {
                           be compared as if one were the other.
         decodedBodyBytes  What the app actually read after decompression. Never added to the number above.
         Requests here are all GET, so there are no request bodies to account for.
+
+        Failure reasons
+        ---------------
+        failureReason names the family a failed call died in: UNKNOWN_HOST, CONNECT_TIMEOUT, READ_TIMEOUT,
+        CALL_TIMEOUT, TLS, CONNECT_REFUSED, CONNECTION_RESET, PROTOCOL or OTHER. failureClass is the simple
+        name of the exception (never its message, which can contain a host or a path). NONE means the call
+        did not fail - and a 3xx is not a failure: a redirect leg is recorded as SUCCESS with its status.
 
         What is deliberately NOT in this archive
         ----------------------------------------
@@ -126,6 +139,11 @@ object TrafficReportFiles {
         "The archive is limited in size; when it is, the oldest days are dropped or cut and named in this " +
             "file as fully excluded or partially included.",
         "readIncomplete means a shard could not be read at all: every number here is then a lower bound, " +
-            "not a total. It is not the same as a malformed line, which is counted separately."
+            "not a total. It is not the same as a malformed line, which is counted separately.",
+        "failureReason names a family, not a cause: it separates DNS, connect, read, call, TLS and reset " +
+            "failures, and says nothing about why the network did that. A record written before ledger " +
+            "schema 2 carries NONE because the reason was not measured then.",
+        "A 3xx is recorded as SUCCESS: a redirect leg is not an error, and a 304 is a valid answer. Only " +
+            "4xx and 5xx count as HTTP_ERROR."
     )
 }

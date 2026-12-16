@@ -1,6 +1,7 @@
 package ir.thepoo7an.chand
 
 import ir.thepoo7an.chand.network.traffic.BodyReadState
+import ir.thepoo7an.chand.network.traffic.NetworkFailureReason
 import ir.thepoo7an.chand.network.traffic.NetworkTrafficOutcome
 import ir.thepoo7an.chand.network.traffic.NetworkTrafficSample
 import ir.thepoo7an.chand.network.traffic.TrafficCounter
@@ -193,11 +194,34 @@ class TrafficLedgerSchemaTest {
         val current = TrafficLedgerSchema.encode(
             TrafficLedgerRecords.from(TrafficEvent.Call(callSample()), 1L, 1L, 1L)
         )
-        val newer = current.replace("\"v\":1", "\"v\":2")
-        val older = current.replace("\"v\":1", "\"v\":0")
+        val newer = current.replace("\"v\":${TrafficLedgerSchema.CURRENT_VERSION}", "\"v\":99")
+        val older = current.replace("\"v\":${TrafficLedgerSchema.CURRENT_VERSION}", "\"v\":0")
 
-        assertEquals(TrafficLedgerLine.Unsupported(2), TrafficLedgerSchema.decode(newer))
+        assertEquals(TrafficLedgerLine.Unsupported(99), TrafficLedgerSchema.decode(newer))
         assertEquals(TrafficLedgerLine.Unsupported(0), TrafficLedgerSchema.decode(older))
+    }
+
+    @Test
+    fun `a version-1 line still reads, with no failure reason invented for it`() {
+        // Schema 2 only added two optional fields. A line written before the upgrade must keep its numbers
+        // and report NONE for the reason, because "we did not measure it" is not "it did not fail".
+        val v1Line = "{\"kind\":\"call\",\"v\":1,\"sessionId\":7,\"seq\":3,\"timestampMillis\":1000," +
+            "\"origin\":\"WIDGET_SYNC\",\"operationId\":1,\"providerId\":\"TGJU\",\"host\":\"call5.tgju.org\"," +
+            "\"route\":\"/ajax.json\",\"method\":\"GET\",\"statusCode\":null,\"attempt\":2," +
+            "\"redirectHops\":0,\"encodedBodyBytes\":0,\"decodedBodyBytes\":0,\"durationMillis\":4200," +
+            "\"outcome\":\"IO_FAILURE\",\"bodyState\":\"ABSENT\"}"
+
+        val decoded = TrafficLedgerSchema.decode(v1Line)
+        val record = (decoded as? TrafficLedgerLine.Record)?.record as? TrafficCallRecord
+        assertTrue("a v1 line must not be dropped: $decoded", record != null)
+        assertEquals(4200L, record!!.durationMillis)
+        assertEquals(NetworkFailureReason.NONE, record.failureReason)
+        assertNull(record.failureClass)
+        assertEquals(
+            "the migrated record is written back at the current version",
+            TrafficLedgerSchema.CURRENT_VERSION,
+            record.v
+        )
     }
 
     @Test
@@ -261,7 +285,10 @@ class TrafficLedgerSchemaTest {
                 "providerId", "host", "route", "method", "statusCode",
                 "attempt", "redirectHops",
                 "encodedBodyBytes", "decodedBodyBytes", "durationMillis",
-                "outcome", "bodyState"
+                "outcome", "bodyState",
+                // Schema 2: why a call failed. A family name and an exception *class* - never a message,
+                // which is the only part of an IOException that could carry a host, path or header.
+                "failureReason", "failureClass"
             ),
             keys
         )
