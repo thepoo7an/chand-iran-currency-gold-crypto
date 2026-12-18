@@ -332,7 +332,9 @@ class NetworkTrafficInstrumentationTest {
     }
 
     @Test
-    fun `a call cancelled before it ever ran reports zero execution time`() = runBlocking {
+    // `: Unit` is explicit because the body's last expression is the busy call's result, and JUnit refuses a
+    // test method that is inferred to return anything but void.
+    fun `a call cancelled before it ever ran reports zero execution time`(): Unit = runBlocking {
         server.enqueue(MockResponse().setResponseCode(200).setBody("busy").setBodyDelay(1_200, TimeUnit.MILLISECONDS))
         // Only one slot, held by the busy call, so the second one is cancelled while still in the queue.
         val serial = okhttp3.Dispatcher().apply {
