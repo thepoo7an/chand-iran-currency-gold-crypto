@@ -1,11 +1,15 @@
 package ir.thepoo7an.chand.network.traffic
 
 import java.io.IOException
+import java.net.InetSocketAddress
+import java.net.Proxy
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicLong
 import okhttp3.Call
+import okhttp3.Connection
 import okhttp3.EventListener
+import okhttp3.HttpUrl
 import okhttp3.Response
 
 /**
@@ -45,7 +49,8 @@ internal class TrafficEventListenerFactory : EventListener.Factory {
 private class TrafficCallListener : EventListener() {
 
     private val startedAtEpochMillis = System.currentTimeMillis()
-    private val startedNanos = System.nanoTime()
+    /** Execution time only: armed by the first network event, never by the constructor (see [CallTiming]). */
+    private val timing = CallTiming()
     private val encodedBytes = AtomicLong(0L)
     private val requestLegs = AtomicInteger(0)
     private val reported = AtomicBoolean(false)
@@ -61,12 +66,41 @@ private class TrafficCallListener : EventListener() {
     private var cancelled = false
 
     override fun callStart(call: Call) {
+        // Deliberately no timing here. OkHttp 4.10 fires `callStart` in `RealCall.enqueue`, *before*
+        // `Dispatcher.enqueue`, so a call can wait in `readyAsyncCalls` after this event; arming the clock here
+        // would count that wait as network time (see [CallTiming]).
         // Adopt the registry's state when the interceptor already created one, so both halves count into and
         // read from the same object.
         state = TrafficCallRegistry.stateFor(call) ?: state
     }
 
+    // The six events that can be the *first* proof that this call is really running. At least one of them
+    // always fires before anything reaches the wire; a call that waited in the queue fires none of them until
+    // its turn comes. Every one of them only arms an idempotent clock.
+
+    override fun proxySelectStart(call: Call, url: HttpUrl) {
+        timing.markNetworkStart()
+    }
+
+    override fun dnsStart(call: Call, domainName: String) {
+        timing.markNetworkStart()
+    }
+
+    override fun connectStart(call: Call, inetSocketAddress: InetSocketAddress, proxy: Proxy) {
+        timing.markNetworkStart()
+    }
+
+    override fun secureConnectStart(call: Call) {
+        timing.markNetworkStart()
+    }
+
+    override fun connectionAcquired(call: Call, connection: Connection) {
+        // A pooled connection skips DNS and connect entirely; this is then the first event of the call.
+        timing.markNetworkStart()
+    }
+
     override fun requestHeadersStart(call: Call) {
+        timing.markNetworkStart()
         // Once per redirect leg of this call (OkHttp re-runs the network interceptors for each leg).
         requestLegs.incrementAndGet()
     }
@@ -110,6 +144,9 @@ private class TrafficCallListener : EventListener() {
         failure: IOException?
     ) {
         if (!reported.compareAndSet(false, true)) return
+        // Closes the clock before anything else can be slow, so the sample is about the call, not about
+        // building the sample.
+        timing.onFinished()
         try {
             if (!NetworkTrafficRecorder.isEnabled) return
 
@@ -139,7 +176,7 @@ private class TrafficCallListener : EventListener() {
                     // Filled in by CallTrafficState once the body is finished: at this instant OkHttp has not
                     // returned the last chunk to the application yet.
                     decodedBodyBytes = 0L,
-                    durationMillis = (System.nanoTime() - startedNanos) / 1_000_000L,
+                    durationMillis = timing.durationMillis(),
                     outcome = outcome,
                     startedAtEpochMillis = startedAtEpochMillis,
                     failureReason = NetworkFailureReason.classify(failure),

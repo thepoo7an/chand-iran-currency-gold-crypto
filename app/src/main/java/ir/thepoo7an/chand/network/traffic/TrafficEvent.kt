@@ -30,7 +30,17 @@ enum class TrafficCounter {
     SNAPSHOT_REFRESH_EXECUTED,
 
     /** A caller did not refresh because the persisted snapshot was still inside the soft TTL. */
-    SNAPSHOT_FRESH_SKIPPED
+    SNAPSHOT_FRESH_SKIPPED,
+
+    /**
+     * One redirect hop the **updater** followed by hand.
+     *
+     * The updater's transport runs with `followRedirects(false)` and resolves each hop itself, validating the
+     * host and the scheme every time, which means one hop is one *call*: `redirectHops` on a call record can
+     * only ever be 0 on that path. This counter is where that activity shows up instead, so a report can tell
+     * "the release lookup was redirected" from "it was not" without guessing from URLs.
+     */
+    UPDATE_REDIRECT_HOP
 }
 
 /**

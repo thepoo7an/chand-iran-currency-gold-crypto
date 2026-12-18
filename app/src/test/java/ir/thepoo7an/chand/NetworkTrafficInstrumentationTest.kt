@@ -261,6 +261,110 @@ class NetworkTrafficInstrumentationTest {
         assertEquals(0L, sample.encodedBodyBytes)
     }
 
+    // ------------------------------------------------------------------ queue time is not network time
+
+    @Test
+    fun `a completed call reports the time it spent executing`() = runBlocking {
+        server.enqueue(MockResponse().setResponseCode(200).setBody("ok").setBodyDelay(150, TimeUnit.MILLISECONDS))
+
+        val outcome = NetworkConfig.executeGetWithRetry(
+            url = server.url("/v1/markets").toString(),
+            maxAttempts = 1
+        )
+
+        assertTrue(outcome is NetworkOutcome.Success)
+        val sample = awaitSample(1).single()
+        assertTrue(
+            "a call that waited 150 ms for its body reported ${sample.durationMillis} ms",
+            sample.durationMillis >= 120L
+        )
+    }
+
+    @Test
+    fun `a call that waited in the dispatcher does not report its queue time`() = runBlocking {
+        server.enqueue(MockResponse().setResponseCode(200).setBody("first").setBodyDelay(600, TimeUnit.MILLISECONDS))
+        server.enqueue(MockResponse().setResponseCode(200).setBody("second"))
+
+        // One call at a time: the second request cannot start until the first body has been consumed.
+        val serial = okhttp3.Dispatcher().apply {
+            maxRequests = 1
+            maxRequestsPerHost = 1
+        }
+        val serialClient = NetworkConfig.sharedClient.newBuilder().dispatcher(serial).build()
+
+        val first = async(Dispatchers.IO) {
+            NetworkConfig.executeGetWithRetry(
+                client = serialClient,
+                url = server.url("/one").toString(),
+                maxAttempts = 1
+            )
+        }
+        // Give the first call the dispatcher's only slot before the second one is even created.
+        delay(200)
+
+        val secondStartedAt = System.nanoTime()
+        val second = NetworkConfig.executeGetWithRetry(
+            client = serialClient,
+            url = server.url("/two").toString(),
+            maxAttempts = 1
+        )
+        val secondWallMillis = (System.nanoTime() - secondStartedAt) / 1_000_000L
+
+        assertTrue(first.await() is NetworkOutcome.Success)
+        assertTrue(second is NetworkOutcome.Success)
+        val measured = awaitSample(2)
+        val firstSample = measured.single { it.route == "/one" }
+        val secondSample = measured.single { it.route == "/two" }
+
+        assertTrue(
+            "the first call really waited on its body, but reported ${firstSample.durationMillis} ms",
+            firstSample.durationMillis >= 500L
+        )
+        assertTrue("the second call really was queued (${secondWallMillis} ms wall)", secondWallMillis >= 350L)
+        // The old clock started in the listener's constructor, i.e. before the dispatcher queue, so it would
+        // have reported (at least) the whole wait. 200 ms is far above this request's real cost and far below
+        // the wait, so the two implementations cannot both pass.
+        assertTrue(
+            "queue time is not network time: ${secondSample.durationMillis} ms reported of " +
+                "$secondWallMillis ms wall",
+            secondSample.durationMillis <= 200L
+        )
+    }
+
+    @Test
+    fun `a call cancelled before it ever ran reports zero execution time`() = runBlocking {
+        server.enqueue(MockResponse().setResponseCode(200).setBody("busy").setBodyDelay(1_200, TimeUnit.MILLISECONDS))
+        // Only one slot, held by the busy call, so the second one is cancelled while still in the queue.
+        val serial = okhttp3.Dispatcher().apply {
+            maxRequests = 1
+            maxRequestsPerHost = 1
+        }
+        val serialClient = NetworkConfig.sharedClient.newBuilder().dispatcher(serial).build()
+
+        val busy = async(Dispatchers.IO) {
+            NetworkConfig.executeGetWithRetry(
+                client = serialClient,
+                url = server.url("/busy").toString(),
+                maxAttempts = 1
+            )
+        }
+        delay(200)
+        val queued = withTimeoutOrNull(150L) {
+            NetworkConfig.executeGetWithRetry(
+                client = serialClient,
+                url = server.url("/queued").toString(),
+                maxAttempts = 1
+            )
+        }
+
+        assertNull("the caller gave up while the call was still queued", queued)
+        val queuedSample = awaitSample(2).single { it.route == "/queued" }
+        assertEquals(NetworkTrafficOutcome.CANCELLED, queuedSample.outcome)
+        assertEquals("a call that never ran spent no network time", 0L, queuedSample.durationMillis)
+
+        busy.await()
+    }
+
     // ------------------------------------------------------------------ one call, one sample
 
     @Test

@@ -23,7 +23,7 @@
 |---|---|---|
 | `call` | `TrafficEventListenerFactory` + `DecodedBodyCountingInterceptor` | یک رکورد به ازای هر `Call` (هر تلاش یک call است؛ ریدایرکت داخل همان call) |
 | `operation` | `TrafficContext.withOperation` | یک رکورد در پایان هر عملیات، با `callCount` فقط برای callهای لینک‌شده |
-| `counter` | `NetworkTrafficRecorder.count` | ۱۰ نام در ۸ نقطه؛ برخی با origin، برخی با origin تهی |
+| `counter` | `NetworkTrafficRecorder.count` | ۱۱ نام، ۱۵ نقطهٔ صدا زدن در ۶ فایل؛ برخی با origin، برخی با origin تهی |
 
 **آنچه به دفتر نمی‌رسد (باید در گزارش به‌عنوان محدودیت بیاید):**
 
@@ -179,6 +179,41 @@ UTC باشند؛ رشته‌ای با offset رد می‌شود تا پنجره 
 
 ---
 
+### ج) پروب ارائه‌دهنده‌ها (فقط build دیباگ)
+
+مسیرهای «حلقهٔ دوم و سوم» زنجیرهٔ fallback (candleهای Bitpin و تاریخ Nobitex) در ترافیک عادی تقریباً همیشه
+**بعد از** شکست Wallex صدا زده می‌شوند. پس شمارش ترافیک عادی هرگز نمی‌تواند بگوید آن endpointها سالم‌اند یا نه؛
+در گزارش ۶۵ساعتهٔ ۱.۷.۱ هر دو ۱۰۰٪ شکست داشتند، ولی همهٔ آن شکست‌ها در دقایقی رخ داد که هیچ هاستی جواب
+نمی‌داد. برای همین یک پروب صریح، فقط در دیباگ، اضافه شد:
+
+```bash
+adb shell am broadcast \
+  -a ir.thepoo7an.chand.debug.PROVIDER_PROBE \
+  -n ir.thepoo7an.chand/ir.thepoo7an.chand.debug.ProviderProbeReceiver \
+  --include-stopped-packages
+# خروجی: files/debug-export/provider-probe-<millis>.json  (۵ فایل آخر نگه داشته می‌شود)
+```
+
+چه می‌کند: هر یازده هدف (`wallex/markets`, `wallex/udf/history`, `bitpin/tickers`, `bitpin/candles`,
+`nobitex/stats`, `nobitex/orderbook`, `nobitex/udf/history`, `tgju/ajax`, `tgju/summary-table/sekeke`,
+`fx/jsdelivr`, `fx/pages.dev`) را **یکی‌یکی** و با **یک تلاش** می‌زند و برای هرکدام فقط این‌ها را می‌نویسد:
+`outcome`, `statusCode`, `bodyBytes`, `durationMillis`, `failureReason`, `failureClass`, `looksLikeJson`.
+بدنه، قیمت، هدر و هیچ فیلدی از payload ذخیره نمی‌شود؛ URL هم نوشته نمی‌شود، فقط برچسب هدف.
+
+سه قاعده‌ای که این پروب را از یک «تغییر رفتار» جدا می‌کند:
+
+1. **فقط دیباگ.** سورس در `app/src/debug/` است و `src/debug/AndroidManifest.xml` آن را با
+   `android.permission.DUMP` و بدون intent-filter اعلام می‌کند؛ APK انتشار نه کلاس را دارد نه receiver را.
+2. **هیچ اثری روی مسیر قیمت ندارد.** `providerId = null` و `health = null` پاس می‌شود، پس نه cooldown
+   می‌سازد نه `ProviderHealth` را جابه‌جا می‌کند؛ خروجی هم به UI، کش و snapshot نمی‌رود.
+3. **از endpoint مستندِ کد استفاده می‌کند، نه templateِ live config.** پرسش این است که «آیا خودِ endpoint
+   جواب می‌دهد»؛ اگر live config به mirror اشاره کند، تفاوت این دو عدد همان چیزی است که باید در گزارش بیاید.
+
+تفسیر: `TIMEOUT` یعنی سقف ۲۰ ثانیهٔ خودِ پروب (نه لزوماً timeout اپ)؛ `UNKNOWN_HOST` یعنی DNS همین دستگاه
+در همان لحظه؛ `SUCCESS` با `looksLikeJson = false` یعنی پاسخی آمد که payload نیست (صفحهٔ چالش). برای
+مقایسه، فیلدهای `origin` و `operationKind` در دفتر برای همان اجرا `PROVIDER_PROBE` است، پس یک اجرا در دفتر
+به‌صورت یک operation با یازده call دیده می‌شود.
+
 ## ۵) معیارهای پذیرش (چه چیزی «سالم» است)
 
 | بررسی | مقدار سالم |
@@ -210,6 +245,15 @@ unzip -p app-store-release.apk 'classes*.dex' | strings | grep -c TrafficLedgerS
 
 ```bash
 unzip -p app-github-debug.apk 'classes*.dex' | strings | grep -c TrafficLedgerStatsReceiver
+# انتظار: > 0
+```
+
+همین دو بررسی برای پروب ارائه‌دهنده‌ها (بخش ۴-ج):
+
+```bash
+unzip -p app-github-universal-release.apk 'classes*.dex' | strings | grep -c ProviderProbeReceiver
+# انتظار: 0
+unzip -p app-github-debug.apk 'classes*.dex' | strings | grep -c ProviderProbeReceiver
 # انتظار: > 0
 ```
 
