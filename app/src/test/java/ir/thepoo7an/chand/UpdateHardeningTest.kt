@@ -14,6 +14,10 @@ import ir.thepoo7an.chand.network.UpdateErrorReason
 import ir.thepoo7an.chand.network.UpdateReleaseMetadataDto
 import ir.thepoo7an.chand.network.UpdateSecurityValidator
 import ir.thepoo7an.chand.network.VerifiedApkDetails
+import ir.thepoo7an.chand.network.traffic.NetworkTrafficRecorder
+import ir.thepoo7an.chand.network.traffic.TrafficCounter
+import ir.thepoo7an.chand.network.traffic.TrafficEvent
+import ir.thepoo7an.chand.network.traffic.TrafficEventSink
 import ir.thepoo7an.chand.ui.strings.EnStrings
 import ir.thepoo7an.chand.ui.strings.FaStrings
 import kotlinx.coroutines.runBlocking
@@ -242,6 +246,51 @@ class UpdateHardeningTest {
             assertTrue(okFile.exists())
             assertEquals(sha, UpdateSecurityValidator.computeFileSha256(okFile))
         } finally {
+            tempDir.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun `a hand-resolved redirect is counted, because redirectHops cannot see it`() = runBlocking {
+        // The updater runs with `followRedirects(false)` and resolves and re-validates each hop itself, so one
+        // hop is one *call*: `redirectHops` on the call record stays 0 by construction and the ledger would
+        // otherwise have no way at all to show that a release lookup was redirected.
+        val tempDir = Files.createTempDirectory("chand-redirect-counter-test").toFile()
+        val counters = mutableListOf<TrafficCounter>()
+        NetworkTrafficRecorder.install(
+            TrafficEventSink { event -> (event as? TrafficEvent.Counter)?.let { counters.add(it.counter) } }
+        )
+        try {
+            val apkBytes = UpdateTestFixtures.buildMinimalSignedApkBytes()
+            val sha = UpdateSecurityValidator.sha256Hex(apkBytes)
+            val redirectingClient = interceptorClient { req ->
+                if (req.url.host == "github.com") {
+                    redirectResponse(
+                        req,
+                        302,
+                        "https://objects.githubusercontent.com/github-production-release-asset/Chand-arm64-v8a-release.apk"
+                    )
+                } else {
+                    bytesResponse(req, apkBytes)
+                }
+            }
+
+            AppUpdateService(redirectingClient, apkInspector = validInspector()).downloadApk(
+                downloadUrl = "https://github.com/thepoo7an/chand-iran-currency-gold-crypto/releases/download/v2.0/Chand-arm64-v8a-release.apk",
+                destinationFile = File(tempDir, "redirected.apk"),
+                expectedSizeBytes = apkBytes.size.toLong(),
+                expectedSha256 = sha,
+                expectedVersionCode = 200,
+                currentVersionCode = 100
+            )
+
+            assertEquals(
+                "one manual hop, one counter event, and nothing else counted",
+                listOf(TrafficCounter.UPDATE_REDIRECT_HOP),
+                counters
+            )
+        } finally {
+            NetworkTrafficRecorder.uninstall()
             tempDir.deleteRecursively()
         }
     }

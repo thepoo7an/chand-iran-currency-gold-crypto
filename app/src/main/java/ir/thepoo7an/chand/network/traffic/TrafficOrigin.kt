@@ -41,7 +41,17 @@ enum class TrafficOrigin {
     UPDATE_DOWNLOAD,
 
     /** The user asked: pull-to-refresh, a retry tap, an explicit chart load. */
-    USER_MANUAL
+    USER_MANUAL,
+
+    /**
+     * A **debug-only** provider probe: one request per provider, fired on purpose from a debug build.
+     *
+     * It exists so a field test can sample every provider in conditions the app would otherwise never reach:
+     * the second and third links of a fallback chain (Bitpin candles, Nobitex history) are only called after
+     * Wallex already failed, which is why a 65-hour report saw them 100 % failed and still could not say
+     * whether they work when the network is fine. A release build never produces this value.
+     */
+    PROVIDER_PROBE
 }
 
 /**
@@ -69,7 +79,10 @@ enum class TrafficOperationKind {
     UPDATE_DOWNLOAD,
 
     /** One widget sync cycle that reached the network. */
-    WIDGET_SYNC
+    WIDGET_SYNC,
+
+    /** One debug-only provider probe run (see [TrafficOrigin.PROVIDER_PROBE]); never in a release build. */
+    PROVIDER_PROBE
 }
 
 enum class TrafficOperationOutcome { COMPLETED, FAILED, CANCELLED }

@@ -78,7 +78,7 @@ class TrafficOriginPropagationTest {
     // ------------------------------------------------------------------ the taxonomy
 
     @Test
-    fun `the origin taxonomy is exactly the eight specified names`() {
+    fun `the origin taxonomy is exactly the specified names`() {
         assertEquals(
             listOf(
                 "FOREGROUND_REFRESH",
@@ -88,7 +88,11 @@ class TrafficOriginPropagationTest {
                 "LIVE_CONFIG",
                 "UPDATE_CHECK",
                 "UPDATE_DOWNLOAD",
-                "USER_MANUAL"
+                "USER_MANUAL",
+                // The ninth name is debug-only: a probe run is attributed to itself so a field report can
+                // tell "the endpoint answered" from "the refresh pipeline reached it". A release build never
+                // produces the value, and no release path can - it is set only in `app/src/debug/`.
+                "PROVIDER_PROBE"
             ),
             TrafficOrigin.values().map { it.name }
         )

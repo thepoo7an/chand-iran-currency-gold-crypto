@@ -116,10 +116,27 @@ data class NetworkTrafficSample(
     val statusCode: Int?,
     /** 1-based attempt number inside one `executeGetWithRetry` (1 = no retry yet). */
     val attempt: Int,
-    /** How many redirect legs this call needed; 0 when the first response was the final one. */
+    /**
+     * How many redirect legs **this call** needed; 0 when the first response was the final one.
+     *
+     * In-call hops only: OkHttp follows a redirect inside the same call and re-runs the network interceptors,
+     * which is what this counts. The updater deliberately does *not* let OkHttp follow (`followRedirects(false)`
+     * plus a per-hop validation in `VerifiedHttpsTransport`), so one hop there is one call and this field stays
+     * 0; those hops are counted as [TrafficCounter.UPDATE_REDIRECT_HOP] instead.
+     */
     val redirectHops: Int,
     val encodedBodyBytes: Long,
     val decodedBodyBytes: Long,
+    /**
+     * How long the call spent **on the network**: from the first network-phase event OkHttp fired for it
+     * (`proxySelectStart`, `dnsStart`, `connectStart`, `secureConnectStart`, `connectionAcquired` or
+     * `requestHeadersStart`) to `callEnd`/`callFailed`.
+     *
+     * Excludes dispatcher queue time, and is `0` for a call that was cancelled before it ever reached the
+     * network. Note that OkHttp's `callStart` is **not** the start: 4.10 fires it in `RealCall.enqueue`, before
+     * the queue (see `CallTiming`). Records written before this correction may include queue time, so a value
+     * larger than the profile's `callTimeout` is a sign of an old record, not of a missing timeout.
+     */
     val durationMillis: Long,
     val outcome: NetworkTrafficOutcome,
     val startedAtEpochMillis: Long,

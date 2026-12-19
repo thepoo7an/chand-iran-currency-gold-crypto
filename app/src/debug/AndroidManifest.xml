@@ -17,6 +17,13 @@
             android:exported="true"
             android:permission="android.permission.DUMP" />
 
+        <!-- One request per provider, on demand: the only way to sample a provider that is normally
+             reachable only as a fallback (see ProviderProbe). Same DUMP-only trigger as above. -->
+        <receiver
+            android:name="ir.thepoo7an.chand.debug.ProviderProbeReceiver"
+            android:exported="true"
+            android:permission="android.permission.DUMP" />
+
     </application>
 
 </manifest>

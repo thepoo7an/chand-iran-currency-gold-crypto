@@ -1,5 +1,8 @@
 package ir.thepoo7an.chand.network
 
+import ir.thepoo7an.chand.network.traffic.NetworkTrafficRecorder
+import ir.thepoo7an.chand.network.traffic.TrafficContext
+import ir.thepoo7an.chand.network.traffic.TrafficCounter
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
@@ -87,6 +90,9 @@ internal class VerifiedHttpsTransport(
                     trustedHosts = trustedHosts
                 )
                 hops++
+                // A hand-resolved hop is a separate call, so it cannot appear in `redirectHops`; count it
+                // here instead (measurement only, never a behaviour).
+                NetworkTrafficRecorder.count(TrafficCounter.UPDATE_REDIRECT_HOP, TrafficContext.origin())
                 continue
             }
 

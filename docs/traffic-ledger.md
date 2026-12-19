@@ -40,6 +40,34 @@ filesDir/traffic_ledger/
 
 `{"v":1,"kind":"call","sessionId":1795737600000,"seq":17,"timestampMillis":...,"origin":"WIDGET_SYNC","operationId":42,"providerId":"wallex","host":"api.wallex.ir","route":"/v1/markets","method":"GET","statusCode":200,"attempt":1,"redirectHops":0,"encodedBodyBytes":812,"decodedBodyBytes":4096,"durationMillis":220,"outcome":"SUCCESS","bodyState":"READ"}`
 
+### دو فیلدی که یک گزارش میدانی بدخواند
+
+**`durationMillis` = زمان روی شبکه، نه زمان انتظار.** ساعتِ این فیلد حالا با **اولین رویداد شبکه‌ای** همان
+call روشن می‌شود (`proxySelectStart`، `dnsStart`، `connectStart`، `secureConnectStart`،
+`connectionAcquired` یا `requestHeadersStart` — هرکدام اول برسد) و در `callEnd`/`callFailed` بسته می‌شود.
+پیش از این اصلاح، ساعت در **سازندهٔ listener** روشن می‌شد، یعنی در `newCall(request)` و پیش از
+سپرده‌شدن call به dispatcher؛ پس هر زمانی که یک call پشت callهای دیگر در صف می‌ماند «زمان شبکه» ثبت می‌شد.
+نشانه‌اش در گزارش ۶۵ساعتهٔ ۱.۷.۱ دیده شد: پنج رکورد `CANCELLED` با مدت ۱۶٫۶ تا ۲۲٫۱ ثانیه روی profileهایی که
+call timeout آن‌ها ۱۲ تا ۱۵ ثانیه است — عددی که فقط با احتساب صف ممکن است.
+
+انتخابِ «ساعت را در `callStart` روشن کن» هم آزموده شد و **کافی نیست**: در OkHttp ۴.۱۰ (همان نسخه‌ای که این
+پروژه با آن کامپایل می‌شود) تابع `RealCall.enqueue` رویداد `callStart` را **قبل از** `Dispatcher.enqueue`
+صدا می‌زند، و `Dispatcher.promoteAndExecute` می‌تواند call را تا آزادشدن سهمیه در `readyAsyncCalls` نگه دارد.
+پس `callStart` یعنی «پذیرفته شد»، نه «همین حالا اجرا می‌شود». به همین دلیل مبدأ، اولین رویداد شبکه‌ای است.
+
+پیامدها (هر دو عمدی‌اند): callی که در صف مانده و بعد اجرا شده فقط زمانِ اجرایش را می‌گیرد؛ و callی که **در صف**
+کنسل شده مدت `0` می‌گیرد، چون هرگز به شبکه نرسیده (در `RetryAndFollowUpInterceptor` با «Canceled» رد می‌شود و
+هیچ رویداد شبکه‌ای ندارد). رکوردهای **قدیمی‌تر** از این اصلاح ممکن است زمان صف را در خود داشته باشند، پس «مدت >
+call timeout» نشانهٔ رکورد قدیمی است، نه نشانهٔ نبودِ timeout. آزمون‌ها: `CallTimingTest` (ساعت تزریقی) و سه
+آزمون صف/کنسل در `NetworkTrafficInstrumentationTest`.
+
+**`redirectHops` = فقط hopهای داخلِ یک call.** OkHttp ریدایرکت را داخل همان call دنبال می‌کند و
+network interceptorها را دوباره اجرا می‌کند؛ همین چیزی است که این فیلد می‌شمارد (و یک آزمون آن را با یک
+۳۰۲ واقعی می‌سنجد: یک call، یک hop). اما مسیر **آپدیت** عمداً `followRedirects(false)` است و هر hop را خودش با
+اعتبارسنجی مجدد هاست و scheme حل می‌کند؛ آنجا هر hop یک call جداست، پس این فیلد روی آن مسیر همیشه ۰ است و
+نمی‌تواند «ریدایرکت رخ داد» را نشان دهد. به همین دلیل شمارندهٔ `UPDATE_REDIRECT_HOP` اضافه شد: یک رویداد
+`counter` به‌ازای هر hopِ دستیِ آپدیت. اگر دنبال «چند ریدایرکت در مسیر آپدیت» هستید، جای درستش همان شمارنده است.
+
 ## ۳) چرا فایل و نه Room/DataStore
 
 - DataStore برای هر تغییر کل سند را بازنویسی می‌کند؛ برای یک لاگ append-only دقیقاً ابزار اشتباه است.
