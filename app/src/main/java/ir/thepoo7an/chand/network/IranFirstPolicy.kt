@@ -1,9 +1,10 @@
 package ir.thepoo7an.chand.network
 
-import okhttp3.Interceptor
-import okhttp3.Response
+import java.net.UnknownHostException
 import java.util.Locale
 import java.util.concurrent.TimeUnit
+import okhttp3.Interceptor
+import okhttp3.Response
 
 /**
  * "Iran first": the app must show current prices on an Iranian IP without a VPN, where many foreign hosts
@@ -19,8 +20,10 @@ import java.util.concurrent.TimeUnit
  *   release metadata from, gets a short connect ([FOREIGN_CONNECT_TIMEOUT_MILLIS]) and read
  *   ([FOREIGN_READ_TIMEOUT_MILLIS]) timeout. The read timeout also bounds the TLS handshake, which is where
  *   SNI filtering usually stalls. A reachable foreign API connects and answers well inside both.
- * - [shouldRetryNetworkFailure]: a foreign host that could not be reached at all is not retried within the
- *   same call - filtering is deterministic, so a second attempt only doubles the wait.
+ * - [shouldRetryNetworkFailure]: a foreign host that could not be reached at all - or that timed out - is not
+ *   retried within the same call: filtering is deterministic and the foreign window is already spent, so a
+ *   second attempt only doubles the wait and the result is the same. A DNS answer that came back almost
+ *   instantly is not retried on any host, because the retry asks the same resolver 250 ms later.
  * - [isForeignProvider]: the tracked foreign providers reach their unreachable cooldown after
  *   [ProviderCooldownPolicy.FOREIGN_UNREACHABLE_STRIKES_BEFORE_COOLDOWN] cycles instead of three.
  */
@@ -31,6 +34,16 @@ object IranFirstPolicy {
 
     /** Socket read (and TLS handshake) inactivity limit for a foreign host. */
     const val FOREIGN_READ_TIMEOUT_MILLIS: Int = 4_000
+
+    /**
+     * A DNS failure faster than this is the resolver's answer, not a flaky attempt.
+     *
+     * The 65-hour 1.7.1 report had 117 failures that ended in 10 ms or less with no status code, and 86
+     * retries were spent on them. A resolver that says "no such host" in a couple of milliseconds answers the
+     * same way 250 ms later - from its own cache at worst - so the second attempt cannot change the outcome.
+     * 250 ms is far above a real lookup's floor and far below any timeout this app configures.
+     */
+    const val INSTANT_DNS_FAILURE_MILLIS: Long = 250L
 
     /** Host suffixes of the Iranian sources: Nobitex, Wallex, Bitpin (all `.ir`). */
     private val DOMESTIC_HOST_SUFFIXES = listOf(".ir")
@@ -86,13 +99,39 @@ object IranFirstPolicy {
     fun isForeignProvider(providerId: String?): Boolean = providerId != null && providerId in FOREIGN_PROVIDER_IDS
 
     /**
-     * Whether a request that failed with [cause] before any HTTP answer may be retried within the same call.
-     * Domestic hosts keep the profile's retry; a foreign host that was unreachable (DNS, refused/reset
-     * connection, TLS failure, connect timeout) is not tried twice.
+     * Whether a request that failed with [cause] after [elapsedMillis] may be retried within the same call.
+     *
+     * Two rules, both taken from the field rather than from taste:
+     *
+     * - **Nothing is retried after an instant DNS failure**, on any host. A resolver that answers "no such
+     *   host" in a couple of milliseconds is not flaky; the retry 250 ms later gets the same answer from the
+     *   resolver or its negative cache. This is where most of the wasted attempts in the report went.
+     * - **A foreign host is not tried twice** when it was unreachable (DNS, refused/reset, TLS, connect
+     *   timeout) *or* when it timed out (connect, read, TLS handshake, the call itself). On an Iranian IP a
+     *   filtered foreign host does not refuse - it black-holes, which is what a timeout looks like - and the
+     *   foreign window (3 s connect / 4 s read) is already spent by then, so the retry only triples the wait.
+     *   The caller's fallback (the other mirror, then the cached rates) is the right next step, not a repeat.
+     *
+     * Everything else keeps the profile's retry: a domestic provider that timed out may simply have been slow,
+     * and a 5xx or a 408 is a transient answer worth one more try.
+     *
+     * @param elapsedMillis how long the failed attempt took, when the caller measured it; `null` means "not
+     * measured", and then the instant-DNS rule is skipped rather than guessed.
      */
-    fun shouldRetryNetworkFailure(host: String, cause: Throwable): Boolean {
+    fun shouldRetryNetworkFailure(
+        host: String,
+        cause: Throwable,
+        elapsedMillis: Long? = null
+    ): Boolean {
+        if (cause is UnknownHostException &&
+            elapsedMillis != null &&
+            elapsedMillis <= INSTANT_DNS_FAILURE_MILLIS
+        ) {
+            return false
+        }
         if (!isFastFailHost(host)) return true
-        return ProviderCooldownPolicy.kindForThrowable(cause) != ProviderFailureKind.UNREACHABLE
+        val kind = ProviderCooldownPolicy.kindForThrowable(cause)
+        return kind != ProviderFailureKind.UNREACHABLE && kind != ProviderFailureKind.TIMEOUT
     }
 
     /**

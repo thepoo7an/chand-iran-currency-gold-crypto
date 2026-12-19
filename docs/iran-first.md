@@ -41,8 +41,32 @@ was measured from an Iranian IP by this project yet (the observations below come
   24H range keeps the on-device samples because the archive has no intraday granularity. Crypto charts use
   `Wallex` candles, else `Bitpin`, else `Nobitex`, stamped at each bar's close. `USD` uses the same exchanges' USDT/TMN candles; a derived fiat uses those candles divided by the cross rate published for each candle's UTC day (1Y: weekly cross-rate samples), and a candle older than the first cross rate fetched is dropped. Other asset classes have no remote history provider; 24H series are built from prices this device recorded on live refreshes (`PriceSampleStore`).
 - **Fast fail** (`IranFirstPolicy`): any remaining foreign host gets a 3 s connect and 4 s read/TLS-handshake
-  timeout, and a connect-level failure is not retried within the call. The updater's GitHub hosts keep the
-  updater's own timeouts.
+  timeout. The updater's GitHub hosts keep the updater's own timeouts.
+
+### Retrying, revised after the 65-hour report (1.7.1)
+
+The first version of the rules was written from what filtering *should* look like. The field report (951 calls
+over 65 h) showed what it costs, and two rules changed. Both are observation-driven; nothing about which host
+may supply a price changed, and no timeout was shortened.
+
+1. **A foreign host that timed out is not retried either** (before: only a connect-level failure was).
+   On an Iranian IP a filtered host does not refuse, it black-holes - which is a *timeout*, not a refusal - and
+   by the time the 3 s / 4 s foreign window expires the attempt is already expensive. Retrying it made every
+   foreign stall cost three windows. The caller's next step is the other mirror, then the cached rates.
+2. **An instant DNS failure is final on every host.** 117 failures in the report ended in 10 ms or less with
+   no status code, and 86 retries were spent on them. A resolver that answers "no such host" in a couple of
+   milliseconds answers the same way 250 ms later (its own negative cache at worst), so the retry cannot change
+   the outcome. This applies to domestic hosts too - that is where most of those 117 were (Bitpin 43, Nobitex
+   38, Wallex 33). A DNS failure that took longer than
+   `IranFirstPolicy.INSTANT_DNS_FAILURE_MILLIS` keeps its retry.
+3. **A cycle that lost three different providers to DNS stops asking.** In four of the six minutes with instant
+   failures, *no host succeeded at all*, and in four of them all three exchanges failed at once: that is the
+   connection, not the providers. `ProviderHealthRegistry.isNetworkDownThisCycle()` is true once three
+   **different** providers failed at DNS in the current cycle and nothing has succeeded since; the next
+   provider requests are then skipped without a call, counted as `NETWORK_DOWN_SKIPPED`, and cost the provider
+   nothing (no strike, no window, no failure timestamp). The verdict dies with the cycle (`beginCycle`), so a
+   manual refresh always really tries, and it is gated on `providerId != null` - the release lookup and the
+   live-config fetch are never suppressed.
 
 ## Coins (owner exception, 2026-11-27)
 

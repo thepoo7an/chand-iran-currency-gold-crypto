@@ -23,7 +23,7 @@
 |---|---|---|
 | `call` | `TrafficEventListenerFactory` + `DecodedBodyCountingInterceptor` | یک رکورد به ازای هر `Call` (هر تلاش یک call است؛ ریدایرکت داخل همان call) |
 | `operation` | `TrafficContext.withOperation` | یک رکورد در پایان هر عملیات، با `callCount` فقط برای callهای لینک‌شده |
-| `counter` | `NetworkTrafficRecorder.count` | ۱۱ نام، ۱۵ نقطهٔ صدا زدن در ۶ فایل؛ برخی با origin، برخی با origin تهی |
+| `counter` | `NetworkTrafficRecorder.count` | ۱۲ نام، ۱۶ نقطهٔ صدا زدن در ۷ فایل؛ برخی با origin، برخی با origin تهی |
 
 **آنچه به دفتر نمی‌رسد (باید در گزارش به‌عنوان محدودیت بیاید):**
 
