@@ -50,7 +50,17 @@ enum class TrafficCounter {
      * those requests were not skipped at all - each one spent its whole attempt ladder during the minutes when
      * the device had no usable DNS.
      */
-    NETWORK_DOWN_SKIPPED
+    NETWORK_DOWN_SKIPPED,
+
+    /**
+     * A payload the provider confirmed as unchanged (`304 Not Modified`), served from what this process had
+     * already validated instead of downloading it again.
+     *
+     * This is the byte saving that leaves no trace in the byte columns: the call happened, cost headers, and
+     * moved no body. `Wallex /v1/markets` alone was 45.8 MB decoded in the 65-hour report, so a report needs a
+     * way to say "the provider said yes, nothing new" rather than inferring it from a zero-byte call.
+     */
+    CONDITIONAL_NOT_MODIFIED
 }
 
 /**
