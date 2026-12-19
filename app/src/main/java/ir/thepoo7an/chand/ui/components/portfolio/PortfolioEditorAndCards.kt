@@ -163,6 +163,52 @@ internal fun PortfolioSummaryCard(
                     }
                 }
             }
+
+            val totalCostPnl = summary.totalProfitLossToman
+            val totalCostPct = summary.totalProfitLossPercent
+            if (totalCostPnl != null && totalCostPct != null) {
+                val uStrings = ir.thepoo7an.chand.ui.strings.UpgradeFeatureStrings.forLanguage(strings.tomanUnit == "تومان")
+                val costTrend = resolvePriceTrend(
+                    changeAmount = totalCostPnl,
+                    changePct = totalCostPct,
+                    hasChangeData = true
+                )
+                Surface(
+                    shape = RoundedCornerShape(12.dp),
+                    color = marketColors.trendContainerColor(costTrend),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("portfolio_cost_basis_pnl_row")
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 12.dp, vertical = 8.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = uStrings.costBasisPnlLabel,
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = FontWeight.SemiBold,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                        CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+                            val deltaStr = NumberFormatters.formatDeltaWithArrow(
+                                changeToman = totalCostPnl,
+                                changePct = totalCostPct,
+                                usePersianDigits = usePersianDigits
+                            )
+                            Text(
+                                text = deltaStr,
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = FontWeight.Bold,
+                                color = marketColors.trendColor(costTrend)
+                            )
+                        }
+                    }
+                }
+            }
         }
     }
 }
@@ -340,12 +386,30 @@ internal fun PortfolioHoldingCard(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 if (item.isPriced) {
-                    CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
-                        Text(
-                            text = "${pStrings.unitPricePrefix} ${NumberFormatters.formatToman(item.unitPriceToman, usePersianDigits)}",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
+                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+                            Text(
+                                text = "${pStrings.unitPricePrefix} ${NumberFormatters.formatToman(item.unitPriceToman, usePersianDigits)}",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        val pnl = item.profitLossToman
+                        val pnlPct = item.profitLossPercent
+                        val avgBuy = holding.averageBuyPriceToman
+                        if (pnl != null && pnlPct != null && avgBuy != null) {
+                            val uStrings = ir.thepoo7an.chand.ui.strings.UpgradeFeatureStrings.forLanguage(isFa)
+                            val itemTrend = resolvePriceTrend(pnl, pnlPct, hasChangeData = true)
+                            CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+                                Text(
+                                    text = "${uStrings.boughtAtPrefix} ${NumberFormatters.formatToman(avgBuy, usePersianDigits)} · ${NumberFormatters.formatDeltaWithArrow(pnl, pnlPct, usePersianDigits)}",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = marketColors.trendColor(itemTrend),
+                                    modifier = Modifier.testTag("portfolio_item_pnl_${holding.id}")
+                                )
+                            }
+                        }
                     }
                 } else {
                     Spacer(modifier = Modifier.width(1.dp))

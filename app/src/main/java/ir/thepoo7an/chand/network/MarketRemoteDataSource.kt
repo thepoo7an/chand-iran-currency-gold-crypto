@@ -98,9 +98,12 @@ class MarketRemoteDataSource(
                 val fxCodeById = effectiveFiats.associate { it.id to it.fxCode.ifBlank { it.symbol } }
                 val knownFx = fx.bestKnown(fxCodeById, cachedAssetsById, nowMillis)
                 val fxDeferred = asyncWithinBudget { fx.resolve(fxCodeById, knownFx, nowMillis) }
-                // One call for the whole TGJU board; the five coin rows and the Brent row are read out of it
-                // below. Oil rides along with the coins, so it costs no extra request, host or permission.
-                val tgjuBoardDeferred = asyncWithinBudget { tgjuApi.fetchBoardQuotes(nowMillis) }
+                val tgjuEnabled = liveConfig.features.enableTgjuSource
+                val tgjuBoardDeferred = if (tgjuEnabled) {
+                    asyncWithinBudget { tgjuApi.fetchBoardQuotes(nowMillis) }
+                } else {
+                    null
+                }
                 val wallexDeferred = asyncWithinBudget { fetchWallexQuotes(nowMillis) }
                 val bitpinDeferred = asyncWithinBudget { fetchBitpinQuotes(nowMillis) }
                 // Nobitex USDT/Toman comes from the `usdt-rls` row of the one /market/stats call (its `latest` is
@@ -161,11 +164,11 @@ class MarketRemoteDataSource(
                 // The coin board is a **quote** source, so it is awaited with the quotes, not after the extras:
                 // waiting for a slow sparkline or a hanging cross-rate mirror first would spend the quotes
                 // deadline and cancel the coins before they were ever awaited (CI caught exactly that).
-                val tgjuBoard = tgjuBoardDeferred.awaitBy(
+                val tgjuBoard = tgjuBoardDeferred?.awaitBy(
                     quotesDeadlineNanos,
                     TgjuMarketService.BoardQuotes(),
                     "TGJU board"
-                )
+                ) ?: TgjuMarketService.BoardQuotes()
                 val tgjuCoins = tgjuBoard.coins
                 val nobitexUsdt: Pair<Double, Long>? = nobitexUsdtFromStats(nobitexStats)
                 val usdtSpark = usdtSparkDeferred.awaitBy(extrasDeadlineNanos, emptyList(), "USDT sparkline")
@@ -176,11 +179,15 @@ class MarketRemoteDataSource(
 
                 // Brent comes out of the same board. `responded` keeps a failed request apart from a payload
                 // that simply had no `oil_brent` row, so the row is blamed on the provider only when it failed.
-                val oilBatch = OilApiService.batchOf(
-                    providerName = ProviderHealth.TGJU,
-                    quotes = tgjuBoard.oils,
-                    responded = tgjuBoard.responded
-                )
+                val oilBatch = if (tgjuEnabled) {
+                    OilApiService.batchOf(
+                        providerName = ProviderHealth.TGJU,
+                        quotes = tgjuBoard.oils,
+                        responded = tgjuBoard.responded
+                    )
+                } else {
+                    OilApiService.EMPTY_BATCH
+                }
                 val gathered = Gathered(
                     wallex = wallex,
                     bitpin = bitpin,
@@ -531,7 +538,9 @@ class MarketRemoteDataSource(
                         tomanPairHistory("USDT", AssetCategory.FIAT, range, nowMillis, sourceSuffix = " (USDT)")
                     asset.category == AssetCategory.FIAT ->
                         derivedFiatHistory(asset, range, nowMillis)
-                    asset.category == AssetCategory.GOLD && TgjuCoinOverrides.isTgjuAsset(asset.id) ->
+                    asset.category == AssetCategory.GOLD &&
+                        TgjuCoinOverrides.isTgjuAsset(asset.id) &&
+                        LiveConfigRegistry.currentConfig().features.enableTgjuSource ->
                         tgjuCoinHistory(asset, range, nowMillis)
                     else -> emptyHistory()
                 }

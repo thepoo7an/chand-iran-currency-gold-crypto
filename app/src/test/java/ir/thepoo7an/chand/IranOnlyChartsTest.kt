@@ -198,7 +198,11 @@ class IranOnlyChartsTest {
             // provider in their documentation. Both are price *consumers*: the host itself is still the one
             // named file above, which the URL scan enforces below.
             "OilApiService.kt",
-            "OilPriceMapper.kt"
+            "OilPriceMapper.kt",
+            // Remote kill-switch feature flag (`enableTgjuSource`) so the provider can be turned off remotely
+            // without an APK update. Neither file contains a host or makes any TGJU request.
+            "RemoteConfigModels.kt",
+            "RemoteConfigService.kt"
         )
         val forbidden = listOf(
             "tgju", "binance", "coingecko", "frankfurter", "er-api.com",

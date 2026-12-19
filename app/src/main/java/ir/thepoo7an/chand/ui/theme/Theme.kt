@@ -30,11 +30,11 @@ fun resolvePriceTrend(
 ): PriceTrendDirection {
     if (!hasChangeData) return PriceTrendDirection.NEUTRAL
     val validPct = changePct.isFinite()
-    val validAmt = changeAmount != null && changeAmount.isFinite()
-    if (!validPct && !validAmt) return PriceTrendDirection.NEUTRAL
+    val finiteAmount = changeAmount?.takeIf { it.isFinite() }
+    if (!validPct && finiteAmount == null) return PriceTrendDirection.NEUTRAL
     return when {
-        (validPct && changePct > 0.005) || (validAmt && changeAmount!! > 0.001) -> PriceTrendDirection.UP
-        (validPct && changePct < -0.005) || (validAmt && changeAmount!! < -0.001) -> PriceTrendDirection.DOWN
+        (validPct && changePct > 0.005) || (finiteAmount != null && finiteAmount > 0.001) -> PriceTrendDirection.UP
+        (validPct && changePct < -0.005) || (finiteAmount != null && finiteAmount < -0.001) -> PriceTrendDirection.DOWN
         else -> PriceTrendDirection.NEUTRAL
     }
 }

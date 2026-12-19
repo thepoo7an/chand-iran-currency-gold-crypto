@@ -51,6 +51,7 @@ data class RemoteFeaturesConfig(
     val enableCoinBubbleEstimate: Boolean = true,
     val enableHistoricalCharts: Boolean = true,
     val enableInAppApkUpdates: Boolean = true,
+    val enableTgjuSource: Boolean = true,
     val minAutoRefreshSeconds: Int = 10
 )
 

@@ -249,15 +249,16 @@ internal object GoldPriceMapper {
                 else -> gram18Theoretical
             }
 
-            if (hasRealOns && usdToman > 1_000.0) {
+            val spotConsensus = onsConsensus
+            if (hasRealOns && spotConsensus != null && usdToman > 1_000.0) {
                 val price = fallbackTheoretical
                 // A price derived from XAU × USD/Toman: its change is the ounce's, or unavailable.
                 val derivedChangePct = paxgChangePct
                 val changePct = derivedChangePct ?: 0.0
                 val changeToman = price * changePct / 100.0
                 val spark = emptyList<Double>()
-                val spotLabel = onsConsensus!!.sourceAttributionLabel
-                val fallbackCandidates = onsConsensus.candidateRecords.map { rec ->
+                val spotLabel = spotConsensus.sourceAttributionLabel
+                val fallbackCandidates = spotConsensus.candidateRecords.map { rec ->
                     rec.copy(
                         priceToman = rec.rawPrice?.let { it * usdToman * unitFactorVsXau },
                         detail = rec.rawPrice?.let { "xauUsd=$it" } ?: rec.detail

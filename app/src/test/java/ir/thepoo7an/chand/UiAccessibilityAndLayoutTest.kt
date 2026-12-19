@@ -168,12 +168,13 @@ class UiAccessibilityAndLayoutTest {
                         availableAssets = assets,
                         prefs = AppPreferences(language = AppLanguage.EN, usePersianDigits = false),
                         strings = EnStrings,
-                        onSaveHolding = { _, assetId, qty, note ->
+                        onSaveHolding = { _, assetId, qty, note, avgBuy ->
                             holdings = holdings + PortfolioHolding(
                                 id = "h_${holdings.size + 1}",
                                 assetId = assetId,
                                 quantity = qty,
-                                note = note
+                                note = note,
+                                averageBuyPriceToman = avgBuy
                             )
                         }
                     )

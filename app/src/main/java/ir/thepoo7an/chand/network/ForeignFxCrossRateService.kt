@@ -313,12 +313,19 @@ object FiatCrossRates {
         val dateMillis = (epochDayOf(newestDate) ?: return null) * DAY_MILLIS
         if (nowMillis - dateMillis > MAX_CACHED_RATE_AGE_MILLIS) return null
         val prevRows = sameDay.filter { it.decoded.previousUnitsPerUsd != null && it.decoded.previousDate != null }
-        val prevDate = prevRows.map { it.decoded.previousDate!! }.maxOrNull()
+        val prevDate = prevRows.mapNotNull { it.decoded.previousDate }.maxOrNull()
         val previous = prevDate?.let { pd ->
+            val prevUnits = buildMap {
+                prevRows.forEach { row ->
+                    val prevVal = row.decoded.previousUnitsPerUsd
+                    if (row.decoded.previousDate == pd && prevVal != null) {
+                        put(row.code, prevVal)
+                    }
+                }
+            }
             FxRateTable(
                 date = pd,
-                unitsPerUsd = prevRows.filter { it.decoded.previousDate == pd }
-                    .associate { it.code to it.decoded.previousUnitsPerUsd!! },
+                unitsPerUsd = prevUnits,
                 providerId = sameDay.first().provider,
                 fetchedAtMillis = sameDay.minOf { it.fetchedAt }
             )

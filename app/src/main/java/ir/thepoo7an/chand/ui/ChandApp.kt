@@ -125,6 +125,9 @@ fun ChandApp(
     val converterInput by viewModel.converterInput.collectAsStateWithLifecycle()
     val priceAlerts by viewModel.priceAlerts.collectAsStateWithLifecycle()
     val portfolioSummary by viewModel.portfolioSummary.collectAsStateWithLifecycle()
+    val comparisonAssetId by viewModel.comparisonAssetId.collectAsStateWithLifecycle()
+    val comparisonHistoryPoints by viewModel.comparisonHistoryPoints.collectAsStateWithLifecycle()
+    val isComparisonLoading by viewModel.isComparisonLoading.collectAsStateWithLifecycle()
 
     val context = LocalContext.current
     var showSettingsSheet by remember { mutableStateOf(false) }
@@ -422,6 +425,14 @@ fun ChandApp(
                                             ) {
                                                 val paneAsset = selectedDetailAsset
                                                 if (paneAsset != null) {
+                                                    val allAssets = (uiState as? MarketUiState.Ready)?.assets.orEmpty()
+                                                    val comparisonCandidates = remember(allAssets, paneAsset.id) {
+                                                        allAssets.filter {
+                                                            it.id != paneAsset.id &&
+                                                                !it.isUsdPerBarrel &&
+                                                                it.id in COMPARISON_CANDIDATE_IDS
+                                                        }
+                                                    }
                                                     AssetDetailContent(
                                                         asset = paneAsset,
                                                         isPinned = paneAsset.id in prefs.pinnedIds,
@@ -459,6 +470,11 @@ fun ChandApp(
                                                         onLoadDeferredHistory = viewModel::loadDeferredHistory,
                                                         onShareClick = { sharePriceCard(listOf(paneAsset)) },
                                                         onCloseClick = viewModel::closeAssetDetail,
+                                                        comparisonAssets = comparisonCandidates,
+                                                        comparisonAssetId = comparisonAssetId,
+                                                        comparisonHistoryPoints = comparisonHistoryPoints,
+                                                        isComparisonLoading = isComparisonLoading,
+                                                        onSelectComparison = viewModel::selectComparisonAsset,
                                                         modifier = Modifier.padding(top = 16.dp)
                                                     )
                                                 } else {
@@ -516,7 +532,9 @@ fun ChandApp(
                                         onToggleAlertEnabled = viewModel::togglePriceAlertEnabled,
                                         onRearmAlert = viewModel::rearmPriceAlert,
                                         onDeleteAlert = viewModel::deletePriceAlert,
-                                        onSendTestAlert = viewModel::sendTestPriceAlert
+                                        onSendTestAlert = viewModel::sendTestPriceAlert,
+                                        onUpdateQuietHours = viewModel::setAlertQuietHours,
+                                        onSnoozeAlertsFor = viewModel::snoozeAlertsFor
                                     )
                                 }
 
@@ -536,7 +554,10 @@ fun ChandApp(
                                         },
                                         onOpenSettings = { showSettingsSheet = true },
                                         onSaveHolding = viewModel::upsertPortfolioHolding,
-                                        onDeleteHolding = viewModel::deletePortfolioHolding
+                                        onDeleteHolding = viewModel::deletePortfolioHolding,
+                                        onExportBackupJson = viewModel::exportBackupJson,
+                                        onExportPortfolioCsv = viewModel::exportPortfolioCsv,
+                                        onImportBackupJson = viewModel::importBackupJson
                                     )
                                 }
                             }
@@ -566,6 +587,14 @@ fun ChandApp(
 
         if (!(isExpandedTabletLayout && isMarketSelected)) {
             selectedDetailAsset?.let { detailAsset ->
+                val allAssets = (uiState as? MarketUiState.Ready)?.assets.orEmpty()
+                val comparisonCandidates = remember(allAssets, detailAsset.id) {
+                    allAssets.filter {
+                        it.id != detailAsset.id &&
+                            !it.isUsdPerBarrel &&
+                            it.id in COMPARISON_CANDIDATE_IDS
+                    }
+                }
                 AssetDetailSheet(
                     asset = detailAsset,
                     isPinned = detailAsset.id in prefs.pinnedIds,
@@ -602,6 +631,11 @@ fun ChandApp(
                     isHistoryDeferred = isHistoryDeferred,
                     onLoadDeferredHistory = viewModel::loadDeferredHistory,
                     onShareClick = { sharePriceCard(listOf(detailAsset)) },
+                    comparisonAssets = comparisonCandidates,
+                    comparisonAssetId = comparisonAssetId,
+                    comparisonHistoryPoints = comparisonHistoryPoints,
+                    isComparisonLoading = isComparisonLoading,
+                    onSelectComparison = viewModel::selectComparisonAsset,
                     onDismiss = viewModel::closeAssetDetail
                 )
             }
@@ -701,3 +735,13 @@ fun ChandApp(
         }
     }
 }
+
+private val COMPARISON_CANDIDATE_IDS = setOf(
+    "USD",
+    "USDT",
+    "EUR",
+    "GOLD_18K",
+    "COIN_EMAMI",
+    "BTC",
+    "ETH"
+)

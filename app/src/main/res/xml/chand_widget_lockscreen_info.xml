@@ -4,6 +4,7 @@
     android:configure="ir.thepoo7an.chand.widget.WidgetConfigureActivity"
     android:description="@string/widget_lockscreen_description"
     android:initialLayout="@layout/widget_lockscreen_initial"
+    android:previewLayout="@layout/widget_preview_lockscreen"
     android:minWidth="180dp"
     android:minHeight="48dp"
     android:minResizeWidth="110dp"

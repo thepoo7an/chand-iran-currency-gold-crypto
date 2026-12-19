@@ -50,6 +50,11 @@ fun AssetDetailSheet(
     onLoadDeferredHistory: () -> Unit = onRetryHistory,
     /** Shares this asset's price as an image; `null` hides the button. */
     onShareClick: (() -> Unit)? = null,
+    comparisonAssets: List<MarketAsset> = emptyList(),
+    comparisonAssetId: String? = null,
+    comparisonHistoryPoints: List<AssetHistoryPoint> = emptyList(),
+    isComparisonLoading: Boolean = false,
+    onSelectComparison: (MarketAsset?) -> Unit = {},
     onDismiss: () -> Unit
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
@@ -89,7 +94,12 @@ fun AssetDetailSheet(
             spread = spread,
             isHistoryDeferred = isHistoryDeferred,
             onLoadDeferredHistory = onLoadDeferredHistory,
-            onShareClick = onShareClick
+            onShareClick = onShareClick,
+            comparisonAssets = comparisonAssets,
+            comparisonAssetId = comparisonAssetId,
+            comparisonHistoryPoints = comparisonHistoryPoints,
+            isComparisonLoading = isComparisonLoading,
+            onSelectComparison = onSelectComparison
         )
     }
 }

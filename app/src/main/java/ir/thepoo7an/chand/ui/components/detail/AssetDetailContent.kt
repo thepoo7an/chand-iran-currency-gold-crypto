@@ -100,6 +100,11 @@ fun AssetDetailContent(
     onLoadDeferredHistory: () -> Unit = onRetryHistory,
     onShareClick: (() -> Unit)? = null,
     onCloseClick: (() -> Unit)? = null,
+    comparisonAssets: List<MarketAsset> = emptyList(),
+    comparisonAssetId: String? = null,
+    comparisonHistoryPoints: List<AssetHistoryPoint> = emptyList(),
+    isComparisonLoading: Boolean = false,
+    onSelectComparison: (MarketAsset?) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val marketColors = LocalMarketColors.current
@@ -330,6 +335,21 @@ fun AssetDetailContent(
             onRetryHistory = onRetryHistory,
             onLoadDeferredHistory = onLoadDeferredHistory
         )
+
+        if (features.enableHistoricalCharts && !isOilUsd && comparisonAssets.isNotEmpty() && !isHistoryDeferred) {
+            Spacer(modifier = Modifier.height(8.dp))
+            ChartComparisonCard(
+                primaryAsset = asset,
+                primaryPoints = preparedSeries.points,
+                comparisonAssetId = comparisonAssetId,
+                comparisonPoints = comparisonHistoryPoints,
+                isComparisonLoading = isComparisonLoading,
+                candidateAssets = comparisonAssets,
+                isFa = isFa,
+                usePersianDigits = prefs.usePersianDigits,
+                onSelectComparison = onSelectComparison
+            )
+        }
 
         val showDayOneHint = features.enableHistoricalCharts &&
             selectedRange == TimeRange.H24 &&

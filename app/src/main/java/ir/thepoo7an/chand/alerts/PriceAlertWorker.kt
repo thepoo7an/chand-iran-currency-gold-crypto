@@ -28,7 +28,8 @@ class PriceAlertWorker(
 
     companion object {
         internal suspend fun runAlertCheck(appContext: Context): Result {
-            val prefsRepo = PreferencesRepository(appContext)
+            val container = ir.thepoo7an.chand.AppContainer.get(appContext)
+            val prefsRepo = container.preferencesRepository
             val alerts = runCatching { prefsRepo.getPriceAlerts() }.getOrDefault(emptyList())
             if (alerts.none { it.isEnabled }) {
                 PriceAlertScheduler.cancel(appContext)
@@ -43,7 +44,7 @@ class PriceAlertWorker(
                 return Result.success()
             }
 
-            val repository = MarketRepository(appContext, prefsRepo)
+            val repository = container.marketRepository
             val syncResult = try {
                 // The same market cycle as the screen's, but this one is spent for the alerts.
                 TrafficContext.withOrigin(TrafficOrigin.ALERT_CHECK) {
@@ -63,10 +64,11 @@ class PriceAlertWorker(
                 return Result.success()
             }
 
+            val nowMillis = System.currentTimeMillis()
             val outcome = PriceAlertEvaluator.evaluate(
                 alerts = alerts,
                 assets = usableAssets,
-                nowMillis = System.currentTimeMillis()
+                nowMillis = nowMillis
             )
             if (outcome.updatedAlerts != alerts) {
                 runCatching { prefsRepo.savePriceAlerts(outcome.updatedAlerts) }
@@ -75,14 +77,23 @@ class PriceAlertWorker(
                 val prefs = runCatching { prefsRepo.getPreferences() }.getOrDefault(
                     ir.thepoo7an.chand.model.AppPreferences()
                 )
-                val assetsById = usableAssets.associateBy { it.id }
-                outcome.triggeredMatches.forEach { match ->
-                    PriceAlertNotifier.postAlertNotification(
-                        context = appContext,
-                        match = match,
-                        asset = assetsById[match.alert.assetId],
-                        prefs = prefs
-                    )
+                val suppressed = AlertQuietHours.shouldSuppressNotification(
+                    nowMillis = nowMillis,
+                    quietHoursEnabled = prefs.alertQuietHoursEnabled,
+                    startHour = prefs.alertQuietStartHour,
+                    endHour = prefs.alertQuietEndHour,
+                    snoozedUntilMillis = prefs.alertsSnoozedUntilMillis
+                )
+                if (!suppressed) {
+                    val assetsById = usableAssets.associateBy { it.id }
+                    outcome.triggeredMatches.forEach { match ->
+                        PriceAlertNotifier.postAlertNotification(
+                            context = appContext,
+                            match = match,
+                            asset = assetsById[match.alert.assetId],
+                            prefs = prefs
+                        )
+                    }
                 }
             }
             return Result.success()

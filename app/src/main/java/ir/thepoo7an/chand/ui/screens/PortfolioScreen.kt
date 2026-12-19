@@ -51,15 +51,25 @@ import ir.thepoo7an.chand.model.AppPreferences
 import ir.thepoo7an.chand.model.MarketAsset
 import ir.thepoo7an.chand.model.PortfolioHolding
 import ir.thepoo7an.chand.model.ThemeMode
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.ui.platform.LocalContext
 import ir.thepoo7an.chand.ui.components.portfolio.PortfolioAllocationCard
+import ir.thepoo7an.chand.ui.components.portfolio.PortfolioBackupCard
 import ir.thepoo7an.chand.ui.components.portfolio.PortfolioHoldingCard
 import ir.thepoo7an.chand.ui.components.portfolio.PortfolioHoldingEditorSheet
 import ir.thepoo7an.chand.ui.components.portfolio.PortfolioSummaryCard
 import ir.thepoo7an.chand.ui.strings.ChandStrings
+import ir.thepoo7an.chand.ui.strings.NumberFormatters
 import ir.thepoo7an.chand.ui.strings.PortfolioStrings
+import ir.thepoo7an.chand.ui.strings.UpgradeFeatureStrings
 import ir.thepoo7an.chand.ui.theme.LightBg
 import ir.thepoo7an.chand.ui.theme.LightBgBottom
 import ir.thepoo7an.chand.ui.theme.LocalMarketColors
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 @Composable
 fun PortfolioScreen(
@@ -71,13 +81,19 @@ fun PortfolioScreen(
     onConsumeInitialAssetId: () -> Unit = {},
     onBackClick: () -> Unit = {},
     onOpenSettings: (() -> Unit)? = null,
-    onSaveHolding: (existingId: String?, assetId: String, quantity: Double, note: String) -> Unit = { _, _, _, _ -> },
+    onSaveHolding: (existingId: String?, assetId: String, quantity: Double, note: String, averageBuyPriceToman: Double?) -> Unit = { _, _, _, _, _ -> },
     onDeleteHolding: (String) -> Unit = {},
+    onExportBackupJson: (suspend () -> String)? = null,
+    onExportPortfolioCsv: (suspend () -> String)? = null,
+    onImportBackupJson: (suspend (String) -> Result<Pair<Int, Int>>)? = null,
     modifier: Modifier = Modifier
 ) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
     val marketColors = LocalMarketColors.current
     val isFa = prefs.language == AppLanguage.FA
     val pStrings = PortfolioStrings.forLanguage(isFa)
+    val uStrings = UpgradeFeatureStrings.forLanguage(isFa)
     val selectableAssets = remember(availableAssets) {
         availableAssets.filter { !it.isUsdPerBarrel }
     }
@@ -85,6 +101,69 @@ fun PortfolioScreen(
     var editingHolding by remember { mutableStateOf<PortfolioHolding?>(null) }
     var showEditorSheet by remember { mutableStateOf(false) }
     var preselectedAssetId by remember { mutableStateOf("USD") }
+    var backupStatus by remember { mutableStateOf<Pair<String, Boolean>?>(null) }
+
+    val exportJsonLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.CreateDocument("application/json")
+    ) { uri ->
+        if (uri != null && onExportBackupJson != null) {
+            scope.launch {
+                val ok = runCatching {
+                    val payload = onExportBackupJson()
+                    withContext(Dispatchers.IO) {
+                        context.contentResolver.openOutputStream(uri)?.use { out ->
+                            out.write(payload.toByteArray(Charsets.UTF_8))
+                        } ?: error("Cannot open output stream")
+                    }
+                }.isSuccess
+                backupStatus = if (ok) uStrings.backupExportedNotice to false else uStrings.backupErrorNotice to true
+            }
+        }
+    }
+
+    val exportCsvLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.CreateDocument("text/csv")
+    ) { uri ->
+        if (uri != null && onExportPortfolioCsv != null) {
+            scope.launch {
+                val ok = runCatching {
+                    val payload = onExportPortfolioCsv()
+                    withContext(Dispatchers.IO) {
+                        context.contentResolver.openOutputStream(uri)?.use { out ->
+                            out.write(payload.toByteArray(Charsets.UTF_8))
+                        } ?: error("Cannot open output stream")
+                    }
+                }.isSuccess
+                backupStatus = if (ok) uStrings.backupExportedNotice to false else uStrings.backupErrorNotice to true
+            }
+        }
+    }
+
+    val importJsonLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri != null && onImportBackupJson != null) {
+            scope.launch {
+                val res = runCatching {
+                    val raw = withContext(Dispatchers.IO) {
+                        context.contentResolver.openInputStream(uri)?.use { input ->
+                            input.bufferedReader(Charsets.UTF_8).readText()
+                        } ?: error("Cannot open input stream")
+                    }
+                    onImportBackupJson(raw).getOrThrow()
+                }
+                backupStatus = res.fold(
+                    onSuccess = { (hCount, aCount) ->
+                        val msg = uStrings.backupImportedNotice
+                            .replace("{holdings}", NumberFormatters.applyDigits(hCount.toString(), prefs.usePersianDigits))
+                            .replace("{alerts}", NumberFormatters.applyDigits(aCount.toString(), prefs.usePersianDigits))
+                        msg to false
+                    },
+                    onFailure = { uStrings.backupErrorNotice to true }
+                )
+            }
+        }
+    }
 
     LaunchedEffect(initialAssetIdForCreation) {
         if (!initialAssetIdForCreation.isNullOrBlank()) {
@@ -223,6 +302,16 @@ fun PortfolioScreen(
                             Spacer(modifier = Modifier.width(6.dp))
                             Text(text = pStrings.addHoldingButton)
                         }
+                        if (onImportBackupJson != null) {
+                            PortfolioBackupCard(
+                                uStrings = uStrings,
+                                statusMessage = backupStatus?.first,
+                                isError = backupStatus?.second ?: false,
+                                onExportJson = { exportJsonLauncher.launch("nerkhnama-backup.json") },
+                                onExportCsv = { exportCsvLauncher.launch("nerkhnama-portfolio.csv") },
+                                onImportJson = { importJsonLauncher.launch(arrayOf("application/json", "text/plain", "*/*")) }
+                            )
+                        }
                     }
                 }
             } else {
@@ -299,6 +388,19 @@ fun PortfolioScreen(
                             onDelete = { onDeleteHolding(valuation.holding.id) }
                         )
                     }
+
+                    if (onExportBackupJson != null && onExportPortfolioCsv != null && onImportBackupJson != null) {
+                        item(key = "portfolio_backup") {
+                            PortfolioBackupCard(
+                                uStrings = uStrings,
+                                statusMessage = backupStatus?.first,
+                                isError = backupStatus?.second ?: false,
+                                onExportJson = { exportJsonLauncher.launch("nerkhnama-backup.json") },
+                                onExportCsv = { exportCsvLauncher.launch("nerkhnama-portfolio.csv") },
+                                onImportJson = { importJsonLauncher.launch(arrayOf("application/json", "text/plain", "*/*")) }
+                            )
+                        }
+                    }
                 }
             }
         }
@@ -313,8 +415,8 @@ fun PortfolioScreen(
             usePersianDigits = prefs.usePersianDigits,
             pStrings = pStrings,
             strings = strings,
-            onSave = { assetId, qty, note ->
-                onSaveHolding(editingHolding?.id, assetId, qty, note)
+            onSave = { assetId, qty, note, avgBuy ->
+                onSaveHolding(editingHolding?.id, assetId, qty, note, avgBuy)
                 showEditorSheet = false
             },
             onDismiss = { showEditorSheet = false }

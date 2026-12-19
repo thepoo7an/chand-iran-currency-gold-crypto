@@ -176,6 +176,7 @@ object LiveConfigRegistry {
             enableCoinBubbleEstimate = f.enableCoinBubbleEstimate,
             enableHistoricalCharts = f.enableHistoricalCharts,
             enableInAppApkUpdates = f.enableInAppApkUpdates,
+            enableTgjuSource = f.enableTgjuSource,
             minAutoRefreshSeconds = f.minAutoRefreshSeconds.coerceIn(5, 300)
         )
 

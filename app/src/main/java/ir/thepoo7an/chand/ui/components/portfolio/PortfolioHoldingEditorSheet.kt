@@ -45,6 +45,7 @@ import ir.thepoo7an.chand.ui.components.alerts.parsePositiveNumber
 import ir.thepoo7an.chand.ui.strings.ChandStrings
 import ir.thepoo7an.chand.ui.strings.NumberFormatters
 import ir.thepoo7an.chand.ui.strings.PortfolioStrings
+import ir.thepoo7an.chand.ui.strings.UpgradeFeatureStrings
 import ir.thepoo7an.chand.ui.theme.LocalMarketColors
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -57,12 +58,13 @@ internal fun PortfolioHoldingEditorSheet(
     usePersianDigits: Boolean,
     pStrings: PortfolioStrings,
     strings: ChandStrings,
-    onSave: (assetId: String, quantity: Double, note: String) -> Unit,
+    onSave: (assetId: String, quantity: Double, note: String, averageBuyPriceToman: Double?) -> Unit,
     onDismiss: () -> Unit
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val marketColors = LocalMarketColors.current
     val isFa = language == AppLanguage.FA
+    val uStrings = UpgradeFeatureStrings.forLanguage(isFa)
 
     var selectedAssetId by remember(existingHolding, defaultAssetId) {
         mutableStateOf(existingHolding?.assetId ?: defaultAssetId)
@@ -71,6 +73,13 @@ internal fun PortfolioHoldingEditorSheet(
         mutableStateOf(
             existingHolding?.quantity?.let { q ->
                 if (q % 1.0 == 0.0 && q < 1e12) q.toLong().toString() else q.toString()
+            } ?: ""
+        )
+    }
+    var buyPriceText by remember(existingHolding) {
+        mutableStateOf(
+            existingHolding?.averageBuyPriceToman?.let { p ->
+                if (p % 1.0 == 0.0 && p < 1e12) p.toLong().toString() else p.toString()
             } ?: ""
         )
     }
@@ -170,6 +179,19 @@ internal fun PortfolioHoldingEditorSheet(
             )
 
             OutlinedTextField(
+                value = buyPriceText,
+                onValueChange = { buyPriceText = it },
+                label = { Text(uStrings.avgBuyPriceLabel) },
+                placeholder = { Text(uStrings.avgBuyPriceHint) },
+                singleLine = true,
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                shape = RoundedCornerShape(14.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("portfolio_buy_price_input")
+            )
+
+            OutlinedTextField(
                 value = noteText,
                 onValueChange = { noteText = it },
                 label = { Text(pStrings.noteLabel) },
@@ -196,7 +218,8 @@ internal fun PortfolioHoldingEditorSheet(
                     if (qty == null || selectedAssetId.isBlank()) {
                         showError = true
                     } else {
-                        onSave(selectedAssetId, qty, noteText.trim())
+                        val avgBuy = if (buyPriceText.isBlank()) null else parsePositiveNumber(buyPriceText)
+                        onSave(selectedAssetId, qty, noteText.trim(), avgBuy)
                     }
                 },
                 shape = RoundedCornerShape(16.dp),

@@ -98,6 +98,8 @@ fun AlertsScreen(
     onRearmAlert: (String) -> Unit = {},
     onDeleteAlert: (String) -> Unit = {},
     onSendTestAlert: suspend () -> Boolean = { false },
+    onUpdateQuietHours: ((enabled: Boolean, startHour: Int, endHour: Int) -> Unit)? = null,
+    onSnoozeAlertsFor: ((durationMillis: Long) -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
@@ -211,6 +213,15 @@ fun AlertsScreen(
                         }
                     }
                 }
+            }
+
+            if (onUpdateQuietHours != null && onSnoozeAlertsFor != null) {
+                ir.thepoo7an.chand.ui.components.alerts.AlertQuietHoursCard(
+                    prefs = prefs,
+                    uStrings = ir.thepoo7an.chand.ui.strings.UpgradeFeatureStrings.forLanguage(isFa),
+                    onUpdateQuietHours = onUpdateQuietHours,
+                    onSnoozeFor = onSnoozeAlertsFor
+                )
             }
 
             Row(

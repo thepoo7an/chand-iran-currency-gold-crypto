@@ -41,8 +41,9 @@ class LiveNoticeCheckWorker(
         return try {
             if (DataSaverModeHolder.lastKnown == DataSaverMode.ALWAYS) return Result.success()
 
-            val prefs = runCatching { PreferencesRepository(context).preferencesFlow.first() }.getOrNull()
-            val result = RemoteConfigService().fetchLiveConfig(
+            val container = ir.thepoo7an.chand.AppContainer.get(context)
+            val prefs = runCatching { container.preferencesRepository.preferencesFlow.first() }.getOrNull()
+            val result = container.remoteConfigService.fetchLiveConfig(
                 repoSlug = prefs?.githubRepoSlug.orEmpty(),
                 customConfigUrl = prefs?.liveConfigUrl.orEmpty()
             )

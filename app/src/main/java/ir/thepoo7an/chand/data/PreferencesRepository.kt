@@ -96,6 +96,10 @@ class PreferencesRepository(
         val HIDE_UNPRICED_CATEGORIES = booleanPreferencesKey("hide_unpriced_categories")
         val WIDGET_INSTANCE_ASSETS_JSON = stringPreferencesKey("widget_instance_assets_json")
         val PORTFOLIO_HOLDINGS_JSON = stringPreferencesKey("portfolio_holdings_json")
+        val ALERT_QUIET_HOURS_ENABLED = booleanPreferencesKey("alert_quiet_hours_enabled")
+        val ALERT_QUIET_START_HOUR = intPreferencesKey("alert_quiet_start_hour")
+        val ALERT_QUIET_END_HOUR = intPreferencesKey("alert_quiet_end_hour")
+        val ALERTS_SNOOZED_UNTIL = longPreferencesKey("alerts_snoozed_until_millis")
     }
 
     /**
@@ -139,6 +143,10 @@ class PreferencesRepository(
         val dataSaverMode = DataSaverMode.fromStored(prefs[Keys.DATA_SAVER_MODE])
         val hideUnpricedCategories = prefs[Keys.HIDE_UNPRICED_CATEGORIES] ?: false
         val widgetInstanceAssets = decodeWidgetInstanceAssets(prefs[Keys.WIDGET_INSTANCE_ASSETS_JSON])
+        val alertQuietHoursEnabled = prefs[Keys.ALERT_QUIET_HOURS_ENABLED] ?: false
+        val alertQuietStartHour = (prefs[Keys.ALERT_QUIET_START_HOUR] ?: 23).coerceIn(0, 23)
+        val alertQuietEndHour = (prefs[Keys.ALERT_QUIET_END_HOUR] ?: 8).coerceIn(0, 23)
+        val alertsSnoozedUntilMillis = prefs[Keys.ALERTS_SNOOZED_UNTIL] ?: 0L
 
         AppPreferences(
             themeMode = theme,
@@ -159,7 +167,11 @@ class PreferencesRepository(
             comparisonAssetIds = comparisonAssetIds,
             dataSaverMode = dataSaverMode,
             hideUnpricedCategories = hideUnpricedCategories,
-            widgetInstanceAssets = widgetInstanceAssets
+            widgetInstanceAssets = widgetInstanceAssets,
+            alertQuietHoursEnabled = alertQuietHoursEnabled,
+            alertQuietStartHour = alertQuietStartHour,
+            alertQuietEndHour = alertQuietEndHour,
+            alertsSnoozedUntilMillis = alertsSnoozedUntilMillis
         )
     }
 
@@ -519,5 +531,19 @@ class PreferencesRepository(
      */
     suspend fun hydrateDataSaverMode() {
         DataSaverModeHolder.lastKnown = getDataSaverMode()
+    }
+
+    suspend fun setAlertQuietHours(enabled: Boolean, startHour: Int, endHour: Int) {
+        dataStore.edit { prefs ->
+            prefs[Keys.ALERT_QUIET_HOURS_ENABLED] = enabled
+            prefs[Keys.ALERT_QUIET_START_HOUR] = startHour.coerceIn(0, 23)
+            prefs[Keys.ALERT_QUIET_END_HOUR] = endHour.coerceIn(0, 23)
+        }
+    }
+
+    suspend fun setAlertsSnoozedUntil(untilMillis: Long) {
+        dataStore.edit { prefs ->
+            prefs[Keys.ALERTS_SNOOZED_UNTIL] = untilMillis.coerceAtLeast(0L)
+        }
     }
 }

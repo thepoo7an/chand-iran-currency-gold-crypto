@@ -206,7 +206,8 @@ data class PortfolioHolding(
     val assetId: String,
     val quantity: Double,
     val note: String = "",
-    val updatedAtMillis: Long = 0L
+    val updatedAtMillis: Long = 0L,
+    val averageBuyPriceToman: Double? = null
 )
 
 data class AppPreferences(
@@ -230,7 +231,13 @@ data class AppPreferences(
     val dataSaverMode: ir.thepoo7an.chand.network.DataSaverMode = ir.thepoo7an.chand.network.DataSaverMode.DEFAULT,
     val hideUnpricedCategories: Boolean = false,
     /** Optional per-widget custom asset list keyed by Android `appWidgetId`. */
-    val widgetInstanceAssets: Map<Int, List<String>> = emptyMap()
+    val widgetInstanceAssets: Map<Int, List<String>> = emptyMap(),
+    /** Alert quiet-hours window in Tehran wall-clock hours (0..23). */
+    val alertQuietHoursEnabled: Boolean = false,
+    val alertQuietStartHour: Int = 23,
+    val alertQuietEndHour: Int = 8,
+    /** Epoch millis until which price-alert notifications are snoozed (0 = not snoozed). */
+    val alertsSnoozedUntilMillis: Long = 0L
 ) {
     companion object {
         val DEFAULT_PINNED_IDS = setOf("USD", "EUR", "AED", "GBP", "GOLD_18K", "COIN_QUARTER", "COIN_HALF", "USDT", "BTC", "ETH")

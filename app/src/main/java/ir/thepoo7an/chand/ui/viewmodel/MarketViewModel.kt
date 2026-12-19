@@ -77,8 +77,8 @@ class MarketViewModel(
 
     constructor(application: Application) : this(
         application = application,
-        prefsRepo = PreferencesRepository(application.applicationContext),
-        repository = createDefaultRepository(application.applicationContext),
+        prefsRepo = ir.thepoo7an.chand.AppContainer.get(application.applicationContext).preferencesRepository,
+        repository = ir.thepoo7an.chand.AppContainer.get(application.applicationContext).marketRepository,
         autoStart = true
     )
 
@@ -87,11 +87,6 @@ class MarketViewModel(
 
         /** An open 24H chart is reloaded after a market refresh once its data is this old. */
         const val OPEN_CHART_RELOAD_MILLIS = 60_000L
-
-        private fun createDefaultRepository(context: android.content.Context): MarketRepository {
-            val prefsRepo = PreferencesRepository(context)
-            return MarketRepository(context, prefsRepo)
-        }
 
         fun provideFactory(
             application: Application,
@@ -145,8 +140,25 @@ class MarketViewModel(
         initialValue = LiveConfigRegistry.currentConfig()
     )
 
-    private val _liveConfigSyncState = MutableStateFlow<RemoteConfigUiState>(RemoteConfigUiState.Idle)
-    val liveConfigSyncState: StateFlow<RemoteConfigUiState> = _liveConfigSyncState.asStateFlow()
+    private val userActions = MarketUserActionsDelegate(
+        scope = viewModelScope,
+        repository = repository,
+        preferencesFlow = preferences,
+        clockMillis = clockMillis,
+        onRefreshAfterConfigChange = { refreshNow(silent = true) }
+    )
+    val liveConfigSyncState: StateFlow<RemoteConfigUiState> get() = userActions.liveConfigSyncState
+
+    private val _comparisonAssetId = MutableStateFlow<String?>(null)
+    val comparisonAssetId: StateFlow<String?> = _comparisonAssetId.asStateFlow()
+
+    private val _comparisonHistoryPoints = MutableStateFlow<List<AssetHistoryPoint>>(emptyList())
+    val comparisonHistoryPoints: StateFlow<List<AssetHistoryPoint>> = _comparisonHistoryPoints.asStateFlow()
+
+    private val _isComparisonLoading = MutableStateFlow(false)
+    val isComparisonLoading: StateFlow<Boolean> = _isComparisonLoading.asStateFlow()
+
+    private var comparisonJob: Job? = null
 
     private val _uiState = MutableStateFlow<MarketUiState>(MarketUiState.Loading)
     val uiState: StateFlow<MarketUiState> = _uiState.asStateFlow()
@@ -382,7 +394,7 @@ class MarketViewModel(
                     customUrl = prefs.liveConfigUrl
                 )
                 if (result is RemoteConfigSyncResult.Applied) {
-                    _liveConfigSyncState.value = RemoteConfigUiState.Synced(
+                    userActions.markLiveConfigSynced(
                         configVersion = result.config.configVersion,
                         syncedAtMillis = result.syncedAtMillis,
                         versionChanged = result.versionChanged
@@ -666,34 +678,17 @@ class MarketViewModel(
         existingId: String?,
         assetId: String,
         quantity: Double,
-        note: String = ""
-    ) {
-        if (assetId.isBlank() || !quantity.isFinite() || quantity <= 0.0) return
-        val candidate = PortfolioHolding(
-            id = existingId ?: UUID.randomUUID().toString(),
-            assetId = assetId.trim(),
-            quantity = quantity,
-            note = note.trim(),
-            updatedAtMillis = clockMillis()
-        )
-        viewModelScope.launch {
-            val current = repository.getPortfolioHoldings().toMutableList()
-            val idx = current.indexOfFirst { it.id == candidate.id }
-            if (idx >= 0) {
-                current[idx] = candidate
-            } else {
-                current.add(0, candidate)
-            }
-            repository.savePortfolioHoldings(current)
-        }
-    }
+        note: String = "",
+        averageBuyPriceToman: Double? = null
+    ) = userActions.upsertPortfolioHolding(existingId, assetId, quantity, note, averageBuyPriceToman)
 
-    fun deletePortfolioHolding(holdingId: String) {
-        viewModelScope.launch {
-            val updated = repository.getPortfolioHoldings().filterNot { it.id == holdingId }
-            repository.savePortfolioHoldings(updated)
-        }
-    }
+    fun deletePortfolioHolding(holdingId: String) = userActions.deletePortfolioHolding(holdingId)
+
+    suspend fun exportBackupJson(): String = userActions.exportBackupJson()
+
+    suspend fun exportPortfolioCsv(): String = userActions.exportPortfolioCsv()
+
+    suspend fun importBackupJson(raw: String): Result<Pair<Int, Int>> = userActions.importBackupJson(raw)
 
     fun upsertPriceAlert(
         existingId: String?,
@@ -702,14 +697,12 @@ class MarketViewModel(
         lowerBoundToman: Double?,
         isEnabled: Boolean = true
     ) {
-        upsertPriceAlert(
+        userActions.upsertPriceAlert(
             existingId = existingId,
             assetId = assetId,
             ruleType = AlertRuleType.PRICE_BOUNDS,
             upperBoundToman = upperBoundToman,
             lowerBoundToman = lowerBoundToman,
-            changePercentThreshold = null,
-            spreadPercentThreshold = null,
             isEnabled = isEnabled
         )
     }
@@ -723,63 +716,21 @@ class MarketViewModel(
         changePercentThreshold: Double? = null,
         spreadPercentThreshold: Double? = null,
         isEnabled: Boolean = true
-    ) {
-        val cleanUpper = upperBoundToman?.takeIf { it.isFinite() && it > 0.0 }
-        val cleanLower = lowerBoundToman?.takeIf { it.isFinite() && it > 0.0 }
-        val cleanChangePct = changePercentThreshold?.takeIf { it.isFinite() && it > 0.0 }
-        val cleanSpreadPct = spreadPercentThreshold?.takeIf { it.isFinite() && it > 0.0 }
-        val resolvedAssetId = if (ruleType == AlertRuleType.USDT_USD_SPREAD) "USD" else assetId
-        val candidate = PriceAlert(
-            id = existingId ?: UUID.randomUUID().toString(),
-            assetId = resolvedAssetId,
-            upperBoundToman = if (ruleType == AlertRuleType.PRICE_BOUNDS) cleanUpper else null,
-            lowerBoundToman = if (ruleType == AlertRuleType.PRICE_BOUNDS) cleanLower else null,
-            isEnabled = isEnabled,
-            triggeredUpper = false,
-            triggeredLower = false,
-            lastTriggeredAtMillis = 0L,
-            createdAtMillis = System.currentTimeMillis(),
-            ruleType = ruleType,
-            changePercentThreshold = if (ruleType == AlertRuleType.CHANGE_PERCENT_24H) cleanChangePct else null,
-            spreadPercentThreshold = if (ruleType == AlertRuleType.USDT_USD_SPREAD) cleanSpreadPct else null
-        )
-        if (!candidate.hasValidBounds) return
-        viewModelScope.launch {
-            val current = repository.getPriceAlerts().toMutableList()
-            val idx = current.indexOfFirst { it.id == candidate.id }
-            if (idx >= 0) {
-                current[idx] = candidate.copy(createdAtMillis = current[idx].createdAtMillis)
-            } else {
-                current.add(0, candidate)
-            }
-            repository.savePriceAlerts(current)
-        }
-    }
+    ) = userActions.upsertPriceAlert(
+        existingId, assetId, ruleType, upperBoundToman, lowerBoundToman,
+        changePercentThreshold, spreadPercentThreshold, isEnabled
+    )
 
-    fun deletePriceAlert(alertId: String) {
-        viewModelScope.launch {
-            val updated = repository.getPriceAlerts().filterNot { it.id == alertId }
-            repository.savePriceAlerts(updated)
-        }
-    }
+    fun deletePriceAlert(alertId: String) = userActions.deletePriceAlert(alertId)
 
-    fun togglePriceAlertEnabled(alertId: String) {
-        viewModelScope.launch {
-            val updated = repository.getPriceAlerts().map { alert ->
-                if (alert.id == alertId) alert.copy(isEnabled = !alert.isEnabled) else alert
-            }
-            repository.savePriceAlerts(updated)
-        }
-    }
+    fun togglePriceAlertEnabled(alertId: String) = userActions.togglePriceAlertEnabled(alertId)
 
-    fun rearmPriceAlert(alertId: String) {
-        viewModelScope.launch {
-            val updated = repository.getPriceAlerts().map { alert ->
-                if (alert.id == alertId) PriceAlertEvaluator.rearm(alert) else alert
-            }
-            repository.savePriceAlerts(updated)
-        }
-    }
+    fun rearmPriceAlert(alertId: String) = userActions.rearmPriceAlert(alertId)
+
+    fun setAlertQuietHours(enabled: Boolean, startHour: Int, endHour: Int) =
+        userActions.setAlertQuietHours(enabled, startHour, endHour)
+
+    fun snoozeAlertsFor(durationMillis: Long) = userActions.snoozeAlertsFor(durationMillis)
 
     suspend fun sendTestPriceAlert(): Boolean = repository.sendTestAlert()
 
@@ -791,7 +742,7 @@ class MarketViewModel(
         }
         if (changed) {
             updates.reset()
-            _liveConfigSyncState.value = RemoteConfigUiState.Idle
+            userActions.resetLiveConfigSyncUi()
         }
     }
 
@@ -801,53 +752,10 @@ class MarketViewModel(
         }
     }
 
-    fun syncLiveConfigNow(customUrlOverride: String? = null, repoOverride: String? = null) {
-        viewModelScope.launch {
-            val targetRepo = (repoOverride ?: preferences.value.githubRepoSlug).trim()
-            val targetUrl = (customUrlOverride ?: preferences.value.liveConfigUrl).trim()
-            if (repoOverride != null && targetRepo != preferences.value.githubRepoSlug) {
-                repository.setGithubRepoSlug(targetRepo)
-            }
-            if (customUrlOverride != null && targetUrl != preferences.value.liveConfigUrl) {
-                repository.setLiveConfigUrl(targetUrl)
-            }
-            _liveConfigSyncState.value = RemoteConfigUiState.Syncing
-            val result = try {
-                repository.syncLiveConfig(repoSlug = targetRepo, customUrl = targetUrl)
-            } catch (ce: CancellationException) {
-                throw ce
-            } catch (t: Throwable) {
-                RemoteConfigSyncResult.Error(t.message ?: "sync_failed")
-            }
-            when (result) {
-                is RemoteConfigSyncResult.Applied -> {
-                    _liveConfigSyncState.value = RemoteConfigUiState.Synced(
-                        configVersion = result.config.configVersion,
-                        syncedAtMillis = result.syncedAtMillis,
-                        versionChanged = result.versionChanged
-                    )
-                    refreshNow(silent = true)
-                }
-                is RemoteConfigSyncResult.NotConfiguredOrMissing -> {
-                    _liveConfigSyncState.value = RemoteConfigUiState.NoRemoteConfigYet(System.currentTimeMillis())
-                }
-                is RemoteConfigSyncResult.IncompatibleVersion -> {
-                    _liveConfigSyncState.value = RemoteConfigUiState.Incompatible(result.minAppVersionCode)
-                }
-                is RemoteConfigSyncResult.Error -> {
-                    _liveConfigSyncState.value = RemoteConfigUiState.Error(result.reason)
-                }
-            }
-        }
-    }
+    fun syncLiveConfigNow(customUrlOverride: String? = null, repoOverride: String? = null) =
+        userActions.syncLiveConfigNow(customUrlOverride, repoOverride)
 
-    fun resetLiveConfig() {
-        viewModelScope.launch {
-            repository.resetLiveConfig()
-            _liveConfigSyncState.value = RemoteConfigUiState.Idle
-            refreshNow(silent = true)
-        }
-    }
+    fun resetLiveConfig() = userActions.resetLiveConfig()
 
     fun dismissLiveNotice(noticeId: String) {
         if (noticeId.isBlank()) return
@@ -905,6 +813,7 @@ class MarketViewModel(
         _selectedAssetForDetail.value = null
         _isHistoryDeferred.value = false
         historyJob?.cancel()
+        selectComparisonAsset(null)
     }
 
     fun openSourceBreakdown(asset: MarketAsset) {
@@ -920,6 +829,63 @@ class MarketViewModel(
         val asset = _selectedAssetForDetail.value ?: return
         showRememberedHistory(asset.id, range)
         loadHistoryFor(asset, range, forceRefresh = false)
+        val cmpId = _comparisonAssetId.value
+        if (cmpId != null) {
+            val cmpAsset = (_uiState.value as? MarketUiState.Ready)?.assets?.firstOrNull { it.id == cmpId }
+            loadComparisonHistory(cmpAsset, range)
+        }
+    }
+
+    fun selectComparisonAsset(asset: MarketAsset?) {
+        comparisonJob?.cancel()
+        if (asset == null || asset.id == _selectedAssetForDetail.value?.id) {
+            _comparisonAssetId.value = null
+            _comparisonHistoryPoints.value = emptyList()
+            _isComparisonLoading.value = false
+            return
+        }
+        _comparisonAssetId.value = asset.id
+        loadComparisonHistory(asset, _selectedTimeRange.value)
+    }
+
+    private fun loadComparisonHistory(asset: MarketAsset?, range: TimeRange) {
+        comparisonJob?.cancel()
+        if (asset == null) {
+            _comparisonHistoryPoints.value = emptyList()
+            _isComparisonLoading.value = false
+            return
+        }
+        val key = historyKey(asset.id, range)
+        val remembered = historyMemory[key]
+        if (remembered != null && remembered.points.size >= 2) {
+            _comparisonHistoryPoints.value = remembered.points
+            _isComparisonLoading.value = false
+            return
+        }
+        _isComparisonLoading.value = true
+        _comparisonHistoryPoints.value = emptyList()
+        comparisonJob = viewModelScope.launch {
+            try {
+                val res = TrafficContext.withOrigin(TrafficOrigin.CHART_HISTORY) {
+                    repository.fetchHistory(
+                        asset,
+                        range,
+                        forceRefresh = false,
+                        allowNetwork = true
+                    )
+                }
+                if (res.points.size >= 2) {
+                    historyMemory[key] = res
+                    _comparisonHistoryPoints.value = res.points
+                }
+            } catch (ce: CancellationException) {
+                throw ce
+            } catch (t: Throwable) {
+                AppLog.w("Comparison history load failed for ${asset.id}", t)
+            } finally {
+                _isComparisonLoading.value = false
+            }
+        }
     }
 
     /**

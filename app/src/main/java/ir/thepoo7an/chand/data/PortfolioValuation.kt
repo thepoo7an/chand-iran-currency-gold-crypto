@@ -14,7 +14,10 @@ data class PortfolioHoldingValuation(
     val totalValueUsd: Double?,
     val change24hToman: Double?,
     val change24hPercent: Double?,
-    val isPriced: Boolean
+    val isPriced: Boolean,
+    val costBasisToman: Double? = null,
+    val profitLossToman: Double? = null,
+    val profitLossPercent: Double? = null
 )
 
 data class PortfolioCategoryBreakdown(
@@ -32,12 +35,16 @@ data class PortfolioSummary(
     val hasCompleteChange24h: Boolean,
     val pricedCount: Int,
     val unpricedCount: Int,
-    val categories: List<PortfolioCategoryBreakdown>
+    val categories: List<PortfolioCategoryBreakdown>,
+    val totalCostBasisToman: Double? = null,
+    val totalProfitLossToman: Double? = null,
+    val totalProfitLossPercent: Double? = null,
+    val costBasisCount: Int = 0
 )
 
 /**
- * Pure portfolio valuation engine computing live Toman/USD totals, 24h P&L, and category
- * allocation from on-device [PortfolioHolding] records and current [MarketAsset] prices.
+ * Pure portfolio valuation engine computing live Toman/USD totals, 24h P&L, cost-basis P&L,
+ * and category allocation from on-device [PortfolioHolding] records and current [MarketAsset] prices.
  */
 object PortfolioValuation {
 
@@ -69,10 +76,14 @@ object PortfolioValuation {
         var pricedWithChangeCount = 0
         var pricedCount = 0
         var unpricedCount = 0
+        var costBasisSumToman = 0.0
+        var costBasisValueSumToman = 0.0
+        var costBasisCount = 0
         val categoryTotals = linkedMapOf<AssetCategory, Double>()
 
         val items = holdings.map { holding ->
             val quantity = holding.quantity.takeIf { it.isFinite() && it > 0.0 } ?: 0.0
+            val avgBuy = holding.averageBuyPriceToman?.takeIf { it.isFinite() && it > 0.0 }
             if (holding.assetId == MarketViewModel.TOMAN_ASSET_ID) {
                 val valueToman = quantity
                 val valueUsd = usdToman?.let { valueToman / it }
@@ -119,6 +130,17 @@ object PortfolioValuation {
                         asset.change24hPercent.isFinite()
                     val itemDeltaToman = if (canUse24h) quantity * asset.change24hToman else null
 
+                    val costBasis = avgBuy?.let { quantity * it }?.takeIf { it.isFinite() && it > 0.0 }
+                    val pnlToman = costBasis?.let { valueToman - it }
+                    val pnlPct = costBasis?.let { ((valueToman - it) / it) * 100.0 }
+                        ?.takeIf { it.isFinite() }
+
+                    if (costBasis != null) {
+                        costBasisSumToman += costBasis
+                        costBasisValueSumToman += valueToman
+                        costBasisCount++
+                    }
+
                     pricedCount++
                     totalToman += valueToman
                     categoryTotals[asset.category] =
@@ -141,7 +163,10 @@ object PortfolioValuation {
                         totalValueUsd = valueUsd,
                         change24hToman = itemDeltaToman,
                         change24hPercent = if (canUse24h) asset.change24hPercent else null,
-                        isPriced = true
+                        isPriced = true,
+                        costBasisToman = costBasis,
+                        profitLossToman = pnlToman,
+                        profitLossPercent = pnlPct
                     )
                 }
             }
@@ -154,6 +179,11 @@ object PortfolioValuation {
         } else {
             null
         }
+        val totalCostBasis = if (costBasisCount > 0 && costBasisSumToman > 0.0) costBasisSumToman else null
+        val totalPnlToman = totalCostBasis?.let { costBasisValueSumToman - it }
+        val totalPnlPercent = totalCostBasis?.let { ((costBasisValueSumToman - it) / it) * 100.0 }
+            ?.takeIf { it.isFinite() }
+
         val categories = if (totalToman > 0.0) {
             categoryTotals.entries
                 .map { (cat, sum) ->
@@ -177,7 +207,11 @@ object PortfolioValuation {
             hasCompleteChange24h = pricedWithChangeCount > 0 && pricedWithChangeCount == pricedCount,
             pricedCount = pricedCount,
             unpricedCount = unpricedCount,
-            categories = categories
+            categories = categories,
+            totalCostBasisToman = totalCostBasis,
+            totalProfitLossToman = totalPnlToman,
+            totalProfitLossPercent = totalPnlPercent,
+            costBasisCount = costBasisCount
         )
     }
 }

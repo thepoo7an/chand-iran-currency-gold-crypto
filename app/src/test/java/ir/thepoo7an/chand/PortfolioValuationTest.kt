@@ -131,11 +131,50 @@ class PortfolioValuationTest {
     }
 
     @Test
+    fun `evaluate computes cost basis and P&L only for holdings with valid averageBuyPriceToman`() {
+        val usd = asset("USD", AssetCategory.FIAT, priceToman = 110_000.0)
+        val gold = asset("GOLD_18K", AssetCategory.GOLD, priceToman = 4_500_000.0)
+        val eur = asset("EUR", AssetCategory.FIAT, priceToman = 120_000.0)
+        val holdings = listOf(
+            PortfolioHolding(id = "p_usd", assetId = "USD", quantity = 10.0, averageBuyPriceToman = 100_000.0), // cost 1M, val 1.1M, +100k (+10%)
+            PortfolioHolding(id = "p_gold", assetId = "GOLD_18K", quantity = 1.0, averageBuyPriceToman = 5_000_000.0), // cost 5M, val 4.5M, -500k (-10%)
+            PortfolioHolding(id = "p_eur", assetId = "EUR", quantity = 5.0, averageBuyPriceToman = null), // excluded from P&L
+            PortfolioHolding(id = "p_bad", assetId = "USD", quantity = 1.0, averageBuyPriceToman = -10.0) // invalid buy price ignored
+        )
+
+        val summary = PortfolioValuation.evaluate(holdings, listOf(usd, gold, eur))
+
+        assertEquals(2, summary.costBasisCount)
+        assertEquals(6_000_000.0, summary.totalCostBasisToman ?: -1.0, 0.01)
+        assertEquals(-400_000.0, summary.totalProfitLossToman ?: 0.0, 0.01)
+        assertEquals((-400_000.0 / 6_000_000.0) * 100.0, summary.totalProfitLossPercent ?: 0.0, 0.01)
+
+        val usdItem = summary.items.first { it.holding.id == "p_usd" }
+        assertEquals(1_000_000.0, usdItem.costBasisToman ?: -1.0, 0.01)
+        assertEquals(100_000.0, usdItem.profitLossToman ?: 0.0, 0.01)
+        assertEquals(10.0, usdItem.profitLossPercent ?: 0.0, 0.01)
+
+        val eurItem = summary.items.first { it.holding.id == "p_eur" }
+        assertNull(eurItem.costBasisToman)
+        assertNull(eurItem.profitLossToman)
+
+        val badItem = summary.items.first { it.holding.id == "p_bad" }
+        assertNull(badItem.costBasisToman)
+    }
+
+    @Test
     fun `PreferencesRepository round-trips portfolio holdings in DataStore`() = runBlocking {
         val context = ApplicationProvider.getApplicationContext<Context>()
         val repo = PreferencesRepository(context)
         val sample = listOf(
-            PortfolioHolding(id = "p1", assetId = "USD", quantity = 150.5, note = "Savings", updatedAtMillis = 1234L),
+            PortfolioHolding(
+                id = "p1",
+                assetId = "USD",
+                quantity = 150.5,
+                note = "Savings",
+                updatedAtMillis = 1234L,
+                averageBuyPriceToman = 95_000.0
+            ),
             PortfolioHolding(id = "p2", assetId = "GOLD_18K", quantity = 4.25, note = "", updatedAtMillis = 5678L)
         )
 

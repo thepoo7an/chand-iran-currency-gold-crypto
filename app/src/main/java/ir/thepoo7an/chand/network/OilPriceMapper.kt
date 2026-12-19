@@ -189,9 +189,10 @@ object OilPriceMapper {
                     }
                 } else {
                     val chosen = primaryWithChange ?: quotesWithPct.first()
-                    change24hPct = chosen.change24hPct!!
+                    val resolvedPct = chosen.change24hPct ?: 0.0
+                    change24hPct = resolvedPct
                     change24hUsd = chosen.change24hUsd ?: run {
-                        val prev = priceUsd / (1.0 + change24hPct / 100.0)
+                        val prev = priceUsd / (1.0 + resolvedPct / 100.0)
                         if (prev.isFinite() && prev > 0.0) priceUsd - prev else null
                     }
                 }

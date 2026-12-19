@@ -525,23 +525,41 @@ class MarketRepository(
         return PriceAlertNotifier.postTestNotification(context, prefs)
     }
 
+    suspend fun setAlertQuietHours(enabled: Boolean, startHour: Int, endHour: Int) {
+        prefsRepo.setAlertQuietHours(enabled, startHour, endHour)
+    }
+
+    suspend fun setAlertsSnoozedUntil(untilMillis: Long) {
+        prefsRepo.setAlertsSnoozedUntil(untilMillis)
+    }
+
     private suspend fun evaluateAndNotifyAlerts(assets: List<MarketAsset>) {
         val alerts = runCatching { prefsRepo.getPriceAlerts() }.getOrDefault(emptyList())
         if (alerts.none { it.isEnabled }) return
-        val outcome = PriceAlertEvaluator.evaluate(alerts, assets, clockMillis())
+        val nowMillis = clockMillis()
+        val outcome = PriceAlertEvaluator.evaluate(alerts, assets, nowMillis)
         if (outcome.updatedAlerts != alerts) {
             prefsRepo.savePriceAlerts(outcome.updatedAlerts)
         }
         if (outcome.triggeredMatches.isNotEmpty()) {
             val prefs = prefsRepo.getPreferences()
-            val assetsById = assets.associateBy { it.id }
-            outcome.triggeredMatches.forEach { match ->
-                PriceAlertNotifier.postAlertNotification(
-                    context = context,
-                    match = match,
-                    asset = assetsById[match.alert.assetId],
-                    prefs = prefs
-                )
+            val suppressed = ir.thepoo7an.chand.alerts.AlertQuietHours.shouldSuppressNotification(
+                nowMillis = nowMillis,
+                quietHoursEnabled = prefs.alertQuietHoursEnabled,
+                startHour = prefs.alertQuietStartHour,
+                endHour = prefs.alertQuietEndHour,
+                snoozedUntilMillis = prefs.alertsSnoozedUntilMillis
+            )
+            if (!suppressed) {
+                val assetsById = assets.associateBy { it.id }
+                outcome.triggeredMatches.forEach { match ->
+                    PriceAlertNotifier.postAlertNotification(
+                        context = context,
+                        match = match,
+                        asset = assetsById[match.alert.assetId],
+                        prefs = prefs
+                    )
+                }
             }
         }
     }
