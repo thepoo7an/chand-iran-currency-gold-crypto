@@ -131,18 +131,26 @@ class WidgetSparklineReuseTest {
         memo.seed(LiveExtrasMemo.sparklineKey(3, "BTC"), listOf(1.0), ttlMillis = -5L)
         var fetches = 0
 
-        repeat(2) {
-            memo.getOrFetch<List<Double>>(
-                key = LiveExtrasMemo.sparklineKey(3, "USDT"),
-                ttlMillis = LiveExtrasMemo.SPARKLINE_TTL_MILLIS,
-                isEmpty = { it.isEmpty() }
-            ) {
-                fetches++
-                listOf(9.0)
-            }
+        val usdt = memo.getOrFetch<List<Double>>(
+            key = LiveExtrasMemo.sparklineKey(3, "USDT"),
+            ttlMillis = LiveExtrasMemo.SPARKLINE_TTL_MILLIS,
+            isEmpty = { it.isEmpty() }
+        ) {
+            fetches++
+            listOf(9.0)
+        }
+        val btc = memo.getOrFetch<List<Double>>(
+            key = LiveExtrasMemo.sparklineKey(3, "BTC"),
+            ttlMillis = LiveExtrasMemo.SPARKLINE_TTL_MILLIS,
+            isEmpty = { it.isEmpty() }
+        ) {
+            fetches++
+            listOf(8.0)
         }
 
-        assertEquals("nothing was seeded, so both reads fetched", 2, fetches)
+        assertEquals("a refused seed must never answer for the key", listOf(9.0), usdt)
+        assertEquals(listOf(8.0), btc)
+        assertEquals("both keys had to be fetched", 2, fetches)
     }
 
     @Test
