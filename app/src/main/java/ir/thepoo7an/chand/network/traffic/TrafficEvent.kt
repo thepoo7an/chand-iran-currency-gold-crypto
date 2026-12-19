@@ -40,7 +40,17 @@ enum class TrafficCounter {
      * only ever be 0 on that path. This counter is where that activity shows up instead, so a report can tell
      * "the release lookup was redirected" from "it was not" without guessing from URLs.
      */
-    UPDATE_REDIRECT_HOP
+    UPDATE_REDIRECT_HOP,
+
+    /**
+     * A request skipped because the **connection** was already known to be down in this refresh cycle.
+     *
+     * The provider was never contacted: several other providers had just failed at DNS in the same cycle and
+     * nothing had succeeded (see `ProviderHealthRegistry.isNetworkDownThisCycle`). Before this counter existed
+     * those requests were not skipped at all - each one spent its whole attempt ladder during the minutes when
+     * the device had no usable DNS.
+     */
+    NETWORK_DOWN_SKIPPED
 }
 
 /**

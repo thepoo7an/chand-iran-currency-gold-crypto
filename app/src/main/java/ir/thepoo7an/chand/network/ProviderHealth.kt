@@ -117,6 +117,18 @@ class ProviderSuppressedException(
     val url: String
 ) : IOException("Provider '$providerId' is cooling down until $cooldownUntilMillis ($url)")
 
+/**
+ * Thrown (as a [NetworkOutcome.Failure] cause) when a request is skipped because the **connection**, not the
+ * provider, was already known to be down in this cycle.
+ *
+ * It is not a network error either: the request was never sent, so it must not cost the provider a strike, a
+ * cooldown or a new `lastFailureAtMillis` (see [ProviderHealthRegistry.isNetworkDownThisCycle]).
+ */
+class NetworkDownException(
+    val providerId: String,
+    val url: String
+) : IOException("Network appears to be down in this cycle; '$providerId' was not contacted ($url)")
+
 /** The single place that decides how long a provider is left alone. */
 object ProviderCooldownPolicy {
 
@@ -231,6 +243,8 @@ object ProviderCooldownPolicy {
 
     fun kindForThrowable(cause: Throwable): ProviderFailureKind = when {
         cause is ProviderSuppressedException -> ProviderFailureKind.UNKNOWN
+        // Skipped because the connection was down, not the provider: no verdict about this provider at all.
+        cause is NetworkDownException -> ProviderFailureKind.UNKNOWN
         // A connect timeout means nothing answered at the TCP/TLS layer - the shape of filtering, not of a
         // slow provider. A read timeout is a provider that accepted the connection and then stalled.
         cause is SocketTimeoutException ->
@@ -272,6 +286,19 @@ class ProviderHealthRegistry(
 
     @Volatile
     private var lastManualGrantAtMillis: Long = Long.MIN_VALUE / 2
+
+    /**
+     * Whether this cycle already looks like a dead connection rather than a provider outage: at least
+     * [NETWORK_DOWN_DNS_FAILURES] *different* providers failed at DNS and nothing has succeeded since.
+     *
+     * Why in-cycle and not a timer: the app already starts and ends a cycle around every refresh
+     * ([beginCycle]/[finishCycle]), so a manual refresh clears the verdict by construction and no window has to
+     * be tuned or persisted. Three distinct providers is the point where the report's bad minutes all sat
+     * (four of the six affected minutes hit all three exchanges at once); the whole point is to spend the rest
+     * of *that* cycle on the cache instead of on attempt ladders that cannot succeed.
+     */
+    fun isNetworkDownThisCycle(): Boolean =
+        successesThisCycle.isEmpty() && dnsFailuresThisCycle.size >= NETWORK_DOWN_DNS_FAILURES
 
     fun record(providerId: String): ProviderHealthRecord =
         records[providerId] ?: ProviderHealthRecord(providerId = providerId)
@@ -521,6 +548,20 @@ class ProviderHealthRegistry(
         records.clear()
         manualAttempts.clear()
         lastManualGrantAtMillis = Long.MIN_VALUE / 2
+        beginCycle()
+    }
+
+    companion object {
+        /**
+         * How many *different* providers must fail at DNS in one cycle, with nothing succeeding, before the
+         * cycle is treated as "the connection is down" rather than "these providers are down".
+         *
+         * Three, not one: a single DNS failure is a provider (or one bad lookup), and the app must never stop
+         * asking the others because of it. The 65-hour report's bad minutes have exactly this shape - four of
+         * the six minutes with instant failures hit all three exchanges at once, and in four of them nothing
+         * succeeded at all.
+         */
+        const val NETWORK_DOWN_DNS_FAILURES: Int = 3
     }
 }
 

@@ -1,7 +1,9 @@
 package ir.thepoo7an.chand.network
 
 import ir.thepoo7an.chand.network.traffic.DecodedBodyCountingInterceptor
+import ir.thepoo7an.chand.network.traffic.NetworkTrafficRecorder
 import ir.thepoo7an.chand.network.traffic.NetworkTrafficTags
+import ir.thepoo7an.chand.network.traffic.TrafficCounter
 import ir.thepoo7an.chand.network.traffic.TrafficEventListenerFactory
 import ir.thepoo7an.chand.network.traffic.TrafficOperationElement
 import ir.thepoo7an.chand.network.traffic.TrafficOriginElement
@@ -279,6 +281,15 @@ object NetworkConfig {
         val attempts = (maxAttempts ?: profile.defaultMaxAttempts).coerceAtLeast(1)
         val profiledClient = clientFor(profile, client)
 
+        // The connection, not this provider: earlier in this same cycle several different providers already
+        // failed at DNS and nothing has succeeded since. Asking the next one only spends another attempt
+        // ladder while the resolver is refusing. The provider's own health is left untouched (see the
+        // `NetworkDownException` branch below), and the next cycle - a manual refresh starts one - tries again.
+        if (providerId != null && health != null && health.isNetworkDownThisCycle()) {
+            NetworkTrafficRecorder.count(TrafficCounter.NETWORK_DOWN_SKIPPED, trafficOrigin)
+            return NetworkOutcome.Failure(NetworkDownException(providerId, url), url)
+        }
+
         // A cooling provider is skipped without touching the network. A manual refresh may spend one
         // bypass attempt; a second refusal re-arms the window from that moment.
         if (providerId != null && health != null && health.isCoolingDown(providerId)) {
@@ -296,6 +307,9 @@ object NetworkConfig {
                 var lastHttpError: NetworkOutcome.HttpError? = null
 
                 for (attempt in 1..attempts) {
+                    // Measured per attempt, because the retry decision needs to know whether this failure was
+                    // the resolver answering or a call that actually spent time on the wire.
+                    val attemptStartedAtNanos = System.nanoTime()
                     val attemptOutcome = try {
                         // The provider and the attempt travel on the request: an EventListener runs on
                         // OkHttp's thread and cannot read the caller's coroutine context.
@@ -326,11 +340,17 @@ object NetworkConfig {
                                 return@execute attemptOutcome
                             }
                             lastError = attemptOutcome.cause
-                            // A foreign host that could not be reached at all is filtered more often than
-                            // flaky: a second attempt would only double the wait (IranFirstPolicy).
-                            if (!IranFirstPolicy.shouldRetryNetworkFailure(hostOf(url), attemptOutcome.cause)) {
-                                return@execute attemptOutcome
-                            }
+                            // A foreign host that could not be reached or that timed out is filtered more
+                            // often than flaky, and an instant DNS answer will not change in 250 ms: both are
+                            // not worth a second attempt (IranFirstPolicy has the reasoning and the data).
+                            val attemptElapsedMillis =
+                                (System.nanoTime() - attemptStartedAtNanos).coerceAtLeast(0L) / 1_000_000L
+                            val retryable = IranFirstPolicy.shouldRetryNetworkFailure(
+                                host = hostOf(url),
+                                cause = attemptOutcome.cause,
+                                elapsedMillis = attemptElapsedMillis
+                            )
+                            if (!retryable) return@execute attemptOutcome
                         }
                     }
 
@@ -368,8 +388,9 @@ object NetworkConfig {
                 }
                 is NetworkOutcome.Failure -> {
                     // A suppressed request was never sent, so it must not overwrite the recorded failure
-                    // (that would keep pushing the cooldown forward forever).
-                    if (result.cause !is ProviderSuppressedException) {
+                    // (that would keep pushing the cooldown forward forever). The same is true of a request
+                    // skipped because the connection, not the provider, was known to be down.
+                    if (result.cause !is ProviderSuppressedException && result.cause !is NetworkDownException) {
                         health.recordFailure(providerId, ProviderCooldownPolicy.kindForThrowable(result.cause))
                         if (result.cause is UnknownHostException) {
                             // The cycle decides whether a pile of DNS failures means the user's connection

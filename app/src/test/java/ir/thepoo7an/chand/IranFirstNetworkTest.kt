@@ -39,6 +39,7 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import java.io.IOException
+import java.io.InterruptedIOException
 import java.net.ConnectException
 import java.net.SocketTimeoutException
 import java.net.UnknownHostException
@@ -132,12 +133,61 @@ class IranFirstNetworkTest {
     }
 
     @Test
-    fun `a foreign host that could not be reached is not retried, a domestic one is`() {
+    fun `a foreign host is not retried when it is unreachable or timed out, a domestic one is`() {
         assertFalse(IranFirstPolicy.shouldRetryNetworkFailure("api.binance.com", ConnectException("refused")))
         assertFalse(IranFirstPolicy.shouldRetryNetworkFailure("api.binance.com", UnknownHostException("x")))
-        assertFalse(IranFirstPolicy.shouldRetryNetworkFailure("api.binance.com", SocketTimeoutException("connect timed out")))
-        assertTrue("a read timeout is not filtering", IranFirstPolicy.shouldRetryNetworkFailure("api.binance.com", SocketTimeoutException("Read timed out")))
+        assertFalse(
+            IranFirstPolicy.shouldRetryNetworkFailure("api.binance.com", SocketTimeoutException("connect timed out"))
+        )
+        // A filtered foreign host does not refuse, it black-holes: a read/TLS-handshake timeout is the same
+        // situation, and the 3 s / 4 s foreign window is already spent when it fires. The old answer here was
+        // "retry", which cost the 1.7.1 field report a three-fold wait on every foreign stall.
+        assertFalse(
+            "a foreign read timeout is a black hole, not a slow server",
+            IranFirstPolicy.shouldRetryNetworkFailure("api.binance.com", SocketTimeoutException("Read timed out"))
+        )
+        assertFalse(
+            "the whole-call timeout is the same verdict",
+            IranFirstPolicy.shouldRetryNetworkFailure(
+                "api.binance.com",
+                InterruptedIOException("timeout")
+            )
+        )
         assertTrue(IranFirstPolicy.shouldRetryNetworkFailure("api.wallex.ir", ConnectException("refused")))
+        assertTrue(
+            "a domestic read timeout may be a slow provider",
+            IranFirstPolicy.shouldRetryNetworkFailure("api.wallex.ir", SocketTimeoutException("Read timed out"))
+        )
+    }
+
+    @Test
+    fun `an instant DNS answer is final on every host, a slow one keeps its retry`() {
+        // 117 failures in the 1.7.1 report ended in <= 10 ms with no status, and 86 retries were spent on them:
+        // the resolver had already answered, and 250 ms later it answers the same way.
+        assertFalse(
+            "domestic, instant DNS: no retry",
+            IranFirstPolicy.shouldRetryNetworkFailure("api.bitpin.ir", UnknownHostException("no host"), 3L)
+        )
+        assertFalse(
+            "foreign, instant DNS: no retry",
+            IranFirstPolicy.shouldRetryNetworkFailure("cdn.jsdelivr.net", UnknownHostException("no host"), 0L)
+        )
+        assertTrue(
+            "a DNS failure that took real time is still worth the profile's retry",
+            IranFirstPolicy.shouldRetryNetworkFailure(
+                "api.bitpin.ir",
+                UnknownHostException("no host"),
+                IranFirstPolicy.INSTANT_DNS_FAILURE_MILLIS + 1
+            )
+        )
+        assertTrue(
+            "an unmeasured DNS failure falls back to the profile's retry instead of guessing",
+            IranFirstPolicy.shouldRetryNetworkFailure("api.bitpin.ir", UnknownHostException("no host"))
+        )
+        assertTrue(
+            "the rule is about DNS only: an instant refused connection is a different situation",
+            IranFirstPolicy.shouldRetryNetworkFailure("api.bitpin.ir", ConnectException("refused"), 2L)
+        )
     }
 
     private fun refusingClient(attempts: AtomicInteger): OkHttpClient = NetworkConfig.sharedClient.newBuilder()
@@ -167,6 +217,55 @@ class IranFirstNetworkTest {
         assertTrue(d is NetworkOutcome.Failure)
         assertEquals("foreign: one attempt", 1, foreign.get())
         assertEquals("domestic: the profile's retry", NetworkConfig.RequestProfile.FAST_QUOTE.defaultMaxAttempts, domestic.get())
+    }
+
+    @Test
+    fun `a foreign read timeout costs one attempt, end to end`() = runBlocking {
+        // The policy function is pinned above; this proves the retry loop actually asks it with the measured
+        // attempt time, through the real transport.
+        val attempts = AtomicInteger(0)
+        val stallingClient = NetworkConfig.sharedClient.newBuilder()
+            .addInterceptor(
+                Interceptor {
+                    attempts.incrementAndGet()
+                    Thread.sleep(300)
+                    throw SocketTimeoutException("Read timed out")
+                }
+            )
+            .build()
+
+        val outcome = NetworkConfig.executeGetWithRetry(
+            client = stallingClient,
+            url = "https://cdn.jsdelivr.net/npm/@fawazahmed0/currency-api@latest/v1/currencies/usd.min.json",
+            profile = NetworkConfig.RequestProfile.FAST_QUOTE
+        )
+
+        assertTrue(outcome is NetworkOutcome.Failure)
+        assertEquals("one attempt for a foreign timeout", 1, attempts.get())
+    }
+
+    @Test
+    fun `an instant DNS failure on a domestic host costs one attempt, end to end`() = runBlocking {
+        // The unit test above pins the rule; this proves the retry loop measures the attempt and hands the
+        // number to the policy, instead of asking a function that cannot see it.
+        val attempts = AtomicInteger(0)
+        val dnsClient = NetworkConfig.sharedClient.newBuilder()
+            .addInterceptor(
+                Interceptor {
+                    attempts.incrementAndGet()
+                    throw UnknownHostException("api.bitpin.ir")
+                }
+            )
+            .build()
+
+        val outcome = NetworkConfig.executeGetWithRetry(
+            client = dnsClient,
+            url = "https://api.bitpin.ir/api/v1/mkt/tickers/",
+            profile = NetworkConfig.RequestProfile.FAST_QUOTE
+        )
+
+        assertTrue(outcome is NetworkOutcome.Failure)
+        assertEquals("one attempt for an instant DNS answer", 1, attempts.get())
     }
 
     @Test
