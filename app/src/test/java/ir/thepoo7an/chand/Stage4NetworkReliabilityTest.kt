@@ -89,6 +89,25 @@ class Stage4NetworkReliabilityTest {
     }
 
     @Test
+    fun `the retry wait keeps the ladder and spreads it over no more than half of itself`() {
+        // The pure ladder stays pinned; only the sleep that follows it is spread.
+        assertEquals(250L, NetworkConfig.jitteredBackoffMillis(1, 250L, 2_000L) { 0.0 })
+        assertEquals(375L, NetworkConfig.jitteredBackoffMillis(1, 250L, 2_000L) { 1.0 })
+        assertEquals(750L, NetworkConfig.jitteredBackoffMillis(2, 250L, 2_000L) { 1.0 })
+        assertEquals(3_000L, NetworkConfig.jitteredBackoffMillis(4, 250L, 2_000L) { 1.0 })
+        assertEquals(3_000L, NetworkConfig.jitteredBackoffMillis(10, 250L, 2_000L) { 1.0 })
+        assertEquals(0L, NetworkConfig.jitteredBackoffMillis(0, 250L, 2_000L) { 1.0 })
+
+        val random = java.util.Random(7L)
+        val samples = (1..500).map {
+            NetworkConfig.jitteredBackoffMillis(3, 250L, 2_000L) { random.nextDouble() }
+        }
+        assertEquals("never below the pinned value", 1_000L, samples.minOrNull())
+        assertTrue("never above 1.5x of it", (samples.maxOrNull() ?: Long.MAX_VALUE) <= 1_500L)
+        assertTrue("the waits actually differ, or the herd is back", samples.toSet().size > 50)
+    }
+
+    @Test
     fun `executeGetWithRetry retries transient 5xx 408 and IOException then succeeds`() = runBlocking {
         val attempts = AtomicInteger(0)
         val client = interceptorClient { req ->

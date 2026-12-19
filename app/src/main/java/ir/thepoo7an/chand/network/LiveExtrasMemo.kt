@@ -22,7 +22,9 @@ import java.util.concurrent.ConcurrentHashMap
  * - a cancelled call is not remembered at all.
  *
  * The memo lives in memory only (one per [MarketRemoteDataSource]); a new process starts empty, which is why
- * the row sparklines are also rebuilt from the persisted on-device samples (see `PriceSampleStore`).
+ * the row sparklines are also rebuilt from the persisted on-device samples (see `PriceSampleStore`). The one
+ * caller that always starts a new process - the 15-minute widget sync - therefore [seed]s its memo from the
+ * snapshot it just loaded instead of paying for the same three 24h series again.
  */
 class LiveExtrasMemo(private val clock: () -> Long = { System.currentTimeMillis() }) {
 
@@ -80,6 +82,24 @@ class LiveExtrasMemo(private val clock: () -> Long = { System.currentTimeMillis(
         return value
     }
 
+    /**
+     * Remembers [value] for [ttlMillis] **without fetching it**, so a fresh process can be handed what the
+     * persisted snapshot already contains.
+     *
+     * This is the widget's case: the sync runs in a new process every 15 minutes, so its memo is born empty and
+     * every sparkline is a miss - 159 misses and zero hits in the 65-hour report, which is the whole reason the
+     * widget path kept re-fetching three 24h series it was already storing in the snapshot. Seeding counts as a
+     * hit because memory really did serve it; the source of that value is the snapshot, never a fabricated one.
+     *
+     * The value is also written to the last-good slot, so the existing rule still holds: an empty fetch later in
+     * the same process cannot replace a good series with nothing.
+     */
+    fun seed(key: String, value: Any?, ttlMillis: Long) {
+        if (ttlMillis <= 0L) return
+        entries[key] = Entry(value, clock(), ttlMillis)
+        lastGood[key] = Entry(value, clock(), KEEP_LAST_GOOD_MILLIS)
+    }
+
     fun clear() {
         entries.clear()
         lastGood.clear()
@@ -91,6 +111,14 @@ class LiveExtrasMemo(private val clock: () -> Long = { System.currentTimeMillis(
     companion object {
         /** Hourly 24h sparklines. */
         const val SPARKLINE_TTL_MILLIS: Long = 5L * 60L * 1000L
+
+        /**
+         * The key [MarketRemoteDataSource] remembers the [symbol] sparkline under for [configVersion].
+         *
+         * One function instead of the string being built in two places: the widget seeds a memo keyed exactly
+         * like this, and a prefix that drifts would turn every seeded "hit" back into a network fetch.
+         */
+        fun sparklineKey(configVersion: Int, symbol: String): String = "cfg$configVersion|spark-$symbol"
 
         /** How long the last non-empty sparkline/table stays usable while fresh fetches come back empty. */
         const val KEEP_LAST_GOOD_MILLIS: Long = 6L * 60L * 60L * 1000L

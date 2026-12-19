@@ -231,10 +231,45 @@ object NetworkConfig {
     }
 
     /**
+     * The wait before a retry: [computeBackoffMillis] plus up to [BACKOFF_JITTER_FRACTION] of its own length.
+     *
+     * Why (65-hour 1.7.1 report): the ladder was 250/500/1000/2000 ms for every caller, so the requests a
+     * single refresh fires in parallel - nine providers, plus the sparkline fan-out - retried in lockstep and
+     * came back at the provider in one burst. The report has 117 failures that failed within 10 ms and 86 of
+     * them burned a retry; three of those minutes had no host succeed at all. Spreading the ladder over
+     * [base, base + 50%] keeps the same ceiling (a retry never waits longer than 1.5x what it used to) while
+     * turning one herd into a spread.
+     *
+     * Only the *sleep* is jittered: attempt count, retry eligibility and the give-up rules are unchanged, and
+     * [computeBackoffMillis] stays pure so its rounded values remain pinned by tests. [random] is injectable
+     * for exactly that reason.
+     */
+    fun jitteredBackoffMillis(
+        attemptNumber: Int,
+        baseDelayMillis: Long = DEFAULT_RETRY_BASE_DELAY_MS,
+        maxDelayMillis: Long = DEFAULT_RETRY_MAX_DELAY_MS,
+        random: () -> Double = { kotlin.random.Random.nextDouble() }
+    ): Long {
+        val base = computeBackoffMillis(attemptNumber, baseDelayMillis, maxDelayMillis)
+        if (base <= 0L) return 0L
+        val spread = (base * BACKOFF_JITTER_FRACTION).toLong()
+        if (spread <= 0L) return base
+        val offset = (random().coerceIn(0.0, 1.0) * spread.toDouble()).toLong()
+        return base + offset
+    }
+
+    /**
      * 429 is deliberately not retryable: the provider asked us to slow down, so hammering it again within
      * the same call only extends the limit. The tracked pipeline records it as
      * [ProviderFailureKind.RATE_LIMITED] and honours its `Retry-After` as a cooldown instead.
      */
+    /**
+     * How much of the computed backoff may be added as jitter: half of it, so the longest possible wait is
+     * 1.5x the pinned value (3 s for the 2 s cap in the history profile) and no call can time out because of
+     * the spread alone.
+     */
+    private const val BACKOFF_JITTER_FRACTION = 0.5
+
     fun isRetryableHttpCode(code: Int): Boolean =
         code in 500..599 || code == 408
 
@@ -355,7 +390,7 @@ object NetworkConfig {
                     }
 
                     if (attempt < attempts) {
-                        val backoffMs = computeBackoffMillis(attempt, baseDelayMillis, maxDelayMillis)
+                        val backoffMs = jitteredBackoffMillis(attempt, baseDelayMillis, maxDelayMillis)
                         if (backoffMs > 0L) delay(backoffMs)
                     }
                 }
@@ -518,7 +553,7 @@ object NetworkConfig {
                 if (attempt >= totalAttempts || !shouldRetry(t)) {
                     throw t
                 }
-                val backoffMs = computeBackoffMillis(attempt, baseDelayMillis, maxDelayMillis)
+                val backoffMs = jitteredBackoffMillis(attempt, baseDelayMillis, maxDelayMillis)
                 if (backoffMs > 0L) delay(backoffMs)
             }
         }

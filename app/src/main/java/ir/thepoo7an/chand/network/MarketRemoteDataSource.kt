@@ -41,14 +41,20 @@ class MarketRemoteDataSource(
      * that no Iranian exchange lists, and the live **Brent** benchmark in USD per barrel. One request serves
      * both: the coins live and as a daily archive, Brent live only.
      */
-    private val tgjuApi: TgjuMarketService = TgjuMarketService(client, health = health)
+    private val tgjuApi: TgjuMarketService = TgjuMarketService(client, health = health),
+    /**
+     * Coalesces identical in-flight refreshes **across instances**: the widget sync builds its own data source
+     * every 15 minutes, and without a shared default it could never join a foreground refresh (and neither
+     * could two screens). See [ProcessScopedRefreshDedupers] for why that is safe.
+     */
+    private val liveMarketDeduplicator: InFlightRequestDeduplicator<String, RemoteFetchResult> =
+        ProcessScopedRefreshDedupers.liveMarket,
+    private val assetHistoryDeduplicator: InFlightRequestDeduplicator<String, AssetHistoryResult> =
+        ProcessScopedRefreshDedupers.assetHistory
 ) : MarketDataSource {
 
     /** Cross rates for the derived fiats; see [FxCrossRateResolver]. */
     private val fx = FxCrossRateResolver(fxApi)
-
-    private val liveMarketDeduplicator = InFlightRequestDeduplicator<String, RemoteFetchResult>()
-    private val assetHistoryDeduplicator = InFlightRequestDeduplicator<String, AssetHistoryResult>()
 
     private fun isAssetDisabled(id: String, cfg: ir.thepoo7an.chand.model.RemoteAppConfig): Boolean =
         AssetCatalog.isDisabled(id, cfg)
@@ -106,10 +112,9 @@ class MarketRemoteDataSource(
                 val nobitexStatsDeferred = asyncWithinBudget { nobitexApi.fetchMarketStats() }
                 // Slow-moving inputs are remembered between refreshes (LiveExtrasMemo): a 15-30 s foreground
                 // refresh then waits only for the quotes. An empty answer never replaces the last good series.
-                val memoPrefix = "cfg${liveConfig.configVersion}|"
                 val usdtSparkDeferred = asyncWithinBudget {
-                    extrasMemo.getOrFetch<List<AssetHistoryPoint>>(
-                        key = "${memoPrefix}spark-USDT",
+                    extrasMemo.getOrFetch<List<Double>>(
+                        key = LiveExtrasMemo.sparklineKey(liveConfig.configVersion, "USDT"),
                         ttlMillis = LiveExtrasMemo.SPARKLINE_TTL_MILLIS,
                         keepLastGoodMillis = LiveExtrasMemo.KEEP_LAST_GOOD_MILLIS,
                         isEmpty = { it.isEmpty() }
@@ -117,11 +122,12 @@ class MarketRemoteDataSource(
                         fetchWallexUdfHistory("USDTTMN", TimeRange.H24, from24hSec, nowSec, AssetCategory.CRYPTO)
                             .ifEmpty { bitpinApi.fetchCandles("USDT_IRT", TimeRange.H24, from24hSec, nowSec, AssetCategory.CRYPTO) }
                             .ifEmpty { fetchNobitexUdf("USDTIRT", TimeRange.H24, from24hSec, nowSec, AssetCategory.CRYPTO) }
+                            .map { it.priceToman }
                     }
                 }
                 val btcSparkDeferred = asyncWithinBudget {
-                    extrasMemo.getOrFetch<List<AssetHistoryPoint>>(
-                        key = "${memoPrefix}spark-BTC",
+                    extrasMemo.getOrFetch<List<Double>>(
+                        key = LiveExtrasMemo.sparklineKey(liveConfig.configVersion, "BTC"),
                         ttlMillis = LiveExtrasMemo.SPARKLINE_TTL_MILLIS,
                         keepLastGoodMillis = LiveExtrasMemo.KEEP_LAST_GOOD_MILLIS,
                         isEmpty = { it.isEmpty() }
@@ -129,11 +135,12 @@ class MarketRemoteDataSource(
                         fetchWallexUdfHistory("BTCTMN", TimeRange.H24, from24hSec, nowSec, AssetCategory.CRYPTO)
                             .ifEmpty { bitpinApi.fetchCandles("BTC_IRT", TimeRange.H24, from24hSec, nowSec, AssetCategory.CRYPTO) }
                             .ifEmpty { fetchNobitexUdf("BTCIRT", TimeRange.H24, from24hSec, nowSec, AssetCategory.CRYPTO) }
+                            .map { it.priceToman }
                     }
                 }
                 val ethSparkDeferred = asyncWithinBudget {
-                    extrasMemo.getOrFetch<List<AssetHistoryPoint>>(
-                        key = "${memoPrefix}spark-ETH",
+                    extrasMemo.getOrFetch<List<Double>>(
+                        key = LiveExtrasMemo.sparklineKey(liveConfig.configVersion, "ETH"),
                         ttlMillis = LiveExtrasMemo.SPARKLINE_TTL_MILLIS,
                         keepLastGoodMillis = LiveExtrasMemo.KEEP_LAST_GOOD_MILLIS,
                         isEmpty = { it.isEmpty() }
@@ -141,6 +148,7 @@ class MarketRemoteDataSource(
                         fetchWallexUdfHistory("ETHTMN", TimeRange.H24, from24hSec, nowSec, AssetCategory.CRYPTO)
                             .ifEmpty { bitpinApi.fetchCandles("ETH_IRT", TimeRange.H24, from24hSec, nowSec, AssetCategory.CRYPTO) }
                             .ifEmpty { fetchNobitexUdf("ETHIRT", TimeRange.H24, from24hSec, nowSec, AssetCategory.CRYPTO) }
+                            .map { it.priceToman }
                     }
                 }
                 // Prices first: every quote source gets until the quotes deadline, and the sparkline/history
@@ -160,9 +168,9 @@ class MarketRemoteDataSource(
                 )
                 val tgjuCoins = tgjuBoard.coins
                 val nobitexUsdt: Pair<Double, Long>? = nobitexUsdtFromStats(nobitexStats)
-                val usdtSpark = usdtSparkDeferred.awaitBy(extrasDeadlineNanos, emptyList(), "USDT sparkline").map { it.priceToman }
-                val btcSpark = btcSparkDeferred.awaitBy(extrasDeadlineNanos, emptyList(), "BTC sparkline").map { it.priceToman }
-                val ethSpark = ethSparkDeferred.awaitBy(extrasDeadlineNanos, emptyList(), "ETH sparkline").map { it.priceToman }
+                val usdtSpark = usdtSparkDeferred.awaitBy(extrasDeadlineNanos, emptyList(), "USDT sparkline")
+                val btcSpark = btcSparkDeferred.awaitBy(extrasDeadlineNanos, emptyList(), "BTC sparkline")
+                val ethSpark = ethSparkDeferred.awaitBy(extrasDeadlineNanos, emptyList(), "ETH sparkline")
                 // A cross-rate fetch that misses the budget falls back to the table already known (memo/snapshot).
                 val fxTable = fxDeferred.awaitBy(extrasDeadlineNanos, knownFx, "FX cross rates")
 
