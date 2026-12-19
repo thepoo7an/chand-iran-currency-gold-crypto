@@ -67,6 +67,20 @@ may supply a price changed, and no timeout was shortened.
    nothing (no strike, no window, no failure timestamp). The verdict dies with the cycle (`beginCycle`), so a
    manual refresh always really tries, and it is gated on `providerId != null` - the release lookup and the
    live-config fetch are never suppressed.
+4. **The wait before a retry is spread, not fixed.** The ladder is still 250 / 500 / 1000 / 2000 ms, but up to
+   half of each step is added as jitter (`NetworkConfig.jitteredBackoffMillis`), so a retry waits between that
+   value and 1.5x it. One refresh fires nine provider calls in parallel; with a fixed ladder they all slept the
+   same 250 ms and came back at the providers in one burst - exactly the pattern behind the 86 instant failures
+   that burned a retry. Nothing else about retrying changed: attempt count, retry eligibility and the give-up
+   rules are the same, and `computeBackoffMillis` is still pure and pinned by tests.
+5. **Two refreshes in one process can join each other again.** The in-flight deduplicators of the live market
+   and of chart history used to be fields of `MarketRemoteDataSource`, and the widget sync builds a new data
+   source every 15 minutes - so a widget refresh could never join the foreground refresh that was already
+   asking the same providers for the same thing. The ledger shows 1076 leaders against 122 waiters, and 190 of
+   the 269 Wallex UDF calls came from the widget. They are now process-scoped defaults
+   (`ProcessScopedRefreshDedupers`); the keys already carry every input that changes the answer (fallback USD
+   rate, cached-snapshot size, live-config version, asset and range), and an entry lives only while its call is
+   in flight, so sharing removes duplicate *work*, never a fresh read.
 
 ## Coins (owner exception, 2026-11-27)
 

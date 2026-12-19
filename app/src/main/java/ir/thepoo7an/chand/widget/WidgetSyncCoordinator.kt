@@ -16,6 +16,8 @@ import ir.thepoo7an.chand.network.DataSaverMode
 import ir.thepoo7an.chand.network.DataSaverModeHolder
 import ir.thepoo7an.chand.network.DataSaverPolicy
 import ir.thepoo7an.chand.network.InFlightRequestDeduplicator
+import ir.thepoo7an.chand.network.LiveConfigRegistry
+import ir.thepoo7an.chand.network.LiveExtrasMemo
 import ir.thepoo7an.chand.network.MarketRemoteDataSource
 import ir.thepoo7an.chand.network.NetworkAvailability
 import ir.thepoo7an.chand.network.ProviderHealth
@@ -215,10 +217,33 @@ object WidgetSyncCoordinator {
             ProviderHealth.registry.beginCycle()
             NetworkTrafficRecorder.count(TrafficCounter.WIDGET_SYNC_EXECUTED, TrafficOrigin.WIDGET_SYNC)
             try {
-                val remote = MarketRemoteDataSource(health = ProviderHealth.registry)
+                // The live config first: it carries the version the memo keys are derived from, and the
+                // sparkline seeding below has to use exactly the same keys the refresh will ask for.
                 prefsRepo.hydrateLiveConfig()
                 val cached = prefsRepo.loadCachedSnapshot()
                 val cachedById = cached?.assets?.associateBy { it.id }.orEmpty()
+                // This process is new, so the memo starts empty; hand it the 24h sparklines the snapshot we
+                // just loaded already holds, or the cycle pays 1-3 network calls per symbol to redraw them.
+                // See WidgetSparklineSeed for the (deliberately timid) age rule.
+                val extrasMemo = LiveExtrasMemo().apply {
+                    val seeds = WidgetSparklineSeed.plan(cached, System.currentTimeMillis())
+                    for ((symbol, series) in seeds) {
+                        seed(
+                            key = LiveExtrasMemo.sparklineKey(
+                                LiveConfigRegistry.currentConfig().configVersion,
+                                symbol
+                            ),
+                            // The snapshot stores the same shape the mapper consumes (a price series), so
+                            // nothing is converted and no timestamp is invented.
+                            value = series,
+                            ttlMillis = LiveExtrasMemo.SPARKLINE_TTL_MILLIS
+                        )
+                    }
+                }
+                val remote = MarketRemoteDataSource(
+                    health = ProviderHealth.registry,
+                    extrasMemo = extrasMemo
+                )
                 val lastUsd = cachedById["USD"]?.priceToman?.takeIf { it > 1_000.0 }
                 val result = remote.fetchLiveMarket(
                     lastKnownUsdToman = lastUsd,
