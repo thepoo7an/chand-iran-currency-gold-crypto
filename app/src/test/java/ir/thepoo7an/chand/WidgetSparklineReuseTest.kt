@@ -58,7 +58,7 @@ class WidgetSparklineReuseTest {
         )
         var fetches = 0
 
-        val series = memo.getOrFetch(
+        val series = memo.getOrFetch<List<Double>>(
             key = LiveExtrasMemo.sparklineKey(3, "USDT"),
             ttlMillis = LiveExtrasMemo.SPARKLINE_TTL_MILLIS,
             keepLastGoodMillis = LiveExtrasMemo.KEEP_LAST_GOOD_MILLIS,
@@ -88,7 +88,7 @@ class WidgetSparklineReuseTest {
         now[0] += LiveExtrasMemo.SPARKLINE_TTL_MILLIS
         var fetches = 0
 
-        val series = memo.getOrFetch(
+        val series = memo.getOrFetch<List<Double>>(
             key = LiveExtrasMemo.sparklineKey(3, "BTC"),
             ttlMillis = LiveExtrasMemo.SPARKLINE_TTL_MILLIS,
             keepLastGoodMillis = LiveExtrasMemo.KEEP_LAST_GOOD_MILLIS,
@@ -114,7 +114,7 @@ class WidgetSparklineReuseTest {
         // Past the TTL, so the memo has to try the network - and the network comes back empty.
         now[0] += LiveExtrasMemo.SPARKLINE_TTL_MILLIS + 1L
 
-        val series = memo.getOrFetch(
+        val series = memo.getOrFetch<List<Double>>(
             key = LiveExtrasMemo.sparklineKey(3, "ETH"),
             ttlMillis = LiveExtrasMemo.SPARKLINE_TTL_MILLIS,
             keepLastGoodMillis = LiveExtrasMemo.KEEP_LAST_GOOD_MILLIS,
@@ -132,11 +132,14 @@ class WidgetSparklineReuseTest {
         var fetches = 0
 
         repeat(2) {
-            memo.getOrFetch(
+            memo.getOrFetch<List<Double>>(
                 key = LiveExtrasMemo.sparklineKey(3, "USDT"),
                 ttlMillis = LiveExtrasMemo.SPARKLINE_TTL_MILLIS,
                 isEmpty = { it.isEmpty() }
-            ) { fetches++; listOf(9.0) }
+            ) {
+                fetches++
+                listOf(9.0)
+            }
         }
 
         assertEquals("nothing was seeded, so both reads fetched", 2, fetches)
