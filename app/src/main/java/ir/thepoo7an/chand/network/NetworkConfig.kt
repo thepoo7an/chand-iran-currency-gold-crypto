@@ -139,6 +139,14 @@ object NetworkConfig {
 
     private val inFlightGetDeduplicator = InFlightRequestDeduplicator<String, NetworkOutcome<String>>()
 
+    /**
+     * The validators of the payloads this process has already downloaded, so an unchanged table is answered
+     * with a `304` instead of 370 KB again (see [ConditionalGetStore] and the `Wallex /v1/markets` row of the
+     * 1.7.1 report). Process-wide on purpose: a refresh that runs while the last full payload is still fresh
+     * is exactly the caller that can revalidate instead of re-downloading.
+     */
+    val conditionalGetStore: ConditionalGetStore = ConditionalGetStore()
+
     val sharedClient: OkHttpClient by lazy {
         OkHttpClient.Builder()
             .cache(null)
@@ -204,6 +212,9 @@ object NetworkConfig {
 
     /** Host of [url], or `""` when it does not parse. */
     internal fun hostOf(url: String): String = url.toHttpUrlOrNull()?.host.orEmpty()
+
+    /** The status that answers "the payload you hold is still current"; no body, no bytes. */
+    private const val HTTP_NOT_MODIFIED = 304
 
     /** Longest `Age` a cached answer may subtract; a larger value is treated as garbage. */
     private const val MAX_AGE_HEADER_SECONDS = 24L * 3600L
@@ -348,18 +359,42 @@ object NetworkConfig {
                     val attemptOutcome = try {
                         // The provider and the attempt travel on the request: an EventListener runs on
                         // OkHttp's thread and cannot read the caller's coroutine context.
-                        val request = Request.Builder()
+                        val requestBuilder = Request.Builder()
                             .url(url)
                             .tag(
                                 NetworkTrafficTags::class.java,
                                 NetworkTrafficTags(providerId, attempt, trafficOrigin, trafficOperationId)
                             )
-                            .build()
+                        // Only `ETag` (see ConditionalGetStore for why `Last-Modified` is not used): a provider
+                        // that publishes no validator gets a plain request, exactly as before.
+                        conditionalGetStore.validatorFor(url)?.let { etag ->
+                            requestBuilder.header("If-None-Match", etag)
+                        }
+                        val request = requestBuilder.build()
                         executeCallAsync(profiledClient, request, url, detectChallenge = true)
                     } catch (ce: CancellationException) {
                         throw ce
                     } catch (t: Throwable) {
                         return@execute NetworkOutcome.Failure(t, url)
+                    }
+
+                    // `304 Not Modified` is not a failure: it is the provider confirming that the payload we
+                    // already hold - and validated - is still current. Served with its own receive time, so
+                    // nothing on screen gets fresher because a header said so.
+                    if (attemptOutcome is NetworkOutcome.HttpError && attemptOutcome.code == HTTP_NOT_MODIFIED) {
+                        val remembered = conditionalGetStore.remembered(url)
+                        if (remembered != null) {
+                            NetworkTrafficRecorder.count(TrafficCounter.CONDITIONAL_NOT_MODIFIED, trafficOrigin)
+                            return@execute NetworkOutcome.Success(
+                                data = remembered.body,
+                                receivedAtMillis = remembered.receivedAtMillis
+                            )
+                        }
+                        // Nothing left to serve (the entry expired between the header and the answer): drop the
+                        // validator and ask again as a plain request, without spending a backoff on it.
+                        conditionalGetStore.forget(url)
+                        lastHttpError = attemptOutcome
+                        continue
                     }
 
                     when (attemptOutcome) {
@@ -506,14 +541,20 @@ object NetworkConfig {
                             ) {
                                 NetworkOutcome.HttpError(resp.code, url, cloudflareChallenge = true)
                             } else {
-                                NetworkOutcome.Success(
-                                    body,
-                                    receivedAtMillis = responseTimestampMillis(
-                                        dateHeaderMillis = runCatching { resp.headers.getDate("Date")?.time }.getOrNull(),
-                                        ageHeader = resp.header("Age"),
-                                        localReceiveMillis = System.currentTimeMillis()
-                                    )
+                                val receivedAtMillis = responseTimestampMillis(
+                                    dateHeaderMillis = runCatching { resp.headers.getDate("Date")?.time }.getOrNull(),
+                                    ageHeader = resp.header("Age"),
+                                    localReceiveMillis = System.currentTimeMillis()
                                 )
+                                // Remembered only when the provider published a validator, so the next refresh
+                                // of this URL can ask "still current?" instead of downloading the table again.
+                                conditionalGetStore.remember(
+                                    url = url,
+                                    etag = resp.header("ETag"),
+                                    body = body,
+                                    receivedAtMillis = receivedAtMillis
+                                )
+                                NetworkOutcome.Success(body, receivedAtMillis = receivedAtMillis)
                             }
                         } else {
                             NetworkOutcome.HttpError(resp.code, url, retryAfter = resp.header("Retry-After"))
