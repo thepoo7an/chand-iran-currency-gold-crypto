@@ -6,6 +6,7 @@ import androidx.work.WorkerParameters
 import ir.thepoo7an.chand.data.MarketRepository
 import ir.thepoo7an.chand.data.PreferencesRepository
 import ir.thepoo7an.chand.model.DataFreshness
+import ir.thepoo7an.chand.model.PortfolioHolding
 import ir.thepoo7an.chand.network.traffic.NetworkTrafficRecorder
 import ir.thepoo7an.chand.network.traffic.TrafficContext
 import ir.thepoo7an.chand.network.traffic.TrafficCounter
@@ -65,10 +66,16 @@ class PriceAlertWorker(
             }
 
             val nowMillis = System.currentTimeMillis()
+            // Cost basis comes from the portfolio, so a profit/loss alert speaks about the user's own position.
+            // Two lots of the same asset are averaged together: the alert is per asset, not per lot.
+            val averageBuyPrices = runCatching {
+                weightedAverageBuyPrices(prefsRepo.getPortfolioHoldings())
+            }.getOrDefault(emptyMap())
             val outcome = PriceAlertEvaluator.evaluate(
                 alerts = alerts,
                 assets = usableAssets,
-                nowMillis = nowMillis
+                nowMillis = nowMillis,
+                averageBuyPrices = averageBuyPrices
             )
             if (outcome.updatedAlerts != alerts) {
                 runCatching { prefsRepo.savePriceAlerts(outcome.updatedAlerts) }
@@ -97,6 +104,30 @@ class PriceAlertWorker(
                 }
             }
             return Result.success()
+        }
+
+        /**
+         * Average buy price per asset, weighted by quantity, over the holdings that carry a cost basis.
+         * Holdings without a recorded average buy price (or with a non-positive one) are ignored: they cannot
+         * contribute to a profit/loss number that is about to be shown in a notification.
+         */
+        internal fun weightedAverageBuyPrices(holdings: List<PortfolioHolding>): Map<String, Double> {
+            val quantities = HashMap<String, Double>()
+            val costs = HashMap<String, Double>()
+            for (holding in holdings) {
+                val averageBuy = holding.averageBuyPriceToman?.takeIf { it.isFinite() && it > 0.0 } ?: continue
+                val quantity = holding.quantity.takeIf { it.isFinite() && it > 0.0 } ?: continue
+                quantities[holding.assetId] = (quantities[holding.assetId] ?: 0.0) + quantity
+                costs[holding.assetId] = (costs[holding.assetId] ?: 0.0) + quantity * averageBuy
+            }
+            val result = HashMap<String, Double>(quantities.size)
+            for ((assetId, quantity) in quantities) {
+                val cost = costs[assetId] ?: continue
+                if (quantity <= 0.0) continue
+                val average = cost / quantity
+                if (average.isFinite() && average > 0.0) result[assetId] = average
+            }
+            return result
         }
     }
 }

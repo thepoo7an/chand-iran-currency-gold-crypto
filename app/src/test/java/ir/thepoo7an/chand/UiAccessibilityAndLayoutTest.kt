@@ -126,7 +126,7 @@ class UiAccessibilityAndLayoutTest {
                             prefs = AppPreferences(language = AppLanguage.EN, usePersianDigits = false),
                             strings = EnStrings,
                             notificationsEnabledOverride = true,
-                            onSaveSmartAlert = { _, _, ruleType, _, _, _, spreadPct, _ ->
+                            onSaveSmartAlert = { _, _, ruleType, _, _, _, spreadPct, _, _ ->
                                 savedRule = ruleType
                                 savedSpreadPct = spreadPct
                             }
@@ -143,8 +143,8 @@ class UiAccessibilityAndLayoutTest {
 
         composeRule.onNodeWithTag("alert_rule_CHANGE_PERCENT_24H").performClick()
         composeRule.onNodeWithTag("alert_rule_USDT_USD_SPREAD").performClick()
-        composeRule.onNodeWithTag("alert_percent_input").performTextInput("2.5")
-        composeRule.onNodeWithTag("alert_save_button").performClick()
+        composeRule.onNodeWithTag("alert_percent_input").performScrollTo().performTextInput("2.5")
+        composeRule.onNodeWithTag("alert_save_button").performScrollTo().performClick()
         composeRule.waitForIdle()
 
         assertEquals(AlertRuleType.USDT_USD_SPREAD, savedRule)

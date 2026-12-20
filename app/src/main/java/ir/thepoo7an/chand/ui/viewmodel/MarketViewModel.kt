@@ -715,10 +715,11 @@ class MarketViewModel(
         lowerBoundToman: Double? = null,
         changePercentThreshold: Double? = null,
         spreadPercentThreshold: Double? = null,
+        plPercentThreshold: Double? = null,
         isEnabled: Boolean = true
     ) = userActions.upsertPriceAlert(
         existingId, assetId, ruleType, upperBoundToman, lowerBoundToman,
-        changePercentThreshold, spreadPercentThreshold, isEnabled
+        changePercentThreshold, spreadPercentThreshold, plPercentThreshold, isEnabled
     )
 
     fun deletePriceAlert(alertId: String) = userActions.deletePriceAlert(alertId)

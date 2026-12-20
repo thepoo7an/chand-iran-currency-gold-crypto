@@ -186,6 +186,17 @@ object PriceAlertNotifier {
                 val reason = "${smartStrings.spreadReachedNotificationPrefix} ±$thresholdText ($diffTomanText ${strings.tomanUnit})"
                 "${smartStrings.spreadAlertAssetTitle} • $spreadText" to reason
             }
+            AlertRuleType.PROFIT_LOSS_PERCENT -> {
+                val plPct = match.matchedValuePercent ?: 0.0
+                val plText = NumberFormatters.formatPercent(plPct, prefs.usePersianDigits)
+                val threshold = match.alert.plPercentThreshold ?: 0.0
+                val thresholdText = NumberFormatters.formatSignedPercent(threshold, decimals = 1)
+                    .removePrefix("+")
+                    .let { NumberFormatters.applyDigits(it, prefs.usePersianDigits) }
+                val priceText = NumberFormatters.formatToman(match.currentPriceToman, prefs.usePersianDigits)
+                val reason = "${smartStrings.plReachedNotificationPrefix} ±$thresholdText ($priceText ${strings.tomanUnit})"
+                "$assetName ($symbol) • $plText" to reason
+            }
         }
 
         return postNotification(

@@ -91,6 +91,7 @@ fun AlertsScreen(
             lowerToman: Double?,
             changePercent: Double?,
             spreadPercent: Double?,
+            plPercent: Double?,
             isEnabled: Boolean
         ) -> Unit
     )? = null,
@@ -424,7 +425,7 @@ fun AlertsScreen(
             isFa = isFa,
             usePersianDigits = prefs.usePersianDigits,
             strings = strings,
-            onSave = { assetId, ruleType, upper, lower, changePct, spreadPct ->
+            onSave = { assetId, ruleType, upper, lower, changePct, spreadPct, plPct ->
                 val enabled = editingAlert?.isEnabled ?: true
                 if (onSaveSmartAlert != null) {
                     onSaveSmartAlert(
@@ -435,6 +436,7 @@ fun AlertsScreen(
                         lower,
                         changePct,
                         spreadPct,
+                        plPct,
                         enabled
                     )
                 } else if (ruleType == AlertRuleType.PRICE_BOUNDS) {

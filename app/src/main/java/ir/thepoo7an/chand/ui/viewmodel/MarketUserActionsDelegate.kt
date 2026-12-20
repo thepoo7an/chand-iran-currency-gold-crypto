@@ -107,12 +107,14 @@ internal class MarketUserActionsDelegate(
         lowerBoundToman: Double? = null,
         changePercentThreshold: Double? = null,
         spreadPercentThreshold: Double? = null,
+        plPercentThreshold: Double? = null,
         isEnabled: Boolean = true
     ) {
         val cleanUpper = upperBoundToman?.takeIf { it.isFinite() && it > 0.0 }
         val cleanLower = lowerBoundToman?.takeIf { it.isFinite() && it > 0.0 }
         val cleanChangePct = changePercentThreshold?.takeIf { it.isFinite() && it > 0.0 }
         val cleanSpreadPct = spreadPercentThreshold?.takeIf { it.isFinite() && it > 0.0 }
+        val cleanPlPct = plPercentThreshold?.takeIf { it.isFinite() && it > 0.0 }
         val resolvedAssetId = if (ruleType == AlertRuleType.USDT_USD_SPREAD) "USD" else assetId
         val candidate = PriceAlert(
             id = existingId ?: UUID.randomUUID().toString(),
@@ -126,7 +128,8 @@ internal class MarketUserActionsDelegate(
             createdAtMillis = clockMillis(),
             ruleType = ruleType,
             changePercentThreshold = if (ruleType == AlertRuleType.CHANGE_PERCENT_24H) cleanChangePct else null,
-            spreadPercentThreshold = if (ruleType == AlertRuleType.USDT_USD_SPREAD) cleanSpreadPct else null
+            spreadPercentThreshold = if (ruleType == AlertRuleType.USDT_USD_SPREAD) cleanSpreadPct else null,
+            plPercentThreshold = if (ruleType == AlertRuleType.PROFIT_LOSS_PERCENT) cleanPlPct else null
         )
         if (!candidate.hasValidBounds) return
         scope.launch {
