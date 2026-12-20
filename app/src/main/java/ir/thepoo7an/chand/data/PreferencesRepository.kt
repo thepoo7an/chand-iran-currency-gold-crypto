@@ -100,6 +100,7 @@ class PreferencesRepository(
         val ALERT_QUIET_START_HOUR = intPreferencesKey("alert_quiet_start_hour")
         val ALERT_QUIET_END_HOUR = intPreferencesKey("alert_quiet_end_hour")
         val ALERTS_SNOOZED_UNTIL = longPreferencesKey("alerts_snoozed_until_millis")
+        val ALERT_LAST_CHECK_AT = longPreferencesKey("alert_last_check_at_millis")
     }
 
     /**
@@ -147,6 +148,7 @@ class PreferencesRepository(
         val alertQuietStartHour = (prefs[Keys.ALERT_QUIET_START_HOUR] ?: 23).coerceIn(0, 23)
         val alertQuietEndHour = (prefs[Keys.ALERT_QUIET_END_HOUR] ?: 8).coerceIn(0, 23)
         val alertsSnoozedUntilMillis = prefs[Keys.ALERTS_SNOOZED_UNTIL] ?: 0L
+        val alertLastCheckAtMillis = prefs[Keys.ALERT_LAST_CHECK_AT] ?: 0L
 
         AppPreferences(
             themeMode = theme,
@@ -171,7 +173,8 @@ class PreferencesRepository(
             alertQuietHoursEnabled = alertQuietHoursEnabled,
             alertQuietStartHour = alertQuietStartHour,
             alertQuietEndHour = alertQuietEndHour,
-            alertsSnoozedUntilMillis = alertsSnoozedUntilMillis
+            alertsSnoozedUntilMillis = alertsSnoozedUntilMillis,
+            alertLastCheckAtMillis = alertLastCheckAtMillis
         )
     }
 
@@ -544,6 +547,13 @@ class PreferencesRepository(
     suspend fun setAlertsSnoozedUntil(untilMillis: Long) {
         dataStore.edit { prefs ->
             prefs[Keys.ALERTS_SNOOZED_UNTIL] = untilMillis.coerceAtLeast(0L)
+        }
+    }
+
+    /** Records that a background alert check ran with fresh prices, so the screen can show its age. */
+    suspend fun setAlertLastCheckMillis(atMillis: Long) {
+        dataStore.edit { prefs ->
+            prefs[Keys.ALERT_LAST_CHECK_AT] = atMillis.coerceAtLeast(0L)
         }
     }
 }

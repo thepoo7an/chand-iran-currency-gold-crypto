@@ -52,6 +52,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
+import ir.thepoo7an.chand.alerts.AlertCheckRecency
 import ir.thepoo7an.chand.alerts.PriceAlertNotifier
 import ir.thepoo7an.chand.model.AlertRuleType
 import ir.thepoo7an.chand.model.AppLanguage
@@ -59,6 +60,7 @@ import ir.thepoo7an.chand.model.AppPreferences
 import ir.thepoo7an.chand.model.MarketAsset
 import ir.thepoo7an.chand.model.PriceAlert
 import ir.thepoo7an.chand.model.ThemeMode
+import ir.thepoo7an.chand.network.DataSaverMode
 import ir.thepoo7an.chand.ui.components.alerts.PriceAlertCard
 import ir.thepoo7an.chand.ui.components.alerts.PriceAlertEditorSheet
 import ir.thepoo7an.chand.ui.strings.ChandStrings
@@ -214,6 +216,35 @@ fun AlertsScreen(
                         }
                     }
                 }
+            }
+
+            // The interval is a floor, not a promise: say so once, and show how old the newest live check is.
+            val checkRecency = AlertCheckRecency.summarize(
+                nowMillis = System.currentTimeMillis(),
+                lastCheckAtMillis = prefs.alertLastCheckAtMillis,
+                isFa = isFa,
+                dataSaverMayStretch = prefs.dataSaverMode != DataSaverMode.OFF
+            )
+            Text(
+                text = checkRecency.disclosure,
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(bottom = 4.dp)
+                    .testTag("alerts_latency_disclosure")
+            )
+            checkRecency.lastCheckLabel?.let { lastCheck ->
+                Text(
+                    text = lastCheck,
+                    style = MaterialTheme.typography.labelSmall,
+                    fontWeight = FontWeight.SemiBold,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(bottom = 4.dp)
+                        .testTag("alerts_last_check")
+                )
             }
 
             if (onUpdateQuietHours != null && onSnoozeAlertsFor != null) {
