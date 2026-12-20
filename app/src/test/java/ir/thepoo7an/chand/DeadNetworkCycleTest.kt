@@ -68,6 +68,12 @@ class DeadNetworkCycleTest {
         counters.clear()
     }
 
+    /**
+     * A loopback port that was bound and then released, so connecting to it is refused instantly and locally.
+     * The failure is a real `ConnectException` from the socket layer, not a mock or a fake DNS name.
+     */
+    private fun closedLocalPort(): Int = java.net.ServerSocket(0).use { it.localPort }
+
     /** A host that cannot resolve, so the failure is a real [UnknownHostException] and not a mock. */
     private fun unresolvable(index: Int) = "https://host-$index.invalid/v1/markets"
 
@@ -127,6 +133,42 @@ class DeadNetworkCycleTest {
         assertEquals(0L, record.lastFailureAtMillis)
         assertEquals(0, record.consecutiveUnreachable)
         assertEquals(0L, record.cooldownUntilMillis)
+    }
+
+    @Test
+    fun `three refused sockets arm the same verdict as three DNS failures`() = runBlocking {
+        // The 1.7.2 gap: a network that still answers DNS and then resets or refuses every connection (a
+        // captive portal, a broken VPN, an operator-side RST) failed every provider and was still reported as
+        // "the exchanges did not answer", because only UnknownHostException was counted.
+        val registry = ProviderHealthRegistry()
+        registry.beginCycle()
+        val port = closedLocalPort()
+        for (providerId in listOf(ProviderHealth.WALLEX, ProviderHealth.BITPIN, ProviderHealth.NOBITEX)) {
+            val outcome = NetworkConfig.executeGetWithRetry(
+                url = "http://127.0.0.1:$port/v1/markets",
+                maxAttempts = 2,
+                providerId = providerId,
+                health = registry
+            )
+            assertTrue("a refused socket must fail ($providerId)", outcome is NetworkOutcome.Failure)
+            assertTrue(
+                "and it must look like the connection, not the provider ($providerId)",
+                ProviderHealthRegistry.isConnectionLevelFailure((outcome as NetworkOutcome.Failure).cause)
+            )
+        }
+        assertTrue("nothing succeeded and three providers were refused", registry.isNetworkDownThisCycle())
+
+        server.enqueue(MockResponse().setResponseCode(200).setBody("{}"))
+        val skipped = NetworkConfig.executeGetWithRetry(
+            url = server.url("/market/stats").toString(),
+            maxAttempts = 1,
+            providerId = ProviderHealth.TGJU,
+            health = registry
+        )
+
+        assertTrue(skipped is NetworkOutcome.Failure)
+        assertTrue((skipped as NetworkOutcome.Failure).cause is NetworkDownException)
+        assertEquals("a skip is not a request", 0, server.requestCount)
     }
 
     @Test

@@ -20,7 +20,6 @@ import okhttp3.Request
 import okhttp3.Response
 import retrofit2.HttpException
 import java.io.IOException
-import java.net.UnknownHostException
 import java.util.concurrent.TimeUnit
 import kotlin.coroutines.resume
 
@@ -462,10 +461,11 @@ object NetworkConfig {
                     // skipped because the connection, not the provider, was known to be down.
                     if (result.cause !is ProviderSuppressedException && result.cause !is NetworkDownException) {
                         health.recordFailure(providerId, ProviderCooldownPolicy.kindForThrowable(result.cause))
-                        if (result.cause is UnknownHostException) {
-                            // The cycle decides whether a pile of DNS failures means the user's connection
-                            // is down; a single one is just unreachable.
-                            health.recordDnsFailure(providerId)
+                        if (ProviderHealthRegistry.isConnectionLevelFailure(result.cause)) {
+                            // The cycle decides whether a pile of connection-level failures (no DNS answer, a
+                            // refused or reset socket, a TLS handshake that never completed) means the user's
+                            // connection is down; a single one is just unreachable.
+                            health.recordConnectionFailure(providerId)
                         }
                     }
                 }
