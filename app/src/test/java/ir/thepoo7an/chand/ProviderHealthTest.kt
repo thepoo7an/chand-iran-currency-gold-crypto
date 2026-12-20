@@ -20,8 +20,11 @@ import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.net.ConnectException
+import java.net.SocketException
 import java.net.SocketTimeoutException
 import java.net.UnknownHostException
+import javax.net.ssl.SSLHandshakeException
 import java.util.concurrent.atomic.AtomicInteger
 
 /**
@@ -296,12 +299,12 @@ class ProviderHealthTest {
     }
 
     @Test
-    fun `every provider failing at DNS level with nothing succeeding means the cycle is OFFLINE`() {
+    fun `every provider failing at connection level with nothing succeeding means the cycle is OFFLINE`() {
         registry.beginCycle()
         registry.recordFailure(provider, ProviderFailureKind.UNREACHABLE, now)
-        registry.recordDnsFailure(provider)
+        registry.recordConnectionFailure(provider)
         registry.recordFailure("Second", ProviderFailureKind.UNREACHABLE, now)
-        registry.recordDnsFailure("Second")
+        registry.recordConnectionFailure("Second")
 
         registry.finishCycle(deviceOnline = true)
 
@@ -310,17 +313,50 @@ class ProviderHealthTest {
     }
 
     @Test
-    fun `a mix of unreachable reasons keeps them UNREACHABLE even without a success`() {
+    fun `a failure that says nothing about the connection keeps the cycle UNREACHABLE`() {
         registry.beginCycle()
         registry.recordFailure(provider, ProviderFailureKind.UNREACHABLE, now)
-        registry.recordDnsFailure(provider)
+        registry.recordConnectionFailure(provider)
+        // "Second" failed for a reason that is not evidence about the connection (a bare IOException), so the
+        // cycle must not be relabelled OFFLINE - the network cannot be accused on that basis.
         registry.recordFailure("Second", ProviderFailureKind.UNREACHABLE, now)
-        // "Second" failed at the TCP layer, not at DNS.
 
         registry.finishCycle(deviceOnline = true)
 
         assertEquals(ProviderFailureKind.UNREACHABLE, registry.record(provider).lastFailureKind)
         assertEquals(ProviderFailureKind.UNREACHABLE, registry.record("Second").lastFailureKind)
+    }
+
+    @Test
+    fun `a reset or a TLS failure is evidence about the connection, a timeout is not`() {
+        // What a real broken connection looks like when DNS still answers: RST, refused, TLS reset.
+        assertTrue(ProviderHealthRegistry.isConnectionLevelFailure(UnknownHostException("no host")))
+        assertTrue(ProviderHealthRegistry.isConnectionLevelFailure(ConnectException("refused")))
+        assertTrue(ProviderHealthRegistry.isConnectionLevelFailure(SocketException("Connection reset")))
+        assertTrue(ProviderHealthRegistry.isConnectionLevelFailure(SSLHandshakeException("handshake")))
+        // A slow provider and a filtered foreign host both look like a timeout, so it proves nothing about the
+        // user's network - and declaring the network dead there would be a lie the UI repeats.
+        assertFalse(ProviderHealthRegistry.isConnectionLevelFailure(SocketTimeoutException("read timed out")))
+        assertFalse(ProviderHealthRegistry.isConnectionLevelFailure(java.io.IOException("unknown")))
+    }
+
+    @Test
+    fun `a cycle that lost every provider to resets or TLS is OFFLINE, not the providers' fault`() {
+        registry.beginCycle()
+        for (id in listOf(provider, "Second", "Third")) {
+            registry.recordFailure(id, ProviderFailureKind.UNREACHABLE, now)
+            registry.recordConnectionFailure(id)
+        }
+
+        registry.finishCycle(deviceOnline = true)
+
+        for (id in listOf(provider, "Second", "Third")) {
+            assertEquals(
+                "a reset is the connection, not the provider",
+                ProviderFailureKind.OFFLINE,
+                registry.record(id).lastFailureKind
+            )
+        }
     }
 
     @Test

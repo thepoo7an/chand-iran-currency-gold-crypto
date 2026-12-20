@@ -281,7 +281,17 @@ class ProviderHealthRegistry(
     // Per-cycle bookkeeping, so "the network is down" is decided once per cycle from the whole picture
     // instead of being guessed from a single failed request.
     private val unreachableThisCycle = ConcurrentHashMap.newKeySet<String>()
-    private val dnsFailuresThisCycle = ConcurrentHashMap.newKeySet<String>()
+    /**
+     * Providers that failed at the **connection** level in this cycle: no resolver answer, a refused or reset
+     * socket, or a TLS handshake that could not be negotiated (see [isConnectionLevelFailure]).
+     *
+     * The name says connection, not DNS, on purpose. The 1.7.1 report that introduced the verdict had 117
+     * instant failures and all of them happened to be DNS, so the first version of this set only counted
+     * `UnknownHostException` - which meant a network that answers DNS and then resets every connection (a
+     * captive portal, a broken VPN, an operator-side block that RSTs instead of dropping) could fail every
+     * provider in a cycle and still be reported as "the exchanges did not answer".
+     */
+    private val connectionFailuresThisCycle = ConcurrentHashMap.newKeySet<String>()
     private val successesThisCycle = ConcurrentHashMap.newKeySet<String>()
 
     @Volatile
@@ -289,7 +299,8 @@ class ProviderHealthRegistry(
 
     /**
      * Whether this cycle already looks like a dead connection rather than a provider outage: at least
-     * [NETWORK_DOWN_DNS_FAILURES] *different* providers failed at DNS and nothing has succeeded since.
+     * [NETWORK_DOWN_CONNECTION_FAILURES] *different* providers failed at the connection level and nothing has
+     * succeeded since.
      *
      * Why in-cycle and not a timer: the app already starts and ends a cycle around every refresh
      * ([beginCycle]/[finishCycle]), so a manual refresh clears the verdict by construction and no window has to
@@ -298,7 +309,7 @@ class ProviderHealthRegistry(
      * of *that* cycle on the cache instead of on attempt ladders that cannot succeed.
      */
     fun isNetworkDownThisCycle(): Boolean =
-        successesThisCycle.isEmpty() && dnsFailuresThisCycle.size >= NETWORK_DOWN_DNS_FAILURES
+        successesThisCycle.isEmpty() && connectionFailuresThisCycle.size >= NETWORK_DOWN_CONNECTION_FAILURES
 
     fun record(providerId: String): ProviderHealthRecord =
         records[providerId] ?: ProviderHealthRecord(providerId = providerId)
@@ -332,11 +343,16 @@ class ProviderHealthRegistry(
     }
 
     /**
-     * Notes that [providerId] failed at the DNS level in this cycle. When every unreachable provider of a
-     * cycle failed that way and nothing succeeded, the connection is broken rather than the providers.
+     * Notes that [providerId] failed at the **connection** level in this cycle (see
+     * [isConnectionLevelFailure]): the resolver had no answer, the socket was refused or reset, or TLS could not
+     * be negotiated. When every unreachable provider of a cycle failed that way and nothing succeeded, the
+     * connection is broken rather than the providers.
+     *
+     * A timeout is deliberately not recorded here: a provider that is merely slow (or a filtered foreign host
+     * that black-holes) must never be able to declare the whole network dead.
      */
-    fun recordDnsFailure(providerId: String) {
-        dnsFailuresThisCycle.add(providerId)
+    fun recordConnectionFailure(providerId: String) {
+        connectionFailuresThisCycle.add(providerId)
     }
 
     /**
@@ -348,7 +364,7 @@ class ProviderHealthRegistry(
      */
     fun beginCycle() {
         unreachableThisCycle.clear()
-        dnsFailuresThisCycle.clear()
+        connectionFailuresThisCycle.clear()
         successesThisCycle.clear()
     }
 
@@ -356,16 +372,16 @@ class ProviderHealthRegistry(
      * Ends a refresh cycle and decides whether its failures belong to the providers or to the connection.
      *
      * @param deviceOnline result of the platform connectivity check. When it is false - or when every
-     * provider that failed in this cycle failed at DNS level and nothing succeeded - those failures are
-     * relabelled [ProviderFailureKind.OFFLINE], their strike counter is reset and a short window opened by
-     * those strikes is dropped: a broken connection is neither the provider's fault nor a reason to keep it
-     * sidelined. A [ProviderFailureKind.BLOCKED] window is never touched here.
+     * provider that failed in this cycle failed at the connection level (DNS, refused or reset socket, TLS) and
+     * nothing succeeded - those failures are relabelled [ProviderFailureKind.OFFLINE], their strike counter is
+     * reset and a short window opened by those strikes is dropped: a broken connection is neither the provider's
+     * fault nor a reason to keep it sidelined. A [ProviderFailureKind.BLOCKED] window is never touched here.
      */
     fun finishCycle(deviceOnline: Boolean) {
-        val dnsOnly = unreachableThisCycle.isNotEmpty() &&
+        val connectionOnly = unreachableThisCycle.isNotEmpty() &&
             successesThisCycle.isEmpty() &&
-            unreachableThisCycle.all { it in dnsFailuresThisCycle }
-        if (!deviceOnline || dnsOnly) {
+            unreachableThisCycle.all { it in connectionFailuresThisCycle }
+        if (!deviceOnline || connectionOnly) {
             unreachableThisCycle.forEach { providerId ->
                 records.computeIfPresent(providerId) { _, previous ->
                     if (previous.lastFailureKind != ProviderFailureKind.UNREACHABLE) {
@@ -561,7 +577,25 @@ class ProviderHealthRegistry(
          * the six minutes with instant failures hit all three exchanges at once, and in four of them nothing
          * succeeded at all.
          */
-        const val NETWORK_DOWN_DNS_FAILURES: Int = 3
+        const val NETWORK_DOWN_CONNECTION_FAILURES: Int = 3
+
+        /**
+         * True when [cause] is evidence about the **connection**, not about the provider: the resolver had no
+         * answer, the socket was refused or reset, or TLS could not be negotiated.
+         *
+         * Deliberately excluded:
+         * - `SocketTimeoutException` (and any other `InterruptedIOException`): a slow provider and a filtered
+         *   foreign host both look like this, so it says nothing about the device's own connection.
+         * - a bare `IOException`: unknown origin, so it must not accuse the network.
+         *
+         * `ConnectException` is a `SocketException`, so it is named first to keep the intent visible rather than
+         * relying on the parent branch.
+         */
+        fun isConnectionLevelFailure(cause: Throwable): Boolean = when (cause) {
+            is SocketTimeoutException -> false
+            is UnknownHostException, is ConnectException, is SSLException, is SocketException -> true
+            else -> false
+        }
     }
 }
 

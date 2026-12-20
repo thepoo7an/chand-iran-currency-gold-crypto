@@ -59,14 +59,25 @@ may supply a price changed, and no timeout was shortened.
    the outcome. This applies to domestic hosts too - that is where most of those 117 were (Bitpin 43, Nobitex
    38, Wallex 33). A DNS failure that took longer than
    `IranFirstPolicy.INSTANT_DNS_FAILURE_MILLIS` keeps its retry.
-3. **A cycle that lost three different providers to DNS stops asking.** In four of the six minutes with instant
-   failures, *no host succeeded at all*, and in four of them all three exchanges failed at once: that is the
-   connection, not the providers. `ProviderHealthRegistry.isNetworkDownThisCycle()` is true once three
-   **different** providers failed at DNS in the current cycle and nothing has succeeded since; the next
-   provider requests are then skipped without a call, counted as `NETWORK_DOWN_SKIPPED`, and cost the provider
-   nothing (no strike, no window, no failure timestamp). The verdict dies with the cycle (`beginCycle`), so a
-   manual refresh always really tries, and it is gated on `providerId != null` - the release lookup and the
-   live-config fetch are never suppressed.
+3. **A cycle that lost three different providers at the connection level stops asking.** In four of the six
+   minutes with instant failures, *no host succeeded at all*, and in four of them all three exchanges failed at
+   once: that is the connection, not the providers. `ProviderHealthRegistry.isNetworkDownThisCycle()` is true
+   once three **different** providers failed at the connection level in the current cycle and nothing has
+   succeeded since; the next provider requests are then skipped without a call, counted as
+   `NETWORK_DOWN_SKIPPED`, and cost the provider nothing (no strike, no window, no failure timestamp). The
+   verdict dies with the cycle (`beginCycle`), so a manual refresh always really tries, and it is gated on
+   `providerId != null` - the release lookup and the live-config fetch are never suppressed.
+
+   "Connection level" is `ProviderHealthRegistry.isConnectionLevelFailure`: no resolver answer
+   (`UnknownHostException`), a refused or reset socket (`ConnectException`, `SocketException`) or a TLS
+   handshake that could not be negotiated (`SSLException`). The first version of this rule counted DNS only,
+   because all 117 instant failures in the report happened to be DNS - which meant a network that still
+   answers DNS and then resets every connection (a captive portal, a broken VPN, an operator-side RST) failed
+   every provider in a cycle and was still reported as "the exchanges did not answer". **A timeout is
+   deliberately excluded**: a slow provider and a filtered foreign host both look like one, so it is not
+   evidence about the user's own connection. The same evidence relabels the cycle in `finishCycle`: when every
+   provider that failed was a connection-level failure and nothing succeeded, they become `OFFLINE` instead of
+   `UNREACHABLE` (no strike, no window), which is what the source breakdown then shows.
 4. **The wait before a retry is spread, not fixed.** The ladder is still 250 / 500 / 1000 / 2000 ms, but up to
    half of each step is added as jitter (`NetworkConfig.jitteredBackoffMillis`), so a retry waits between that
    value and 1.5x it. One refresh fires nine provider calls in parallel; with a fixed ladder they all slept the
