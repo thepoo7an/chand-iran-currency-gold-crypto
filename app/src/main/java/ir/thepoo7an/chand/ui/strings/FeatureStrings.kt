@@ -69,16 +69,21 @@ data class SmartAlertStrings(
     val rulePriceBounds: String = "Target Price",
     val ruleChange24h: String = "24H % Move",
     val ruleUsdUsdtSpread: String = "USD–USDT Spread",
+    val ruleProfitLoss: String = "P&L vs. Buy",
     val changePercentLabel: String = "24H Move Threshold (%)",
     val changePercentHint: String = "Fires when 24h change reaches +threshold% or -threshold%.",
     val spreadPercentLabel: String = "USD vs. USDT Spread Threshold (%)",
     val spreadPercentHint: String = "Fires when live dollar-Tether gap reaches ±threshold%.",
+    val plPercentLabel: String = "Profit / Loss Threshold (%)",
+    val plPercentHint: String = "Fires when this holding is ±threshold% away from its average buy price in the portfolio. Needs a recorded average buy price.",
     val invalidPercentError: String = "Enter a valid positive percentage threshold.",
     val change24hShort: String = "24H move:",
     val spreadShort: String = "USD/USDT spread:",
+    val plShort: String = "P&L vs. buy:",
     val spreadAlertAssetTitle: String = "USD / USDT Spread",
     val change24hReachedNotificationPrefix: String = "24H move crossed",
-    val spreadReachedNotificationPrefix: String = "USD/USDT spread crossed"
+    val spreadReachedNotificationPrefix: String = "USD/USDT spread crossed",
+    val plReachedNotificationPrefix: String = "P&L vs. average buy crossed"
 ) {
     companion object {
         val EN = SmartAlertStrings()
@@ -87,16 +92,21 @@ data class SmartAlertStrings(
             rulePriceBounds = "قیمت هدف",
             ruleChange24h = "نوسان ۲۴ساعته ٪",
             ruleUsdUsdtSpread = "فاصله دلار و تتر",
+            ruleProfitLoss = "سود/زیان نسبت به خرید",
             changePercentLabel = "آستانه نوسان ۲۴ ساعته (درصد)",
             changePercentHint = "وقتی تغییر ۲۴ ساعته به مثبت یا منفی این درصد برسد اعلان ارسال می‌شود.",
             spreadPercentLabel = "آستانه اختلاف دلار آزاد و تتر (درصد)",
             spreadPercentHint = "وقتی اختلاف لحظه‌ای دلار و تتر به ±این درصد برسد اعلان ارسال می‌شود.",
+            plPercentLabel = "آستانه سود یا زیان (درصد)",
+            plPercentHint = "وقتی این دارایی به اندازهٔ مثبت یا منفی این درصد از میانگین قیمت خرید شما در سبد فاصله بگیرد اعلان ارسال می‌شود؛ برای کار کردن این هشدار، میانگین قیمت خرید باید در سبد ثبت شده باشد.",
             invalidPercentError = "لطفاً درصد معتبر و مثبت وارد کنید.",
             change24hShort = "نوسان ۲۴ساعت:",
             spreadShort = "فاصله دلار/تتر:",
+            plShort = "سود/زیان نسبت به خرید:",
             spreadAlertAssetTitle = "فاصله دلار و تتر",
             change24hReachedNotificationPrefix = "نوسان ۲۴ساعت عبور کرد از",
-            spreadReachedNotificationPrefix = "فاصله دلار و تتر عبور کرد از"
+            spreadReachedNotificationPrefix = "فاصله دلار و تتر عبور کرد از",
+            plReachedNotificationPrefix = "سود/زیان نسبت به میانگین خرید عبور کرد از"
         )
 
         fun forLanguage(isFa: Boolean): SmartAlertStrings = if (isFa) FA else EN

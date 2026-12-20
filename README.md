@@ -327,6 +327,7 @@ CERT_SHA256="REPLACE_WITH_64_HEX_CHAR_CERT_FINGERPRINT" \
 - [`docs/live-config.md`](docs/live-config.md) — ساختار و امضای `ECDSA P-256` پیکربندی زنده
 - [`docs/provider-split.md`](docs/provider-split.md) — قرارداد و جداسازی سرویس‌دهنده‌های بازار
 - [`docs/iran-first.md`](docs/iran-first.md) — سیاست طراحی بدون نیاز به فیلترشکن و فهرست دامنه‌ها
+- [`docs/alerts.md`](docs/alerts.md) — چهار قاعدهٔ هشدار قیمت، از جمله هشدار سود/زیان نسبت به میانگین خرید
 - [`docs/battery.md`](docs/battery.md) — بودجهٔ بیدارشدن، بهینه‌سازی ویجت و صرفه‌جویی باتری
 - [`docs/traffic-ledger.md`](docs/traffic-ledger.md) و [`docs/traffic-ledger-report.md`](docs/traffic-ledger-report.md) — دفتر محلی ترافیک شبکه و قالب گزارش `ZIP` نسخهٔ ۳
 - [`docs/source-monitor.md`](docs/source-monitor.md) — پایش خودکار سلامت منابع در گیت‌هاب

@@ -62,7 +62,8 @@ internal fun PriceAlertEditorSheet(
         upperToman: Double?,
         lowerToman: Double?,
         changePercent: Double?,
-        spreadPercent: Double?
+        spreadPercent: Double?,
+        plPercent: Double?
     ) -> Unit,
     onDismiss: () -> Unit
 ) {
@@ -84,7 +85,8 @@ internal fun PriceAlertEditorSheet(
     }
     var percentText by remember(existingAlert) {
         mutableStateOf(
-            (existingAlert?.changePercentThreshold ?: existingAlert?.spreadPercentThreshold)
+            (existingAlert?.changePercentThreshold ?: existingAlert?.spreadPercentThreshold
+                ?: existingAlert?.plPercentThreshold)
                 ?.let(::formatInputNumber) ?: ""
         )
     }
@@ -121,47 +123,54 @@ internal fun PriceAlertEditorSheet(
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
 
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                val rules = listOf(
-                    AlertRuleType.PRICE_BOUNDS to smartStrings.rulePriceBounds,
-                    AlertRuleType.CHANGE_PERCENT_24H to smartStrings.ruleChange24h,
-                    AlertRuleType.USDT_USD_SPREAD to smartStrings.ruleUsdUsdtSpread
-                )
-                rules.forEach { (rule, label) ->
-                    val selected = rule == selectedRule
-                    Surface(
-                        shape = RoundedCornerShape(12.dp),
-                        color = if (selected) MaterialTheme.colorScheme.primaryContainer
-                        else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
-                        border = BorderStroke(
-                            1.dp,
-                            if (selected) MaterialTheme.colorScheme.primary else marketColors.hairline
-                        ),
-                        modifier = Modifier
-                            .weight(1f)
-                            .height(44.dp)
-                            .clip(RoundedCornerShape(12.dp))
-                            .clickable {
-                                selectedRule = rule
-                                showError = false
-                            }
-                            .testTag("alert_rule_${rule.name}")
+            // Four rule types no longer fit one weighted row without clipping Persian labels, so they are laid
+            // out as a 2x2 grid instead of a single row.
+            val ruleOptions = listOf(
+                AlertRuleType.PRICE_BOUNDS to smartStrings.rulePriceBounds,
+                AlertRuleType.CHANGE_PERCENT_24H to smartStrings.ruleChange24h,
+                AlertRuleType.USDT_USD_SPREAD to smartStrings.ruleUsdUsdtSpread,
+                AlertRuleType.PROFIT_LOSS_PERCENT to smartStrings.ruleProfitLoss
+            )
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                ruleOptions.chunked(2).forEach { pair ->
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        Box(
-                            contentAlignment = Alignment.Center,
-                            modifier = Modifier.padding(horizontal = 6.dp)
-                        ) {
-                            Text(
-                                text = label,
-                                style = MaterialTheme.typography.labelSmall,
-                                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-                                color = if (selected) MaterialTheme.colorScheme.onPrimaryContainer
-                                else MaterialTheme.colorScheme.onSurfaceVariant,
-                                maxLines = 1
-                            )
+                        pair.forEach { (rule, label) ->
+                            val selected = rule == selectedRule
+                            Surface(
+                                shape = RoundedCornerShape(12.dp),
+                                color = if (selected) MaterialTheme.colorScheme.primaryContainer
+                                else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
+                                border = BorderStroke(
+                                    1.dp,
+                                    if (selected) MaterialTheme.colorScheme.primary else marketColors.hairline
+                                ),
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .height(44.dp)
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .clickable {
+                                        selectedRule = rule
+                                        showError = false
+                                    }
+                                    .testTag("alert_rule_${rule.name}")
+                            ) {
+                                Box(
+                                    contentAlignment = Alignment.Center,
+                                    modifier = Modifier.padding(horizontal = 6.dp)
+                                ) {
+                                    Text(
+                                        text = label,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                                        color = if (selected) MaterialTheme.colorScheme.onPrimaryContainer
+                                        else MaterialTheme.colorScheme.onSurfaceVariant,
+                                        maxLines = 1
+                                    )
+                                }
+                            }
                         }
                     }
                 }
@@ -269,10 +278,10 @@ internal fun PriceAlertEditorSheet(
                     },
                     label = {
                         Text(
-                            if (selectedRule == AlertRuleType.CHANGE_PERCENT_24H) {
-                                smartStrings.changePercentLabel
-                            } else {
-                                smartStrings.spreadPercentLabel
+                            when (selectedRule) {
+                                AlertRuleType.CHANGE_PERCENT_24H -> smartStrings.changePercentLabel
+                                AlertRuleType.USDT_USD_SPREAD -> smartStrings.spreadPercentLabel
+                                else -> smartStrings.plPercentLabel
                             }
                         )
                     },
@@ -287,10 +296,12 @@ internal fun PriceAlertEditorSheet(
                 Text(
                     text = if (showError) {
                         smartStrings.invalidPercentError
-                    } else if (selectedRule == AlertRuleType.CHANGE_PERCENT_24H) {
-                        smartStrings.changePercentHint
                     } else {
-                        smartStrings.spreadPercentHint
+                        when (selectedRule) {
+                            AlertRuleType.CHANGE_PERCENT_24H -> smartStrings.changePercentHint
+                            AlertRuleType.USDT_USD_SPREAD -> smartStrings.spreadPercentHint
+                            else -> smartStrings.plPercentHint
+                        }
                     },
                     style = MaterialTheme.typography.labelSmall,
                     color = if (showError) marketColors.loss else MaterialTheme.colorScheme.onSurfaceVariant,
@@ -316,7 +327,15 @@ internal fun PriceAlertEditorSheet(
                             if (!validUpperText || !validLowerText || !candidate.hasValidBounds) {
                                 showError = true
                             } else {
-                                onSave(selectedAssetId, AlertRuleType.PRICE_BOUNDS, parsedUpper, parsedLower, null, null)
+                                onSave(
+                                    selectedAssetId,
+                                    AlertRuleType.PRICE_BOUNDS,
+                                    parsedUpper,
+                                    parsedLower,
+                                    null,
+                                    null,
+                                    null
+                                )
                             }
                         }
                         AlertRuleType.CHANGE_PERCENT_24H -> {
@@ -330,7 +349,15 @@ internal fun PriceAlertEditorSheet(
                             if (parsedPct == null || !candidate.hasValidBounds) {
                                 showError = true
                             } else {
-                                onSave(selectedAssetId, AlertRuleType.CHANGE_PERCENT_24H, null, null, parsedPct, null)
+                                onSave(
+                                    selectedAssetId,
+                                    AlertRuleType.CHANGE_PERCENT_24H,
+                                    null,
+                                    null,
+                                    parsedPct,
+                                    null,
+                                    null
+                                )
                             }
                         }
                         AlertRuleType.USDT_USD_SPREAD -> {
@@ -344,7 +371,29 @@ internal fun PriceAlertEditorSheet(
                             if (parsedPct == null || !candidate.hasValidBounds) {
                                 showError = true
                             } else {
-                                onSave("USD", AlertRuleType.USDT_USD_SPREAD, null, null, null, parsedPct)
+                                onSave("USD", AlertRuleType.USDT_USD_SPREAD, null, null, null, parsedPct, null)
+                            }
+                        }
+                        AlertRuleType.PROFIT_LOSS_PERCENT -> {
+                            val parsedPct = parsePositiveNumber(percentText)
+                            val candidate = PriceAlert(
+                                id = existingAlert?.id ?: "draft",
+                                assetId = selectedAssetId,
+                                ruleType = AlertRuleType.PROFIT_LOSS_PERCENT,
+                                plPercentThreshold = parsedPct
+                            )
+                            if (parsedPct == null || !candidate.hasValidBounds) {
+                                showError = true
+                            } else {
+                                onSave(
+                                    selectedAssetId,
+                                    AlertRuleType.PROFIT_LOSS_PERCENT,
+                                    null,
+                                    null,
+                                    null,
+                                    null,
+                                    parsedPct
+                                )
                             }
                         }
                     }

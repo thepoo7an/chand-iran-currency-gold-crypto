@@ -205,6 +205,15 @@ internal fun PriceAlertCard(
                             )
                         }
                     }
+                    AlertRuleType.PROFIT_LOSS_PERCENT -> {
+                        alert.plPercentThreshold?.let { pct ->
+                            AlertBoundChip(
+                                label = smartStrings.plShort,
+                                value = "±${formatPercentThreshold(pct, usePersianDigits)}%",
+                                modifier = Modifier.weight(1f)
+                            )
+                        }
+                    }
                 }
             }
 
