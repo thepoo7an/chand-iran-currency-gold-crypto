@@ -237,7 +237,12 @@ data class AppPreferences(
     val alertQuietStartHour: Int = 23,
     val alertQuietEndHour: Int = 8,
     /** Epoch millis until which price-alert notifications are snoozed (0 = not snoozed). */
-    val alertsSnoozedUntilMillis: Long = 0L
+    val alertsSnoozedUntilMillis: Long = 0L,
+    /**
+     * Epoch millis of the last background alert check that actually fetched fresh prices (0 = never).
+     * Stored so the alerts screen can say how old the newest check is instead of only promising an interval.
+     */
+    val alertLastCheckAtMillis: Long = 0L
 ) {
     companion object {
         val DEFAULT_PINNED_IDS = setOf("USD", "EUR", "AED", "GBP", "GOLD_18K", "COIN_QUARTER", "COIN_HALF", "USDT", "BTC", "ETH")

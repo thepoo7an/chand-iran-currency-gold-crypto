@@ -40,8 +40,19 @@ plPercent = (livePrice − averageBuyPrice) / averageBuyPrice × 100
 - **Data saver**: while active, at most one refresh per hour, shared with the widget through the snapshot age.
 - **Freshness**: no alert ever fires from a cached or stale fallback snapshot; the check is skipped instead.
 
-## Honest limits
+## How fresh is a check?
 
-- The worker runs on a 15-minute WorkManager interval, so an alert can lag a fast move by up to that long.
-  The app does not request `SCHEDULE_EXACT_ALARM` and does not pretend to be real-time.
+The worker is a WorkManager periodic job, and the app does not request `SCHEDULE_EXACT_ALARM`:
+
+- **15 minutes is the floor, not a promise.** It is WorkManager's minimum periodic interval; Android may defer
+  a run for Doze, battery saving or an OEM's housekeeping, and the data saver stretches it to an hour on
+  metered connections.
+- **The screen says so.** Instead of only promising an interval, the alerts screen prints a disclosure
+  (`AlertCheckRecency.disclosureText`) and the age of the newest live check
+  (`AlertCheckRecency.relativeLabel`), e.g. "last check: 40 minutes ago".
+- **Only real checks count.** `alertLastCheckAtMillis` moves when a check actually fetched fresh prices. A
+  skipped run (data saver, offline, stale cached fallback) leaves it alone, so a stale timestamp is never
+  dressed up as a fresh check.
+- A check that never ran shows no age at all, and a timestamp implausibly far in the future (a clock change)
+  is ignored rather than rendered as a negative age.
 - Alerts are stored in the app's own preferences and travel with the local backup JSON; nothing is synced.

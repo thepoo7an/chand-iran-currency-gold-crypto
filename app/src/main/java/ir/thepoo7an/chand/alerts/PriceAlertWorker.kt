@@ -66,6 +66,9 @@ class PriceAlertWorker(
             }
 
             val nowMillis = System.currentTimeMillis()
+            // A check only "happened" when it fetched fresh prices: skips (data saver, offline, stale
+            // fallback) return above and deliberately do not move this timestamp.
+            runCatching { prefsRepo.setAlertLastCheckMillis(nowMillis) }
             // Cost basis comes from the portfolio, so a profit/loss alert speaks about the user's own position.
             // Two lots of the same asset are averaged together: the alert is per asset, not per lot.
             val averageBuyPrices = runCatching {
