@@ -131,6 +131,70 @@ jobs:
           set -o pipefail
           ./gradlew :app:testGithubDebugUnitTest --stacktrace 2>&1 | tee "$RUNNER_TEMP/gradle-tests.log"
 
+      # A wedged worker used to be visible only as "success" after the retry, which hid *which* class hung:
+      # it writes no TEST-<class>.xml, while every class that finished writes one. This step runs before the
+      # retry (the retry overwrites the result files) and turns that difference into an annotation, so the
+      # next occurrence names the class instead of costing another 20 minutes of guessing.
+      - name: Name the class that timed out
+        if: steps.unit_tests.outcome == 'failure'
+        continue-on-error: true
+        run: |
+          RESULTS=app/build/test-results/testGithubDebugUnitTest
+          LOG="$RUNNER_TEMP/gradle-tests.log"
+          TIMEOUTS=$(grep -c "Timeout has been exceeded" "$LOG" || true)
+          REPORTED=$(ls "$RESULTS"/TEST-*.xml 2>/dev/null | wc -l | tr -d ' ')
+          CANDIDATES=""
+
+          if [ "$REPORTED" -eq 0 ]; then
+            # No result files at all means the build died before a single test ran (compile error, missing
+            # dependency). Blaming test classes here would send the next reader down the wrong path.
+            VERDICT="the first attempt produced no result files at all, so this was a build or compile failure, not a hung test worker."
+            echo "::notice title=No test results to attribute::${VERDICT} Timeout markers: ${TIMEOUTS}."
+          else
+            : > "$RUNNER_TEMP/missing-results.txt"
+            while IFS= read -r file; do
+              pkg=$(sed -n 's/^package //p' "$file" | head -1 | tr -d '\r')
+              [ -n "$pkg" ] || continue
+              fqcn="$pkg.$(basename "$file" .kt)"
+              if [ ! -f "$RESULTS/TEST-$fqcn.xml" ]; then
+                echo "$fqcn" >> "$RUNNER_TEMP/missing-results.txt"
+              fi
+            done < <(grep -rl "@Test" app/src/test/java --include='*.kt' || true)
+            CANDIDATES=$(sort -u "$RUNNER_TEMP/missing-results.txt" | grep -v '\$' || true)
+
+            if [ -z "$CANDIDATES" ]; then
+              VERDICT="every test class reported, so the hang happened outside a test class (a @BeforeClass or the worker itself)."
+              echo "::notice title=No class is missing a result file::${VERDICT} Timeout markers: ${TIMEOUTS}."
+            else
+              VERDICT="these classes never wrote a result file, which is where a worker that sits still leaves its mark:"
+              echo "$CANDIDATES" | head -5 | while IFS= read -r fqcn; do
+                echo "::error title=Never finished (worker timeout)::${fqcn} produced no TEST-*.xml in the first attempt. Timeout markers: ${TIMEOUTS}."
+              done
+            fi
+          fi
+
+          {
+            echo "### Unit-test worker timeout"
+            echo
+            echo "The first attempt reported a failing test task, so the retry step runs after this one."
+            echo "Timeout markers: **${TIMEOUTS}**, result files: **${REPORTED}**."
+            echo
+            echo "${VERDICT}"
+            echo
+            if [ -n "$CANDIDATES" ]; then
+              echo "$CANDIDATES" | sed 's/^/- `/; s/$/`/'
+              echo
+              echo "_Abstract base classes have no result file of their own and can appear in this list._"
+              echo
+            fi
+            echo "<details><summary>Log around the timeout</summary>"
+            echo
+            echo '```'
+            grep -B2 -A8 "Timeout has been exceeded" "$LOG" 2>/dev/null | tail -40 | cut -c1-220 || true
+            echo '```'
+            echo "</details>"
+          } >> "$GITHUB_STEP_SUMMARY"
+
       # A wedged Gradle test worker is an infrastructure failure, not a test failure: roughly one run in
       # three, in a different class each time (ChandAppRobolectricTest, BitpinTickersContractTest, ...),
       # the task sits until its own timeout. Retry once - and **only** when the log says the task timed out,
