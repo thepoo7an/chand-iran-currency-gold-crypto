@@ -43,7 +43,13 @@ data class TrafficDiagnosticsStrings(
     val incompleteReadLabel: String,
     /** Spoken/written after a successful export that was built from an incomplete read. */
     val partialReportNotice: String,
-    val deleteIncomplete: String
+    val deleteIncomplete: String,
+    /** Share this device's own price samples (26h, one row per recorded price) as a CSV. */
+    val samplesExportButton: String = "Share price samples (CSV)",
+    val samplesExportHint: String = "One row per price this device recorded for the last 26 hours: asset id, " +
+        "source timestamp, UTC time and price. Built on this device and shared only when you pick an app.",
+    val samplesExportEmpty: String = "There are no recorded price samples yet; the app records one every few " +
+        "minutes while it is open."
 ) {
     /** "3 shards" / "3 شارد", so the count is expressed in the same unit in both languages. */
     fun shards(count: Int): String =
@@ -126,7 +132,12 @@ data class TrafficDiagnosticsStrings(
             incompleteReadLabel = "بخشی از دفتر خوانده نشد",
             partialReportNotice = "گزارش ناقص است: بخشی از دفتر خوانده نشد و عددهای آن کف هستند. " +
                 "این موضوع در manifest و summary هم نوشته شده است.",
-            deleteIncomplete = "حذف کامل انجام نشد؛ چند فایل روی دستگاه باقی ماند."
+            deleteIncomplete = "حذف کامل انجام نشد؛ چند فایل روی دستگاه باقی ماند.",
+            samplesExportButton = "خروجی CSV نمونه‌های قیمت",
+            samplesExportHint = "برای هر قیمتی که این دستگاه در ۲۶ ساعت گذشته ثبت کرده یک ردیف: شناسهٔ دارایی، " +
+                "زمان منبع، زمان UTC و قیمت. فقط روی همین دستگاه ساخته می‌شود و تنها با انتخاب شما به برنامهٔ " +
+                "دیگری می‌رود.",
+            samplesExportEmpty = "هنوز نمونهٔ قیمتی ثبت نشده؛ برنامه وقتی باز است هر چند دقیقه یکی ثبت می‌کند."
         )
 
         fun forLanguage(isFa: Boolean): TrafficDiagnosticsStrings = if (isFa) FA else EN
