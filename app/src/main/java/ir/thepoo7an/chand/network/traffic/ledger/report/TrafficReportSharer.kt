@@ -32,9 +32,14 @@ object TrafficReportSharer {
     )
 
     /** A chooser that can read [uri] and nothing else. */
-    fun chooserIntent(uri: Uri, chooserTitle: String, subject: String): Intent {
+    fun chooserIntent(
+        uri: Uri,
+        chooserTitle: String,
+        subject: String,
+        mimeType: String = MIME_TYPE
+    ): Intent {
         val send = Intent(Intent.ACTION_SEND).apply {
-            type = MIME_TYPE
+            type = mimeType
             putExtra(Intent.EXTRA_STREAM, uri)
             putExtra(Intent.EXTRA_SUBJECT, subject)
             clipData = ClipData.newRawUri(subject, uri)
@@ -46,6 +51,11 @@ object TrafficReportSharer {
     }
 
     /** Convenience for the settings screen: the URI for [file] plus the chooser around it. */
-    fun shareIntent(context: Context, file: File, chooserTitle: String, subject: String): Intent =
-        chooserIntent(contentUri(context, file), chooserTitle, subject)
+    fun shareIntent(
+        context: Context,
+        file: File,
+        chooserTitle: String,
+        subject: String,
+        mimeType: String = MIME_TYPE
+    ): Intent = chooserIntent(contentUri(context, file), chooserTitle, subject, mimeType)
 }

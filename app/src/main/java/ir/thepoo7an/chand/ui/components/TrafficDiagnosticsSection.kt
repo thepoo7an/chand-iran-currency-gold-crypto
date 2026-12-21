@@ -28,6 +28,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
+import ir.thepoo7an.chand.AppContainer
+import ir.thepoo7an.chand.data.PriceSampleCsv
+import ir.thepoo7an.chand.data.PriceSampleCsvExporter
 import ir.thepoo7an.chand.network.traffic.ledger.report.TrafficDiagnosticsStatus
 import ir.thepoo7an.chand.network.traffic.ledger.report.TrafficReportBuilder
 import ir.thepoo7an.chand.network.traffic.ledger.report.TrafficReportResult
@@ -65,10 +68,12 @@ fun TrafficDiagnosticsSection(
     val marketColors = LocalMarketColors.current
     val scope = rememberCoroutineScope()
     val builder = remember(context) { TrafficReportBuilder(context) }
+    val repository = remember(context) { AppContainer.get(context).marketRepository }
 
     var status by remember { mutableStateOf<TrafficDiagnosticsStatus?>(null) }
     var busy by remember { mutableStateOf(false) }
     var message by remember { mutableStateOf<String?>(null) }
+    var exportingSamples by remember { mutableStateOf(false) }
     var confirmingDelete by remember { mutableStateOf(false) }
 
     suspend fun refresh() {
@@ -276,6 +281,52 @@ fun TrafficDiagnosticsSection(
                 ) {
                     Text(strings.deleteButton, style = MaterialTheme.typography.labelMedium)
                 }
+
+                OutlinedButton(
+                    enabled = !busy && !exportingSamples,
+                    onClick = {
+                        scope.launch {
+                            exportingSamples = true
+                            message = null
+                            val samples = runCatching { repository.priceSampleStore.load() }
+                                .getOrDefault(emptyMap())
+                            val file = PriceSampleCsvExporter.export(context, samples)
+                            if (file == null) {
+                                // An empty header alone would look like a broken export, so say nothing was
+                                // recorded instead of handing out a file with no rows.
+                                message = strings.samplesExportEmpty
+                            } else {
+                                val shared = runCatching {
+                                    context.startActivity(
+                                        TrafficReportSharer.shareIntent(
+                                            context = context,
+                                            file = file,
+                                            chooserTitle = strings.samplesExportButton,
+                                            subject = strings.shareSubject,
+                                            mimeType = PriceSampleCsv.MIME_TYPE
+                                        )
+                                    )
+                                }
+                                if (shared.isFailure) {
+                                    message = strings.noShareTarget
+                                }
+                            }
+                            exportingSamples = false
+                        }
+                    },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("price_samples_csv_export")
+                ) {
+                    Text(strings.samplesExportButton, style = MaterialTheme.typography.labelMedium)
+                }
+
+                Text(
+                    text = strings.samplesExportHint,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.85f),
+                    modifier = Modifier.testTag("price_samples_csv_hint")
+                )
 
                 if (busy) {
                     Text(
