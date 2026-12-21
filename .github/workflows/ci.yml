@@ -144,6 +144,7 @@ jobs:
           TIMEOUTS=$(grep -c "Timeout has been exceeded" "$LOG" || true)
           REPORTED=$(ls "$RESULTS"/TEST-*.xml 2>/dev/null | wc -l | tr -d ' ')
           CANDIDATES=""
+          LAST_FINISHED=""
 
           if [ "$REPORTED" -eq 0 ]; then
             # No result files at all means the build died before a single test ran (compile error, missing
@@ -171,6 +172,17 @@ jobs:
                 echo "::error title=Never finished (worker timeout)::${fqcn} produced no TEST-*.xml in the first attempt. Timeout markers: ${TIMEOUTS}."
               done
             fi
+
+            # The missing set says "the hang happened inside one of these"; the newest result file says where to
+            # start looking, because Gradle writes a class's XML the moment that class finishes.
+            LAST_RESULT=$(ls -t "$RESULTS"/TEST-*.xml 2>/dev/null | head -1)
+            if [ -n "$LAST_RESULT" ]; then
+              LAST_CLASS=$(basename "$LAST_RESULT" .xml)
+              LAST_CLASS=${LAST_CLASS#TEST-}
+              LAST_AT=$(date -u -r "$LAST_RESULT" +%H:%M:%SZ 2>/dev/null || true)
+              LAST_FINISHED="${LAST_CLASS} finished last${LAST_AT:+ at ${LAST_AT}}"
+              echo "::notice title=Last class that finished::${LAST_FINISHED}. The timeout came right after it, so the culprit is that class or the next one to run."
+            fi
           fi
 
           {
@@ -181,6 +193,10 @@ jobs:
             echo
             echo "${VERDICT}"
             echo
+            if [ -n "${LAST_FINISHED:-}" ]; then
+              echo "**${LAST_FINISHED}. The timeout came right after it.**"
+              echo
+            fi
             if [ -n "$CANDIDATES" ]; then
               echo "$CANDIDATES" | sed 's/^/- `/; s/$/`/'
               echo
