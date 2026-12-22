@@ -125,11 +125,11 @@ These screenshots were captured directly from the **v1.5.0** UI and widgets in t
       <sub>Accepted & rejected sources, source vs fetch times, outage reasons</sub>
     </td>
     <td align="center" width="25%">
-      <img src="docs/store-listing/screenshots/04-price-alerts.png" width="210" alt="Price threshold alerts checked every 15 minutes in the background" />
+      <img src="docs/store-listing/screenshots/04-price-alerts.png" width="210" alt="Price threshold alerts checked in the background via WorkManager" />
       <br/>
       <b>Price Alerts</b>
       <br/>
-      <sub>Upper/lower Toman bounds checked every 15 minutes via WorkManager</sub>
+      <sub>Upper/lower Toman bounds via WorkManager (15-min minimum; Android may defer)</sub>
     </td>
   </tr>
   <tr>
@@ -196,8 +196,8 @@ These screenshots were captured directly from the **v1.5.0** UI and widgets in t
 - **Background resilience & `HistoryNormalizer`:** failed/cancelled reloads never erase a displayed chart; only reverting single-point spikes are pruned, `< 5` point series skip gap detection, and stale/insufficient sparklines stay hidden. `USD`/`USDT` sheets also track the local free-market dollar vs. Tether spread.
 
 ### 🔔 4. Price alerts (WorkManager)
-- Three rule types per asset: upper/lower Toman thresholds, 24-hour percentage change, and free-market USD vs. Tether spread; rules are stored locally (`DataStore`).
-- Checked every **15 minutes** in the background when connected (at most hourly in Data Saver mode) and after every successful foreground fetch.
+- Four rule types per asset: upper/lower Toman thresholds, 24-hour percentage change, free-market USD vs. Tether spread, and profit/loss vs. average buy price; rules are stored locally (`DataStore`).
+- Periodic `WorkManager` checks while online (minimum interval **15 minutes**; Android may defer runs for Doze or battery saving, and Data Saver caps them at once per hour), plus after every successful foreground fetch. The alerts screen shows the age of the last real check.
 - Hysteresis fires once per crossing for each rule; includes manual re-arm and a **test notification**.
 
 ### 🧩 5. Seven Jetpack Glance widgets

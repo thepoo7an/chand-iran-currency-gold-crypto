@@ -225,9 +225,10 @@ dependencies {
 // prints each test as it starts: the last "started" line in the log names the one that hung.
 //
 // 8 minutes: the full suite takes 3.5-4.5 minutes on CI when nothing hangs (measured across runs), so this
-// is a 2x margin rather than a deadline. One class - ChandAppRobolectricTest, which boots the real
-// application and MainActivity - wedges roughly one run in three; eight minutes keeps that from costing the
-// job's 45, and the "last test started" annotation names the class it happened in.
+// is a 2x margin rather than a deadline. ChandAppRobolectricTest now holds only the single cold-start
+// smoke test (booting the real application and MainActivity); the other tests that used to share it run
+// hermetically under HermeticTestApplication. Eight minutes keeps any unexpected hang from costing the
+// job's 45, and the "last test started" annotation names it.
 tasks.withType<Test>().configureEach {
   timeout.set(Duration.ofMinutes(8))
   if (System.getenv("CI") == "true") {

@@ -1,7 +1,7 @@
 # Price alerts
 
-Four rule types, all evaluated by the same worker (`PriceAlertWorker`, every 15 minutes while the device is
-online) through one pure evaluator (`PriceAlertEvaluator`). Everything here runs on-device; no alert leaves
+Four rule types, all evaluated by the same worker (`PriceAlertWorker`, periodic `WorkManager` job with a 15-minute minimum interval while the device is
+online; see "How fresh is a check?" below) through one pure evaluator (`PriceAlertEvaluator`). Everything here runs on-device; no alert leaves
 the phone and no account is involved.
 
 | Rule | Fires when | Needs |
