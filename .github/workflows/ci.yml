@@ -76,6 +76,11 @@ jobs:
       - name: Run release notes self-tests
         run: bash scripts/test-release-notes.sh
 
+      # The store APK is a manual upload, so the verifier that guards it is tested here: its four
+      # inspections are fed from fixtures, which lets every decision run without an APK or an SDK.
+      - name: Run store APK verifier self-tests
+        run: bash scripts/test-verify-store-apk.sh
+
       # The field-validation reader for the traffic ledger is offline and stdlib-only, so it can be proven
       # here exactly as the shell scripts above are: `--self-test` builds fixtures from the on-disk schema
       # and exits non-zero if any number, dedupe rule, day boundary or window filter is wrong. No device,

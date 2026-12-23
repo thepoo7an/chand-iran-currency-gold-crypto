@@ -75,6 +75,21 @@ Myket is a manual step, by design.
    number, so its APK would be newer than the GitHub release and a store user could no longer install
    the GitHub build over it).
 
+   Before uploading, verify the downloaded artifact on your machine with the same checks the workflow
+   runs (plus the versionCode cross-check the checklist asks for):
+
+   ```bash
+   bash scripts/verify-store-apk.sh nerkhnama-store-release/app-store-release.apk \
+     --version-code 146 --cert-sha256 "$CERT_SHA256"   # 146 = the release's Build number
+   ```
+
+   It refuses the `github` flavor by its `REQUEST_INSTALL_PACKAGES`, refuses a leftover updater
+   `FileProvider`, refuses a signer that is not the pinned release certificate, and refuses a
+   versionCode/versionName that does not match the release it is supposed to belong to. `--version-name`
+   defaults to `version.txt`; `--cert-sha256` defaults to `$CERT_SHA256`. Without an Android SDK on the
+   machine it fails with a clear message instead of a silent pass. The verifier's own decisions are
+   covered by `scripts/test-verify-store-apk.sh`, which runs in CI.
+
    Building it by hand is still possible, for a fork or a re-signed copy: only the versionName lives
    in the repo (`version.txt`); the versionCode is not stored, so a local build without it gets
    `versionCode=1`. Read it from the release (`chand-update-metadata.json`, or `aapt2 dump badging` on
