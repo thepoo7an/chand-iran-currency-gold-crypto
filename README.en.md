@@ -64,7 +64,7 @@ Built with **Kotlin**, **Jetpack Compose** and **Jetpack Glance** • Black **AM
 
 The source version is recorded in [`version.txt`](version.txt); the download badge above links to the latest published APK.
 
-- **Post-`v1.7.3` (`Unreleased`):** asset comparison trimmed to real overlapping timestamps with touch/drag scrubbing, local backup schema v2 (pins & quiet hours with preview and merge/replace), interactive offline 24H portfolio value trend (with asset coverage & collecting state), portfolio P&L alert shortcut, and removal of `Moshi`, `KSP`, and `Retrofit`.
+- **Comparable charts, a portfolio trend and a fuller backup (`v1.8.0`):** asset comparison trimmed to real overlapping timestamps with touch/drag scrubbing, local backup schema v2 (pins & quiet hours with preview and merge/replace), interactive offline 24H portfolio value trend (with asset coverage & collecting state), portfolio P&L alert shortcut, and removal of `Moshi`, `KSP`, and `Retrofit`.
 - **P&L alerts & sample CSV export (`v1.7.3`):** added `PROFIT_LOSS_PERCENT` alerts against recorded average buy price, honest `WorkManager` check-recency disclosure, and `CSV` export of on-device price samples.
 - **More useful network diagnostics (`v1.7.1`):** APK downloads are distinguished from update checks, `3xx` redirects are not counted as failures, and network failures are classified. The exported `ZIP` now also includes `calls.csv`.
 - **Operator notices (`v1.7.0`):** new signed notices can arrive as local notifications without opening the app; no Firebase or separate notification server is used.
