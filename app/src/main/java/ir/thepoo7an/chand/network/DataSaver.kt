@@ -8,6 +8,7 @@ import android.net.ConnectivityManager
 import android.net.Network
 import android.net.NetworkCapabilities
 import android.os.Build
+import androidx.core.content.ContextCompat
 import ir.thepoo7an.chand.model.TimeRange
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.Flow
@@ -170,12 +171,12 @@ class AndroidNetworkCostSource(context: Context) : NetworkCostSource {
                 val receiverRegistered = runCatching {
                     // Android's Data Saver toggles are announced only to registered receivers.
                     val filter = IntentFilter(ConnectivityManager.ACTION_RESTRICT_BACKGROUND_CHANGED)
-                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                        appContext.registerReceiver(receiver, filter, Context.RECEIVER_NOT_EXPORTED)
-                    } else {
-                        @Suppress("UnspecifiedRegisterReceiverFlag")
-                        appContext.registerReceiver(receiver, filter)
-                    }
+                    ContextCompat.registerReceiver(
+                        appContext,
+                        receiver,
+                        filter,
+                        ContextCompat.RECEIVER_NOT_EXPORTED
+                    )
                 }.isSuccess
                 awaitClose {
                     if (callbackRegistered) runCatching { manager.unregisterNetworkCallback(callback) }

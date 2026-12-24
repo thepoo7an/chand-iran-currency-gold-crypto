@@ -40,6 +40,7 @@ internal fun NumericKeypad(
     onKeyPress: (String) -> Unit,
     keyHeight: Dp = 48.dp,
     rowSpacing: Dp = 8.dp,
+    backspaceContentDescription: String = "Backspace",
     modifier: Modifier = Modifier
 ) {
     val marketColors = LocalMarketColors.current
@@ -92,7 +93,7 @@ internal fun NumericKeypad(
                                 if (key == "BACKSPACE") {
                                     Icon(
                                         imageVector = Icons.AutoMirrored.Outlined.Backspace,
-                                        contentDescription = "Backspace",
+                                        contentDescription = backspaceContentDescription,
                                         tint = MaterialTheme.colorScheme.onPrimaryContainer,
                                         modifier = Modifier.size(20.dp)
                                     )

@@ -58,6 +58,7 @@ import ir.thepoo7an.chand.model.MarketAsset
 import ir.thepoo7an.chand.model.MarketUiState
 import ir.thepoo7an.chand.model.RemoteLiveNotice
 import ir.thepoo7an.chand.model.ThemeMode
+import ir.thepoo7an.chand.ui.components.MotionPolicy
 import ir.thepoo7an.chand.network.ProviderHealthRecord
 import ir.thepoo7an.chand.network.TomanRateBasis
 import ir.thepoo7an.chand.ui.components.DataSaverIndicator
@@ -323,6 +324,7 @@ fun MarketFeedScreen(
                 }
 
                 is MarketUiState.Ready -> {
+                    val animationsEnabled = remember(context) { MotionPolicy.systemAnimationsEnabled(context) }
                     PullToRefreshBox(
                         isRefreshing = uiState.isRefreshing,
                         onRefresh = onRefreshClick,
@@ -349,18 +351,22 @@ fun MarketFeedScreen(
                                     modifier = Modifier.fillMaxSize()
                                 ) {
                                     items(filteredAssets, key = { it.id }) { asset ->
-                                        ChandBentoCard(
-                                            asset = asset,
-                                            isPinned = asset.id in prefs.pinnedIds,
-                                            isFa = isFa,
-                                            usePersianDigits = prefs.usePersianDigits,
-                                            comparisonAssetIds = prefs.comparisonAssetIds,
-                                            referenceNowMillis = referenceNowMillis,
-                                            strings = strings,
-                                            onClick = { onAssetClick(asset) },
-                                            onPriceClick = { onAssetPriceClick(asset) },
-                                            onLongClick = { onTogglePin(asset.id) }
-                                        )
+                                        Box(
+                                            modifier = if (animationsEnabled) Modifier.animateItem() else Modifier
+                                        ) {
+                                            ChandBentoCard(
+                                                asset = asset,
+                                                isPinned = asset.id in prefs.pinnedIds,
+                                                isFa = isFa,
+                                                usePersianDigits = prefs.usePersianDigits,
+                                                comparisonAssetIds = prefs.comparisonAssetIds,
+                                                referenceNowMillis = referenceNowMillis,
+                                                strings = strings,
+                                                onClick = { onAssetClick(asset) },
+                                                onPriceClick = { onAssetPriceClick(asset) },
+                                                onLongClick = { onTogglePin(asset.id) }
+                                            )
+                                        }
                                     }
                                     if (prefs.showSupportCard) {
                                         item(
@@ -392,18 +398,22 @@ fun MarketFeedScreen(
                                 modifier = Modifier.fillMaxSize()
                             ) {
                                 items(filteredAssets, key = { it.id }) { asset ->
-                                    MarketAssetListRow(
-                                        asset = asset,
-                                        isPinned = asset.id in prefs.pinnedIds,
-                                        isFa = isFa,
-                                        usePersianDigits = prefs.usePersianDigits,
-                                        comparisonAssetIds = prefs.comparisonAssetIds,
-                                        referenceNowMillis = referenceNowMillis,
-                                        strings = strings,
-                                        onClick = { onAssetClick(asset) },
-                                        onPriceClick = { onAssetPriceClick(asset) },
-                                        onTogglePin = { onTogglePin(asset.id) }
-                                    )
+                                    Box(
+                                        modifier = if (animationsEnabled) Modifier.animateItem() else Modifier
+                                    ) {
+                                        MarketAssetListRow(
+                                            asset = asset,
+                                            isPinned = asset.id in prefs.pinnedIds,
+                                            isFa = isFa,
+                                            usePersianDigits = prefs.usePersianDigits,
+                                            comparisonAssetIds = prefs.comparisonAssetIds,
+                                            referenceNowMillis = referenceNowMillis,
+                                            strings = strings,
+                                            onClick = { onAssetClick(asset) },
+                                            onPriceClick = { onAssetPriceClick(asset) },
+                                            onTogglePin = { onTogglePin(asset.id) }
+                                        )
+                                    }
                                 }
                                 if (prefs.showSupportCard) {
                                     item(key = "support_dev_card") {

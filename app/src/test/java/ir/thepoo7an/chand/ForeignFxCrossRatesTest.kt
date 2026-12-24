@@ -252,8 +252,9 @@ class ForeignFxCrossRatesTest {
         assertEquals("2026-12-05", restored.date)
         assertEquals(0.92, restored.unitsPerUsd.getValue("EUR"), 1e-12)
         assertEquals(777L, restored.fetchedAtMillis)
-        assertEquals("2026-12-04", restored.previous!!.date)
-        assertEquals(0.93, restored.previous!!.unitsPerUsd.getValue("EUR"), 1e-12)
+        val restoredPrev = requireNotNull(restored.previous)
+        assertEquals("2026-12-04", restoredPrev.date)
+        assertEquals(0.93, restoredPrev.unitsPerUsd.getValue("EUR"), 1e-12)
         assertTrue(FiatCrossRates.isFreshEnough(restored.copy(fetchedAtMillis = now - 60_000L), now))
         assertFalse(FiatCrossRates.isFreshEnough(restored.copy(fetchedAtMillis = now - FiatCrossRates.REFRESH_INTERVAL_MILLIS), now))
         // Too old to use at all.

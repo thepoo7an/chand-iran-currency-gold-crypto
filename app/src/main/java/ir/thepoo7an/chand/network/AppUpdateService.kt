@@ -1,9 +1,6 @@
 package ir.thepoo7an.chand.network
 
 import android.os.Build
-import com.squareup.moshi.Json
-import com.squareup.moshi.JsonClass
-import com.squareup.moshi.Moshi
 import ir.thepoo7an.chand.BuildConfig
 import ir.thepoo7an.chand.network.traffic.TrafficContext
 import ir.thepoo7an.chand.network.traffic.TrafficOperationKind
@@ -13,12 +10,12 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
+import kotlinx.serialization.SerialName
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.Json
+import okhttp3.HttpUrl
 import okhttp3.OkHttpClient
-import retrofit2.Retrofit
-import retrofit2.converter.moshi.MoshiConverterFactory
-import retrofit2.http.GET
-import retrofit2.http.Path
-import retrofit2.http.Query
+import okhttp3.Request
 import java.io.File
 import java.io.FileOutputStream
 import java.io.IOException
@@ -26,39 +23,25 @@ import java.io.RandomAccessFile
 import java.util.concurrent.TimeUnit
 import javax.net.ssl.SSLException
 
-@JsonClass(generateAdapter = true)
+@Serializable
 data class GitHubReleaseAssetDto(
     val name: String = "",
-    @Json(name = "browser_download_url") val browserDownloadUrl: String = "",
+    @SerialName("browser_download_url") val browserDownloadUrl: String = "",
     val size: Long = 0L
 )
 
-@JsonClass(generateAdapter = true)
+@Serializable
 data class GitHubReleaseDto(
-    @Json(name = "tag_name") val tagName: String = "",
+    @SerialName("tag_name") val tagName: String = "",
     val name: String = "",
     val body: String = "",
-    @Json(name = "html_url") val htmlUrl: String = "",
+    @SerialName("html_url") val htmlUrl: String = "",
     val prerelease: Boolean = false,
     val draft: Boolean = false,
-    @Json(name = "published_at") val publishedAt: String = "",
+    @SerialName("published_at") val publishedAt: String = "",
     val assets: List<GitHubReleaseAssetDto> = emptyList()
 )
 
-interface GitHubReleaseApi {
-    @GET("repos/{owner}/{repo}/releases/latest")
-    suspend fun getLatestRelease(
-        @Path("owner") owner: String,
-        @Path("repo") repo: String
-    ): GitHubReleaseDto
-
-    @GET("repos/{owner}/{repo}/releases")
-    suspend fun listReleases(
-        @Path("owner") owner: String,
-        @Path("repo") repo: String,
-        @Query("per_page") perPage: Int = 5
-    ): List<GitHubReleaseDto>
-}
 
 data class ChangelogSection(
     val title: String?,
@@ -119,17 +102,38 @@ class AppUpdateService(
     private val trustedHosts: Set<String> = UpdateSecurityValidator.DEFAULT_TRUSTED_HOSTS,
     private val apkInspector: ApkPackageInspector? = null
 ) {
-    private val moshi: Moshi = Moshi.Builder().build()
-    private val metadataAdapter by lazy { moshi.adapter(UpdateReleaseMetadataDto::class.java) }
-
-    private val api: GitHubReleaseApi by lazy {
-        Retrofit.Builder()
-            .baseUrl("https://api.github.com/")
-            .client(NetworkConfig.clientFor(NetworkConfig.RequestProfile.UPDATE_CHECK, client))
-            .addConverterFactory(MoshiConverterFactory.create(moshi))
-            .build()
-            .create(GitHubReleaseApi::class.java)
+    private val json: Json = Json {
+        ignoreUnknownKeys = true
+        coerceInputValues = true
     }
+
+    private val apiClient: OkHttpClient by lazy {
+        NetworkConfig.clientFor(NetworkConfig.RequestProfile.UPDATE_CHECK, client)
+    }
+
+    private suspend fun fetchGitHubJson(url: HttpUrl): String {
+        val request = Request.Builder()
+            .url(url)
+            .header("Accept", "application/vnd.github+json")
+            .build()
+        return when (val outcome = NetworkConfig.executeRequest(apiClient, request)) {
+            is NetworkOutcome.Success -> outcome.data
+            is NetworkOutcome.HttpError -> throw NetworkConfig.HttpStatusException(
+                outcome.code,
+                "HTTP ${outcome.code} for $url"
+            )
+            is NetworkOutcome.Failure -> throw outcome.cause
+        }
+    }
+
+    private fun githubReleasesBaseUrl(owner: String, repo: String): HttpUrl.Builder =
+        HttpUrl.Builder()
+            .scheme("https")
+            .host("api.github.com")
+            .addPathSegment("repos")
+            .addPathSegment(owner)
+            .addPathSegment(repo)
+            .addPathSegment("releases")
 
     private val downloadClient: OkHttpClient by lazy {
         client.newBuilder()
@@ -305,7 +309,9 @@ class AppUpdateService(
                 baseDelayMillis = profile.baseDelayMillis,
                 maxDelayMillis = profile.maxDelayMillis
             ) {
-                api.getLatestRelease(owner, repo)
+                val url = githubReleasesBaseUrl(owner, repo).addPathSegment("latest").build()
+                val raw = fetchGitHubJson(url)
+                json.decodeFromString<GitHubReleaseDto>(raw)
             }.takeUnless { it.draft || it.prerelease }
         } catch (ce: CancellationException) {
             throw ce
@@ -330,7 +336,11 @@ class AppUpdateService(
                 baseDelayMillis = profile.baseDelayMillis,
                 maxDelayMillis = profile.maxDelayMillis
             ) {
-                api.listReleases(owner, repo, perPage = 10)
+                val url = githubReleasesBaseUrl(owner, repo)
+                    .addQueryParameter("per_page", "10")
+                    .build()
+                val raw = fetchGitHubJson(url)
+                json.decodeFromString<List<GitHubReleaseDto>>(raw)
             }
             ReleaseLookup(selectLatestStableRelease(list), listSucceeded = true, lastFailure = latestFailure)
         } catch (ce: CancellationException) {
@@ -356,7 +366,7 @@ class AppUpdateService(
         safeReleasePageUrl: String
     ): AppUpdateState = try {
         val rawMeta = fetchHttpsText(metadataAsset.browserDownloadUrl)
-        val metadataDto = runCatching { metadataAdapter.fromJson(rawMeta) }.getOrNull()
+        val metadataDto = runCatching { json.decodeFromString<UpdateReleaseMetadataDto>(rawMeta) }.getOrNull()
             ?: throw AppUpdateException(
                 UpdateErrorReason.METADATA_INVALID,
                 "Malformed update metadata JSON"
@@ -756,229 +766,40 @@ class AppUpdateService(
             }.getOrDefault(false)
         }
 
-        /**
-         * Parses GitHub Release markdown notes into structured changelog sections, filtering out
-         * redundant APK file-list boilerplate and Full Changelog URL lines while keeping clean
-         * bilingual release bullets.
-         *
-         * Three kinds of text are deliberately dropped, because they are for maintainers and were
-         * reaching the update dialog as if they were release notes:
-         * - the download section (the dialog has its own download button),
-         * - the audit trail this repository's release body appends below it (`### Changes since
-         *   \`v1.4.0\`` with commit subjects and hashes) and the generated footer after the horizontal
-         *   rule (`- Version:`, `- Base:`, `- Commit:`, `- Generated:`),
-         * - markdown left-overs inside titles (backticks, bold, links).
-         *
-         * An empty result means "nothing worth showing", and the dialog prints its release-page
-         * fallback instead of a wall of hashes.
-         */
-        fun parseReleaseNotes(rawBody: String): List<ChangelogSection> {
-            val normalized = rawBody.replace("\r\n", "\n").trim()
-            if (normalized.isBlank()) return emptyList()
-
-            val lines = normalized.lines()
-            val sections = mutableListOf<ChangelogSection>()
-            var currentTitle: String? = null
-            var currentItems = mutableListOf<String>()
-            var skippingSection = false
-
-            fun flushSection() {
-                if (currentItems.isNotEmpty()) {
-                    sections.add(ChangelogSection(title = currentTitle, items = currentItems.toList()))
-                }
-                currentItems = mutableListOf()
-            }
-
-            for (rawLine in lines) {
-                val trimmed = rawLine.trim()
-                if (trimmed.isEmpty()) continue
-
-                // Everything after the horizontal rule is the footer our release workflow appends
-                // (base tag, commit, timestamp). A user reading "what changed" does not need it.
-                if (isHorizontalRule(trimmed)) break
-
-                if (trimmed.startsWith("#")) {
-                    flushSection()
-                    val headingText = cleanMarkdownInline(trimmed.trimStart('#').trim())
-                    val lower = headingText.lowercase()
-                    skippingSection = isDownloadHeading(headingText, lower) || isAuditTrailHeading(lower)
-                    currentTitle = headingText.takeIf { it.isNotBlank() && !skippingSection }
-                    continue
-                }
-
-                if (skippingSection) {
-                    continue
-                }
-
-                if (trimmed.startsWith("**Full Changelog**", ignoreCase = true) ||
-                    trimmed.startsWith("Full Changelog:", ignoreCase = true)
-                ) {
-                    continue
-                }
-
-                if (isAuditTrailLine(trimmed)) {
-                    continue
-                }
-
-                val isBullet = trimmed.startsWith("- ") ||
-                    trimmed.startsWith("* ") ||
-                    trimmed.startsWith("• ") ||
-                    Regex("""^\d+\.\s+""").containsMatchIn(trimmed)
-
-                val content = if (isBullet) {
-                    trimmed
-                        .replaceFirst(Regex("""^(?:[-*•]|\d+\.)\s+"""), "")
-                        .trim()
-                } else {
-                    trimmed
-                }
-
-                val cleaned = cleanMarkdownInline(content).replace(TIDY_INLINE_SPACES, " ")
-                if (cleaned.isNotBlank()) {
-                    currentItems.add(cleaned)
-                }
-            }
-            flushSection()
-            return sections
-        }
-
-        /** Runs of spaces/tabs inside one line; a copy-pasted note should not keep its indentation. */
-        private val TIDY_INLINE_SPACES = Regex("""[ \t]{2,}""")
-
-        /** `---`, `***`, `___`: the separator the release body puts before its maintainer footer. */
-        private fun isHorizontalRule(line: String): Boolean =
-            line.length >= 3 && line.all { it == line[0] } && (line[0] == '-' || line[0] == '*' || line[0] == '_')
-
-        /** The APK file list. The dialog has its own download button, so these lines are noise there. */
-        private fun isDownloadHeading(headingText: String, lower: String): Boolean =
-            "download" in lower &&
-                ("فایل نصب" in headingText || "📲" in headingText || lower.startsWith("download"))
-
-        /**
-         * `### Changes since \`v1.4.0\`` / `### Recent commits`: the automatically generated commit
-         * list (`- fix(sources): ... (8abc236)`, including the reverts of the review round-trip).
-         * It duplicates the summary, and a hash means nothing to a user deciding whether to update.
-         */
-        private fun isAuditTrailHeading(lower: String): Boolean =
-            "changes since" in lower || "recent commits" in lower || lower == "commits" || lower == "commit list"
-
-        /** `- Version: v1.4.1` / `- Base: v1.4.0` / `- Commit: faab689` / `- Generated: ...` footer lines. */
-        private fun isAuditTrailLine(trimmed: String): Boolean =
-            Regex("""^[-*•]?\s*(version|base|commit|generated)\s*:""", RegexOption.IGNORE_CASE)
-                .containsMatchIn(trimmed)
-
-        private fun cleanMarkdownInline(text: String): String {
-            var out = text
-            out = out.replace(Regex("""\[([^\]]+)]\([^)]+\)"""), "$1")
-            out = out.replace(Regex("""\s+by\s+@\S+\s+in\s+https?://\S+$""", RegexOption.IGNORE_CASE), "")
-            out = out.replace(Regex("""\s+in\s+https?://github\.com/\S+$""", RegexOption.IGNORE_CASE), "")
-            out = out.replace("**", "").replace("__", "").replace("`", "")
-            return out.trim()
-        }
+        /** Delegates to [UpdateReleaseParsing.parseReleaseNotes]. */
+        fun parseReleaseNotes(rawBody: String): List<ChangelogSection> =
+            UpdateReleaseParsing.parseReleaseNotes(rawBody)
 
         fun selectLatestStableRelease(releases: List<GitHubReleaseDto>): GitHubReleaseDto? =
-            releases.firstOrNull { !it.draft && !it.prerelease }
+            UpdateReleaseParsing.selectLatestStableRelease(releases)
 
-        fun parseRepoSlug(raw: String): Pair<String, String>? {
-            val cleaned = raw.trim()
-                .removePrefix("https://github.com/")
-                .removePrefix("http://github.com/")
-                .trim('/')
-            val parts = cleaned.split('/').filter { it.isNotBlank() }
-            if (parts.size < 2) return null
-            return parts[0] to parts[1]
-        }
+        fun parseRepoSlug(raw: String): Pair<String, String>? =
+            UpdateReleaseParsing.parseRepoSlug(raw)
 
-        /**
-         * Picks the APK that fits this device, independent of the product name.
-         *
-         * Releases published after the Nerkhnama rename carry `Nerkhnama-*` assets; every release
-         * published before it carries `Chand-*`. Both are accepted on purpose: an install that
-         * already exists must keep updating, and the ABI matching only looks at the architecture
-         * token, so a rename can never redirect a device to the wrong build. When one release
-         * carries both prefixes for the same ABI the canonical `Nerkhnama-*` asset wins, and the
-         * ordering is stable so the choice never depends on the API's asset order.
-         */
         fun pickBestApkAsset(
             assets: List<GitHubReleaseAssetDto>,
             supportedAbis: Array<String>
-        ): GitHubReleaseAssetDto? {
-            val apkAssets = assets
-                .filter { it.name.endsWith(".apk", ignoreCase = true) }
-                .sortedBy { apkNameRank(it.name) }
-            if (apkAssets.isEmpty()) return null
+        ): GitHubReleaseAssetDto? = UpdateReleaseParsing.pickBestApkAsset(assets, supportedAbis)
 
-            for (abi in supportedAbis) {
-                if (abi.isBlank()) continue
-                val match = apkAssets.firstOrNull { it.name.contains(abi, ignoreCase = true) }
-                if (match != null) return match
-            }
+        fun extractBuildNumber(release: GitHubReleaseDto): Int? =
+            UpdateReleaseParsing.extractBuildNumber(release)
 
-            return apkAssets.firstOrNull { it.name.contains("universal", ignoreCase = true) }
-                ?: apkAssets.first()
-        }
-
-        /**
-         * Canonical > legacy > anything else. The three ranks are what keeps a mixed release
-         * deterministic; unchanged ordering inside a rank preserves the API's own preference.
-         */
-        private fun apkNameRank(name: String): Int = when {
-            name.startsWith(APK_PREFIX_CANONICAL, ignoreCase = true) -> 0
-            name.startsWith(APK_PREFIX_LEGACY, ignoreCase = true) -> 1
-            else -> 2
-        }
-
-        fun extractBuildNumber(release: GitHubReleaseDto): Int? {
-            val tagMatch = Regex("""(?:build[-_]?|b)(\d+)""", RegexOption.IGNORE_CASE)
-                .find(release.tagName)
-                ?.groupValues?.getOrNull(1)?.toIntOrNull()
-            if (tagMatch != null) return tagMatch
-
-            val titleMatch = Regex("""\(Build\s+(\d+)\)""", RegexOption.IGNORE_CASE)
-                .find(release.name)
-                ?.groupValues?.getOrNull(1)?.toIntOrNull()
-            return titleMatch
-        }
-
-        fun extractCleanVersionName(release: GitHubReleaseDto): String {
-            val tag = release.tagName.trim()
-            if (tag.startsWith("v", ignoreCase = true)) {
-                return tag.substring(1)
-            }
-            val titleSemver = Regex("""v(\d+(?:\.\d+)*)""", RegexOption.IGNORE_CASE)
-                .find(release.name)
-                ?.groupValues?.getOrNull(1)
-            if (!titleSemver.isNullOrBlank()) return titleSemver
-            return tag.ifBlank { release.name }
-        }
+        fun extractCleanVersionName(release: GitHubReleaseDto): String =
+            UpdateReleaseParsing.extractCleanVersionName(release)
 
         fun isRemoteNewer(
             currentVersionName: String,
             currentVersionCode: Int,
             remoteVersionName: String,
             remoteBuildCode: Int?
-        ): Boolean {
-            // versionCode is the only ordering signal: versionName is a human-facing semver from
-            // version.txt and is not tied to the build counter (1.0.62 -> 1.1.0 is a new build, and a
-            // name can stay the same across builds). The name is only consulted for a legacy release
-            // whose tag and title carry no build number at all.
-            if (remoteBuildCode != null) {
-                return remoteBuildCode > currentVersionCode
-            }
-            return compareVersionStrings(remoteVersionName, currentVersionName) > 0
-        }
+        ): Boolean = UpdateReleaseParsing.isRemoteNewer(
+            currentVersionName = currentVersionName,
+            currentVersionCode = currentVersionCode,
+            remoteVersionName = remoteVersionName,
+            remoteBuildCode = remoteBuildCode
+        )
 
-        fun compareVersionStrings(a: String, b: String): Int {
-            val aParts = a.replace(Regex("[^0-9.]"), "").split('.').mapNotNull { it.toIntOrNull() }
-            val bParts = b.replace(Regex("[^0-9.]"), "").split('.').mapNotNull { it.toIntOrNull() }
-            if (aParts.isEmpty() || bParts.isEmpty()) return 0
-            val maxLen = maxOf(aParts.size, bParts.size)
-            for (i in 0 until maxLen) {
-                val av = aParts.getOrElse(i) { 0 }
-                val bv = bParts.getOrElse(i) { 0 }
-                if (av != bv) return av.compareTo(bv)
-            }
-            return 0
-        }
+        fun compareVersionStrings(a: String, b: String): Int =
+            UpdateReleaseParsing.compareVersionStrings(a, b)
     }
 }

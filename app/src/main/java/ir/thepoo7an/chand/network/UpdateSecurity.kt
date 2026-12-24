@@ -6,8 +6,8 @@ import android.content.pm.PackageManager
 import android.os.Build
 import android.os.StatFs
 import androidx.core.content.pm.PackageInfoCompat
-import com.squareup.moshi.Json
-import com.squareup.moshi.JsonClass
+import kotlinx.serialization.SerialName
+import kotlinx.serialization.Serializable
 import ir.thepoo7an.chand.BuildConfig
 import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
@@ -48,23 +48,23 @@ class AppUpdateException(
     cause: Throwable? = null
 ) : IOException(message, cause)
 
-@JsonClass(generateAdapter = true)
+@Serializable
 data class UpdateArtifactMetadataDto(
     val name: String = "",
-    @Json(name = "package_name") val packageName: String = "",
-    @Json(name = "version_code") val versionCode: Int = 0,
-    @Json(name = "version_name") val versionName: String = "",
-    @Json(name = "download_url") val downloadUrl: String = "",
+    @SerialName("package_name") val packageName: String = "",
+    @SerialName("version_code") val versionCode: Int = 0,
+    @SerialName("version_name") val versionName: String = "",
+    @SerialName("download_url") val downloadUrl: String = "",
     val sha256: String = "",
-    @Json(name = "size_bytes") val sizeBytes: Long = 0L
+    @SerialName("size_bytes") val sizeBytes: Long = 0L
 )
 
-@JsonClass(generateAdapter = true)
+@Serializable
 data class UpdateReleaseMetadataDto(
-    @Json(name = "schema_version") val schemaVersion: Int = 1,
-    @Json(name = "package_name") val packageName: String = "",
-    @Json(name = "version_code") val versionCode: Int = 0,
-    @Json(name = "version_name") val versionName: String = "",
+    @SerialName("schema_version") val schemaVersion: Int = 1,
+    @SerialName("package_name") val packageName: String = "",
+    @SerialName("version_code") val versionCode: Int = 0,
+    @SerialName("version_name") val versionName: String = "",
     val artifacts: List<UpdateArtifactMetadataDto> = emptyList()
 )
 

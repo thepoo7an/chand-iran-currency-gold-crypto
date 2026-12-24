@@ -240,6 +240,7 @@ fun ConverterScreen(
                     NumericKeypad(
                         usePersianDigits = prefs.usePersianDigits,
                         onKeyPress = onKeypadPress,
+                        backspaceContentDescription = ir.thepoo7an.chand.ui.strings.UpgradeFeatureStrings.forLanguage(isFa).backspaceAction,
                         modifier = Modifier
                             .weight(0.9f)
                             .align(Alignment.Bottom)
@@ -281,6 +282,7 @@ fun ConverterScreen(
                         onKeyPress = onKeypadPress,
                         keyHeight = 48.dp,
                         rowSpacing = 6.dp,
+                        backspaceContentDescription = ir.thepoo7an.chand.ui.strings.UpgradeFeatureStrings.forLanguage(isFa).backspaceAction,
                         modifier = Modifier
                             .fillMaxWidth()
                             .padding(bottom = 8.dp)
@@ -326,6 +328,7 @@ fun ConverterScreen(
                         onKeyPress = onKeypadPress,
                         keyHeight = 48.dp,
                         rowSpacing = if (isCompactHeight) 6.dp else 8.dp,
+                        backspaceContentDescription = ir.thepoo7an.chand.ui.strings.UpgradeFeatureStrings.forLanguage(isFa).backspaceAction,
                         modifier = Modifier
                             .fillMaxWidth()
                             .padding(bottom = if (isCompactHeight) 4.dp else 8.dp)

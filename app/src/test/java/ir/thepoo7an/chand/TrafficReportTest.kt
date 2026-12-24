@@ -498,15 +498,26 @@ class TrafficReportTest {
             chooser.flags and Intent.FLAG_GRANT_READ_URI_PERMISSION != 0
         )
 
-        @Suppress("DEPRECATION")
-        val inner = chooser.getParcelableExtra<Intent>(Intent.EXTRA_INTENT)
+        val inner = androidx.core.content.IntentCompat.getParcelableExtra(
+            chooser,
+            Intent.EXTRA_INTENT,
+            Intent::class.java
+        )
         assertNotNull("the chooser wraps a send intent", inner)
-        assertEquals(Intent.ACTION_SEND, inner!!.action)
-        assertEquals("application/zip", inner.type)
-        assertEquals(uri, inner.getParcelableExtra<Uri>(Intent.EXTRA_STREAM))
+        val sendIntent = requireNotNull(inner)
+        assertEquals(Intent.ACTION_SEND, sendIntent.action)
+        assertEquals("application/zip", sendIntent.type)
+        assertEquals(
+            uri,
+            androidx.core.content.IntentCompat.getParcelableExtra(
+                sendIntent,
+                Intent.EXTRA_STREAM,
+                Uri::class.java
+            )
+        )
         assertTrue(
             "the send intent carries the read grant",
-            inner.flags and Intent.FLAG_GRANT_READ_URI_PERMISSION != 0
+            sendIntent.flags and Intent.FLAG_GRANT_READ_URI_PERMISSION != 0
         )
         assertNotNull("clipData travels with the uri, for targets that read it", inner.clipData)
         assertEquals(uri, inner.clipData!!.getItemAt(0).uri)

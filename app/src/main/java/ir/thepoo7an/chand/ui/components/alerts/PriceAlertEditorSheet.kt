@@ -56,6 +56,7 @@ internal fun PriceAlertEditorSheet(
     isFa: Boolean,
     usePersianDigits: Boolean,
     strings: ChandStrings,
+    initialRuleType: AlertRuleType = AlertRuleType.PRICE_BOUNDS,
     onSave: (
         assetId: String,
         ruleType: AlertRuleType,
@@ -71,8 +72,8 @@ internal fun PriceAlertEditorSheet(
     val marketColors = LocalMarketColors.current
     val smartStrings = SmartAlertStrings.forLanguage(isFa)
 
-    var selectedRule by remember(existingAlert) {
-        mutableStateOf(existingAlert?.ruleType ?: AlertRuleType.PRICE_BOUNDS)
+    var selectedRule by remember(existingAlert, initialRuleType) {
+        mutableStateOf(existingAlert?.ruleType ?: initialRuleType)
     }
     var selectedAssetId by remember(existingAlert, defaultAssetId) {
         mutableStateOf(existingAlert?.assetId ?: defaultAssetId)

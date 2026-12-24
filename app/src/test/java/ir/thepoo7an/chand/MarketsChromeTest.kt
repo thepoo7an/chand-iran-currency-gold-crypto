@@ -74,7 +74,7 @@ class MarketsChromeTest {
             freshness = DataFreshness.LIVE
         )
     ) {
-        Locale.setDefault(if (language == AppLanguage.FA) Locale("fa", "IR") else Locale.US)
+        Locale.setDefault(if (language == AppLanguage.FA) Locale.forLanguageTag("fa-IR") else Locale.US)
         val strings = stringsFor(language)
         val prefs = AppPreferences(language = language)
         composeRule.activityRule.scenario.onActivity { activity ->
@@ -428,7 +428,7 @@ class MarketsChromeTest {
     @Test
     @Config(qualifiers = "w320dp-h560dp")
     fun `converter keypad zero and dot row stays strictly above bottom dock clearance on compact phones`() {
-        Locale.setDefault(Locale("fa", "IR"))
+        Locale.setDefault(Locale.forLanguageTag("fa-IR"))
         val prefs = AppPreferences(language = AppLanguage.FA, usePersianDigits = true)
         val assets = listOf(
             sampleAsset(id = "USD", price = 292_890.0),

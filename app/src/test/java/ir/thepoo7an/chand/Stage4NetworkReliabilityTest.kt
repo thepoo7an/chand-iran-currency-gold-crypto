@@ -32,7 +32,6 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Test
-import retrofit2.HttpException
 import java.io.File
 import java.io.IOException
 import java.nio.file.Files
@@ -159,7 +158,7 @@ class Stage4NetworkReliabilityTest {
     }
 
     @Test
-    fun `retrySuspend handles Retrofit HttpException retryability and respects cancellation`() = runTest {
+    fun `retrySuspend handles HttpStatusException retryability and respects cancellation`() = runTest {
         var transientCalls = 0
         val recovered = NetworkConfig.retrySuspend(
             maxAttempts = 3,
@@ -168,8 +167,7 @@ class Stage4NetworkReliabilityTest {
         ) {
             transientCalls++
             if (transientCalls == 1) {
-                val resp = retrofit2.Response.error<String>(503, "busy".toResponseBody("text/plain".toMediaType()))
-                throw HttpException(resp)
+                throw NetworkConfig.HttpStatusException(503, "busy")
             }
             "ok"
         }
@@ -185,11 +183,10 @@ class Stage4NetworkReliabilityTest {
                 maxDelayMillis = 4L
             ) {
                 permCalls++
-                val resp = retrofit2.Response.error<String>(404, "missing".toResponseBody("text/plain".toMediaType()))
-                throw HttpException(resp)
+                throw NetworkConfig.HttpStatusException(404, "missing")
             }
-        } catch (e: HttpException) {
-            caughtCode = e.code()
+        } catch (e: NetworkConfig.HttpStatusException) {
+            caughtCode = e.code
         }
         assertEquals(404, caughtCode)
         assertEquals(1, permCalls)

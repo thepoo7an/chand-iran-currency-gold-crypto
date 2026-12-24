@@ -5,8 +5,13 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
+import ir.thepoo7an.chand.data.LocalBackupImportMode
+import ir.thepoo7an.chand.data.LocalBackupImportSummary
 import ir.thepoo7an.chand.data.MarketRepository
 import ir.thepoo7an.chand.data.AutoRefreshPolicy
+import ir.thepoo7an.chand.data.PortfolioHistoryCalculator
+import ir.thepoo7an.chand.data.PortfolioHistoryPoint
+import ir.thepoo7an.chand.data.PortfolioHistoryResult
 import ir.thepoo7an.chand.data.PortfolioSummary
 import ir.thepoo7an.chand.data.PortfolioValuation
 import ir.thepoo7an.chand.data.SnapshotPolicy
@@ -49,6 +54,7 @@ import ir.thepoo7an.chand.network.traffic.TrafficOrigin
 import ir.thepoo7an.chand.util.AppLog
 import ir.thepoo7an.chand.widget.WidgetSyncCoordinator
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -60,6 +66,7 @@ import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
@@ -149,16 +156,27 @@ class MarketViewModel(
     )
     val liveConfigSyncState: StateFlow<RemoteConfigUiState> get() = userActions.liveConfigSyncState
 
-    private val _comparisonAssetId = MutableStateFlow<String?>(null)
-    val comparisonAssetId: StateFlow<String?> = _comparisonAssetId.asStateFlow()
+    private val _selectedTimeRange = MutableStateFlow(TimeRange.H24)
+    val selectedTimeRange: StateFlow<TimeRange> = _selectedTimeRange.asStateFlow()
 
-    private val _comparisonHistoryPoints = MutableStateFlow<List<AssetHistoryPoint>>(emptyList())
-    val comparisonHistoryPoints: StateFlow<List<AssetHistoryPoint>> = _comparisonHistoryPoints.asStateFlow()
+    private val historyDelegate = MarketHistoryDelegate(
+        scope = viewModelScope,
+        repository = repository,
+        preferencesFlow = preferences,
+        networkCostSource = networkCostSource,
+        clockMillis = clockMillis,
+        currentDetailAsset = { _selectedAssetForDetail.value },
+        currentTimeRange = { _selectedTimeRange.value }
+    )
 
-    private val _isComparisonLoading = MutableStateFlow(false)
-    val isComparisonLoading: StateFlow<Boolean> = _isComparisonLoading.asStateFlow()
-
-    private var comparisonJob: Job? = null
+    val comparisonAssetId: StateFlow<String?> get() = historyDelegate.comparisonAssetId
+    val comparisonHistoryPoints: StateFlow<List<AssetHistoryPoint>> get() = historyDelegate.comparisonHistoryPoints
+    val isComparisonLoading: StateFlow<Boolean> get() = historyDelegate.isComparisonLoading
+    val historyPoints: StateFlow<List<AssetHistoryPoint>> get() = historyDelegate.historyPoints
+    val historySourceLabel: StateFlow<String> get() = historyDelegate.historySourceLabel
+    val historyMeta: StateFlow<HistoryMeta> get() = historyDelegate.historyMeta
+    val isHistoryLoading: StateFlow<Boolean> get() = historyDelegate.isHistoryLoading
+    val isHistoryDeferred: StateFlow<Boolean> get() = historyDelegate.isHistoryDeferred
 
     private val _uiState = MutableStateFlow<MarketUiState>(MarketUiState.Loading)
     val uiState: StateFlow<MarketUiState> = _uiState.asStateFlow()
@@ -175,12 +193,6 @@ class MarketViewModel(
     private val _selectedAssetForSourceBreakdown = MutableStateFlow<MarketAsset?>(null)
     val selectedAssetForSourceBreakdown: StateFlow<MarketAsset?> = _selectedAssetForSourceBreakdown.asStateFlow()
 
-    private val _selectedTimeRange = MutableStateFlow(TimeRange.H24)
-    val selectedTimeRange: StateFlow<TimeRange> = _selectedTimeRange.asStateFlow()
-
-    private val _historyPoints = MutableStateFlow<List<AssetHistoryPoint>>(emptyList())
-    val historyPoints: StateFlow<List<AssetHistoryPoint>> = _historyPoints.asStateFlow()
-
     /**
      * USD/USDT spread for the open detail sheet, built from pairs this device recorded. Null for any
      * asset other than USD and USDT.
@@ -196,30 +208,6 @@ class MarketViewModel(
             null
         }
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
-
-    private val _historySourceLabel = MutableStateFlow("")
-    val historySourceLabel: StateFlow<String> = _historySourceLabel.asStateFlow()
-
-    /** How the shown history may be read: daily points (no clock time) and the source's real range extremes. */
-    private val _historyMeta = MutableStateFlow(HistoryMeta())
-    val historyMeta: StateFlow<HistoryMeta> = _historyMeta.asStateFlow()
-
-    /**
-     * The last good series per asset and range in this process, so a failed or empty reload (typically the
-     * first one after the app comes back from the background) never replaces a chart with nothing.
-     */
-    private val historyMemory = java.util.concurrent.ConcurrentHashMap<String, AssetHistoryResult>()
-    private var historyLoadedAtMillis: Long = 0L
-
-    private val _isHistoryLoading = MutableStateFlow(false)
-    val isHistoryLoading: StateFlow<Boolean> = _isHistoryLoading.asStateFlow()
-
-    /**
-     * `true` while the data saver held the selected long-range chart back and nothing is cached for it: the
-     * detail sheet then offers a button that loads it ([loadDeferredHistory]).
-     */
-    private val _isHistoryDeferred = MutableStateFlow(false)
-    val isHistoryDeferred: StateFlow<Boolean> = _isHistoryDeferred.asStateFlow()
 
     /** Whether the data saver is active right now (setting x current network); drives the small indicator. */
     val dataSaverActive: StateFlow<Boolean> = combine(
@@ -284,6 +272,29 @@ class MarketViewModel(
         initialValue = PortfolioValuation.evaluate(emptyList(), emptyList())
     )
 
+    val portfolioHistory: StateFlow<PortfolioHistoryResult> = combine(
+        portfolioHoldings,
+        _uiState
+    ) { holdings, _ ->
+        val nowSec = clockMillis() / 1000L
+        val samples = repository.priceSampleStore.cached()
+            ?: runCatching { repository.priceSampleStore.load(nowSec) }.getOrDefault(emptyMap())
+        PortfolioHistoryCalculator.computeDetailed(holdings, samples, nowSec)
+    }.flowOn(Dispatchers.Default)
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5_000),
+            initialValue = PortfolioHistoryResult()
+        )
+
+    val portfolioHistoryPoints: StateFlow<List<PortfolioHistoryPoint>> = portfolioHistory
+        .map { it.points }
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5_000),
+            initialValue = emptyList()
+        )
+
     val filteredAssets: StateFlow<List<MarketAsset>> = combine(
         _uiState,
         preferences,
@@ -325,7 +336,6 @@ class MarketViewModel(
 
     private var pollingJob: Job? = null
     private var refreshJob: Job? = null
-    private var historyJob: Job? = null
 
     init {
         observeConverterSelection()
@@ -668,6 +678,12 @@ class MarketViewModel(
         }
     }
 
+    fun setPortfolioHideBalances(hidden: Boolean) {
+        viewModelScope.launch {
+            repository.setPortfolioHideBalances(hidden)
+        }
+    }
+
     fun clearWidgetInstanceAssets(appWidgetId: Int) {
         viewModelScope.launch {
             repository.clearWidgetInstanceAssets(appWidgetId)
@@ -688,7 +704,10 @@ class MarketViewModel(
 
     suspend fun exportPortfolioCsv(): String = userActions.exportPortfolioCsv()
 
-    suspend fun importBackupJson(raw: String): Result<Pair<Int, Int>> = userActions.importBackupJson(raw)
+    suspend fun importBackupJson(
+        raw: String,
+        mode: LocalBackupImportMode = LocalBackupImportMode.MERGE
+    ): Result<LocalBackupImportSummary> = userActions.importBackupJson(raw, mode)
 
     fun upsertPriceAlert(
         existingId: String?,
@@ -785,8 +804,8 @@ class MarketViewModel(
     fun openAssetDetail(asset: MarketAsset) {
         _selectedAssetForDetail.value = asset
         _selectedTimeRange.value = TimeRange.H24
-        showRememberedHistory(asset.id, TimeRange.H24)
-        loadHistoryFor(asset, TimeRange.H24, forceRefresh = false)
+        historyDelegate.showRememberedHistory(asset.id, TimeRange.H24)
+        historyDelegate.loadHistoryFor(asset, TimeRange.H24, forceRefresh = false)
         if (isSpreadAsset(asset.id)) {
             // The widget worker records pairs in its own process; pick those up.
             viewModelScope.launch {
@@ -812,9 +831,7 @@ class MarketViewModel(
 
     fun closeAssetDetail() {
         _selectedAssetForDetail.value = null
-        _isHistoryDeferred.value = false
-        historyJob?.cancel()
-        selectComparisonAsset(null)
+        historyDelegate.clearOnClose()
     }
 
     fun openSourceBreakdown(asset: MarketAsset) {
@@ -828,169 +845,38 @@ class MarketViewModel(
     fun selectTimeRange(range: TimeRange) {
         _selectedTimeRange.value = range
         val asset = _selectedAssetForDetail.value ?: return
-        showRememberedHistory(asset.id, range)
-        loadHistoryFor(asset, range, forceRefresh = false)
-        val cmpId = _comparisonAssetId.value
+        historyDelegate.showRememberedHistory(asset.id, range)
+        historyDelegate.loadHistoryFor(asset, range, forceRefresh = false)
+        val cmpId = comparisonAssetId.value
         if (cmpId != null) {
             val cmpAsset = (_uiState.value as? MarketUiState.Ready)?.assets?.firstOrNull { it.id == cmpId }
-            loadComparisonHistory(cmpAsset, range)
+            historyDelegate.loadComparisonHistory(cmpAsset, range)
         }
     }
 
-    fun selectComparisonAsset(asset: MarketAsset?) {
-        comparisonJob?.cancel()
-        if (asset == null || asset.id == _selectedAssetForDetail.value?.id) {
-            _comparisonAssetId.value = null
-            _comparisonHistoryPoints.value = emptyList()
-            _isComparisonLoading.value = false
-            return
-        }
-        _comparisonAssetId.value = asset.id
-        loadComparisonHistory(asset, _selectedTimeRange.value)
-    }
-
-    private fun loadComparisonHistory(asset: MarketAsset?, range: TimeRange) {
-        comparisonJob?.cancel()
-        if (asset == null) {
-            _comparisonHistoryPoints.value = emptyList()
-            _isComparisonLoading.value = false
-            return
-        }
-        val key = historyKey(asset.id, range)
-        val remembered = historyMemory[key]
-        if (remembered != null && remembered.points.size >= 2) {
-            _comparisonHistoryPoints.value = remembered.points
-            _isComparisonLoading.value = false
-            return
-        }
-        _isComparisonLoading.value = true
-        _comparisonHistoryPoints.value = emptyList()
-        comparisonJob = viewModelScope.launch {
-            try {
-                val res = TrafficContext.withOrigin(TrafficOrigin.CHART_HISTORY) {
-                    repository.fetchHistory(
-                        asset,
-                        range,
-                        forceRefresh = false,
-                        allowNetwork = true
-                    )
-                }
-                if (res.points.size >= 2) {
-                    historyMemory[key] = res
-                    _comparisonHistoryPoints.value = res.points
-                }
-            } catch (ce: CancellationException) {
-                throw ce
-            } catch (t: Throwable) {
-                AppLog.w("Comparison history load failed for ${asset.id}", t)
-            } finally {
-                _isComparisonLoading.value = false
-            }
-        }
-    }
+    fun selectComparisonAsset(asset: MarketAsset?) = historyDelegate.selectComparisonAsset(asset)
 
     /**
      * Called when the app comes back to the foreground: the open chart is reloaded, keeping what it shows
-     * until a good series arrives. (Before, nothing reloaded it, and a reload that failed blanked it.)
+     * until a good series arrives.
      */
     fun onAppResumed() {
         val asset = _selectedAssetForDetail.value ?: return
-        loadHistoryFor(asset, _selectedTimeRange.value, forceRefresh = false)
+        historyDelegate.loadHistoryFor(asset, _selectedTimeRange.value, forceRefresh = false)
     }
 
     /** After a market refresh, an open 24H chart is reloaded once its data is a minute old. */
-    private fun reloadOpenHistoryIfStale() {
-        val asset = _selectedAssetForDetail.value ?: return
-        if (_selectedTimeRange.value != TimeRange.H24) return
-        if (historyJob?.isActive == true) return
-        if (clockMillis() - historyLoadedAtMillis < OPEN_CHART_RELOAD_MILLIS) return
-        loadHistoryFor(asset, TimeRange.H24, forceRefresh = false)
-    }
-
-    private fun historyKey(assetId: String, range: TimeRange) = "$assetId|${range.name}"
-
-    private fun showRememberedHistory(assetId: String, range: TimeRange) {
-        val remembered = historyMemory[historyKey(assetId, range)]
-        _historyPoints.value = remembered?.points.orEmpty()
-        _historySourceLabel.value = remembered?.sourceLabel.orEmpty()
-        _historyMeta.value = remembered?.let { HistoryMeta(it.dailyPoints, it.rangeHigh, it.rangeLow) } ?: HistoryMeta()
-    }
+    private fun reloadOpenHistoryIfStale() = historyDelegate.reloadOpenHistoryIfStale()
 
     fun retryHistory() {
         val asset = _selectedAssetForDetail.value ?: return
-        loadHistoryFor(asset, _selectedTimeRange.value, forceRefresh = true)
+        historyDelegate.loadHistoryFor(asset, _selectedTimeRange.value, forceRefresh = true)
     }
 
     /** The user tapped "load chart" on a long-range chart the data saver held back: download it now. */
     fun loadDeferredHistory() {
         val asset = _selectedAssetForDetail.value ?: return
-        loadHistoryFor(asset, _selectedTimeRange.value, forceRefresh = false, explicit = true)
-    }
-
-    /**
-     * Loads the chart of [asset] over [range]. An automatic load ([explicit] and [forceRefresh] both
-     * false: opening the sheet, picking a range, coming back to the app) of a long range is cache-only
-     * while the data saver is active; a retry or the "load chart" button always downloads.
-     */
-    private fun loadHistoryFor(
-        asset: MarketAsset,
-        range: TimeRange,
-        forceRefresh: Boolean,
-        explicit: Boolean = false
-    ) {
-        val allowNetwork = explicit || forceRefresh || runCatching {
-            DataSaverPolicy.shouldAutoFetchHistory(range, preferences.value.dataSaverMode, networkCostSource.current())
-        }.getOrDefault(true)
-        if (allowNetwork) _isHistoryDeferred.value = false
-        historyJob?.cancel()
-        historyJob = viewModelScope.launch {
-            _isHistoryLoading.value = true
-            try {
-                // Chart bytes are their own origin: they are history, not quotes, and a range change must not
-                // look like a price refresh in the totals.
-                val result = TrafficContext.withOrigin(TrafficOrigin.CHART_HISTORY) {
-                    repository.fetchHistory(
-                        asset,
-                        range,
-                        forceRefresh = forceRefresh,
-                        allowNetwork = allowNetwork
-                    )
-                }
-                // The sheet may have moved on (another asset or range) while this was loading.
-                if (_selectedAssetForDetail.value?.id != asset.id || _selectedTimeRange.value != range) return@launch
-                if (!allowNetwork) {
-                    val haveSeries = result.points.size >= 2 || _historyPoints.value.size >= 2
-                    _isHistoryDeferred.value = !haveSeries
-                    if (result.points.size >= 2) {
-                        historyMemory[historyKey(asset.id, range)] = result
-                        _historyPoints.value = result.points
-                        _historySourceLabel.value = result.sourceLabel
-                        _historyMeta.value = HistoryMeta(result.dailyPoints, result.rangeHigh, result.rangeLow)
-                    }
-                    // Not a fresh load: keep historyLoadedAtMillis so a later explicit load is not skipped.
-                    return@launch
-                }
-                historyLoadedAtMillis = clockMillis()
-                if (result.points.size >= 2) {
-                    historyMemory[historyKey(asset.id, range)] = result
-                    _historyPoints.value = result.points
-                    _historySourceLabel.value = result.sourceLabel
-                    _historyMeta.value = HistoryMeta(result.dailyPoints, result.rangeHigh, result.rangeLow)
-                } else if (_historyPoints.value.size < 2) {
-                    // Nothing better is shown: show what exists (possibly a single real point, or nothing).
-                    _historyPoints.value = result.points
-                    _historySourceLabel.value = result.sourceLabel
-                    _historyMeta.value = HistoryMeta(result.dailyPoints, result.rangeHigh, result.rangeLow)
-                }
-                // else: keep the good series on screen; an empty reload never replaces it.
-            } catch (ce: CancellationException) {
-                throw ce
-            } catch (t: Throwable) {
-                AppLog.w("History load failed for ${asset.id} ${range.name}; keeping what is shown", t)
-            } finally {
-                _isHistoryLoading.value = false
-            }
-        }
+        historyDelegate.loadHistoryFor(asset, _selectedTimeRange.value, forceRefresh = false, explicit = true)
     }
 
     // Converter actions

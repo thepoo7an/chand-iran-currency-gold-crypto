@@ -242,7 +242,9 @@ data class AppPreferences(
      * Epoch millis of the last background alert check that actually fetched fresh prices (0 = never).
      * Stored so the alerts screen can say how old the newest check is instead of only promising an interval.
      */
-    val alertLastCheckAtMillis: Long = 0L
+    val alertLastCheckAtMillis: Long = 0L,
+    /** Persists the Portfolio screen privacy eye toggle across tabs and restarts. */
+    val portfolioHideBalances: Boolean = false
 ) {
     companion object {
         val DEFAULT_PINNED_IDS = setOf("USD", "EUR", "AED", "GBP", "GOLD_18K", "COIN_QUARTER", "COIN_HALF", "USDT", "BTC", "ETH")

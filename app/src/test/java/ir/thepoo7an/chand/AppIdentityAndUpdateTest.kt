@@ -2,7 +2,7 @@ package ir.thepoo7an.chand
 
 import android.content.Context
 import androidx.test.core.app.ApplicationProvider
-import com.squareup.moshi.Moshi
+import kotlinx.serialization.json.Json
 import ir.thepoo7an.chand.model.AppPreferences
 import ir.thepoo7an.chand.network.ApkPackageInspector
 import ir.thepoo7an.chand.network.AppUpdateInfo
@@ -72,13 +72,12 @@ class AppIdentityAndUpdateTest {
     }
 
     @Test
-    fun `moshi codegen parses GitHubRelease cleanly`() {
-        val moshi = Moshi.Builder().build()
+    fun `kotlinx serialization parses GitHubRelease cleanly`() {
+        val json = Json { ignoreUnknownKeys = true }
 
         val ghJson = """{"tag_name":"build-12","name":"Chand?! v1.0.12 (Build 12)","body":"Smaller APK","html_url":"https://github.com/o/r/releases/tag/build-12","assets":[{"name":"Chand-arm64-v8a-release.apk","browser_download_url":"https://example.com/a.apk","size":5242880}]}"""
-        val ghResp = moshi.adapter(GitHubReleaseDto::class.java).fromJson(ghJson)
-        assertNotNull(ghResp)
-        assertEquals(12, AppUpdateService.extractBuildNumber(ghResp!!))
+        val ghResp = json.decodeFromString<GitHubReleaseDto>(ghJson)
+        assertEquals(12, AppUpdateService.extractBuildNumber(ghResp))
     }
 
     @Test

@@ -66,7 +66,7 @@ class AssetSourceLabelTest {
     )
 
     private fun render(language: AppLanguage, asset: MarketAsset) {
-        Locale.setDefault(if (language == AppLanguage.FA) Locale("fa", "IR") else Locale.US)
+        Locale.setDefault(if (language == AppLanguage.FA) Locale.forLanguageTag("fa-IR") else Locale.US)
         val prefs = AppPreferences(language = language)
         val strings = if (language == AppLanguage.FA) FaStrings else EnStrings
         composeRule.activityRule.scenario.onActivity { activity ->

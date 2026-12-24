@@ -105,8 +105,8 @@ jobs:
               -dname "CN=Android Debug,O=Android,C=US"
           fi
 
-      # The release variant is minified (R8) and heavily reliant on keep rules for Glance, Moshi
-      # codegen, kotlinx-serialization and WorkManager. Building it on every PR catches shrinking
+      # The release variant is minified (R8) and heavily reliant on keep rules for Glance,
+      # kotlinx-serialization and WorkManager. Building it on every PR catches shrinking
       # regressions before they reach `main`, using a throwaway CI-only signing key.
       - name: Prepare ephemeral CI release keystore
         run: |

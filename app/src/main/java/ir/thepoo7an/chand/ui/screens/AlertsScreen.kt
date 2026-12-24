@@ -25,13 +25,21 @@ import androidx.compose.material.icons.outlined.CheckCircle
 import androidx.compose.material.icons.outlined.NotificationsActive
 import androidx.compose.material.icons.outlined.NotificationsOff
 import androidx.compose.material.icons.outlined.Settings
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material3.Button
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.SnackbarDuration
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -61,9 +69,11 @@ import ir.thepoo7an.chand.model.MarketAsset
 import ir.thepoo7an.chand.model.PriceAlert
 import ir.thepoo7an.chand.model.ThemeMode
 import ir.thepoo7an.chand.network.DataSaverMode
+import ir.thepoo7an.chand.ui.components.MotionPolicy
 import ir.thepoo7an.chand.ui.components.alerts.PriceAlertCard
 import ir.thepoo7an.chand.ui.components.alerts.PriceAlertEditorSheet
 import ir.thepoo7an.chand.ui.strings.ChandStrings
+import ir.thepoo7an.chand.ui.strings.NumberFormatters
 import ir.thepoo7an.chand.ui.theme.LightBg
 import ir.thepoo7an.chand.ui.theme.LightBgBottom
 import ir.thepoo7an.chand.ui.theme.LocalMarketColors
@@ -72,6 +82,8 @@ import kotlinx.coroutines.launch
 /** Outcome of the manual "Test alert" action, surfaced honestly in the UI. */
 private enum class AlertTestNotice { SENT, FAILED }
 
+private enum class AlertFilter { ALL, ACTIVE, TRIGGERED, DISABLED }
+
 @Composable
 fun AlertsScreen(
     alerts: List<PriceAlert>,
@@ -79,6 +91,7 @@ fun AlertsScreen(
     prefs: AppPreferences,
     strings: ChandStrings,
     initialAssetIdForCreation: String? = null,
+    initialRuleTypeForCreation: AlertRuleType = AlertRuleType.PRICE_BOUNDS,
     notificationsEnabledOverride: Boolean? = null,
     onConsumeInitialAssetId: () -> Unit = {},
     onBackClick: () -> Unit = {},
@@ -117,7 +130,36 @@ fun AlertsScreen(
     var editingAlert by remember { mutableStateOf<PriceAlert?>(null) }
     var showEditorSheet by remember { mutableStateOf(false) }
     var preselectedAssetId by remember { mutableStateOf("USD") }
+    var preselectedRuleType by remember { mutableStateOf(AlertRuleType.PRICE_BOUNDS) }
     var testNotice by remember { mutableStateOf<AlertTestNotice?>(null) }
+    var selectedFilter by remember { mutableStateOf(AlertFilter.ALL) }
+    val animationsEnabled = remember(context) { MotionPolicy.systemAnimationsEnabled(context) }
+    val snackbarHostState = remember { SnackbarHostState() }
+    val uStrings = ir.thepoo7an.chand.ui.strings.UpgradeFeatureStrings.forLanguage(isFa)
+
+    val restoreAlert: (PriceAlert) -> Unit = { deleted ->
+        if (onSaveSmartAlert != null) {
+            onSaveSmartAlert(
+                deleted.id,
+                deleted.assetId,
+                deleted.ruleType,
+                deleted.upperBoundToman,
+                deleted.lowerBoundToman,
+                deleted.changePercentThreshold,
+                deleted.spreadPercentThreshold,
+                deleted.plPercentThreshold,
+                deleted.isEnabled
+            )
+        } else if (deleted.ruleType == AlertRuleType.PRICE_BOUNDS) {
+            onSaveAlert(
+                deleted.id,
+                deleted.assetId,
+                deleted.upperBoundToman,
+                deleted.lowerBoundToman,
+                deleted.isEnabled
+            )
+        }
+    }
 
     var notificationsEnabled by remember(context, notificationsEnabledOverride) {
         mutableStateOf(
@@ -131,9 +173,10 @@ fun AlertsScreen(
         }
     }
 
-    LaunchedEffect(initialAssetIdForCreation) {
+    LaunchedEffect(initialAssetIdForCreation, initialRuleTypeForCreation) {
         if (!initialAssetIdForCreation.isNullOrBlank()) {
             preselectedAssetId = initialAssetIdForCreation
+            preselectedRuleType = initialRuleTypeForCreation
             editingAlert = null
             showEditorSheet = true
             onConsumeInitialAssetId()
@@ -421,31 +464,147 @@ fun AlertsScreen(
                     }
                 }
             } else {
-                LazyColumn(
-                    modifier = Modifier.fillMaxSize(),
-                    contentPadding = PaddingValues(top = 4.dp, bottom = 104.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                val activeCount = remember(alerts) { alerts.count { it.isEnabled && !it.isTriggered } }
+                val triggeredAlerts = remember(alerts) { alerts.filter { it.isTriggered } }
+                val disabledCount = remember(alerts) { alerts.count { !it.isEnabled && !it.isTriggered } }
+                val filteredAlerts = remember(alerts, selectedFilter) {
+                    when (selectedFilter) {
+                        AlertFilter.ALL -> alerts
+                        AlertFilter.ACTIVE -> alerts.filter { it.isEnabled && !it.isTriggered }
+                        AlertFilter.TRIGGERED -> alerts.filter { it.isTriggered }
+                        AlertFilter.DISABLED -> alerts.filter { !it.isEnabled && !it.isTriggered }
+                    }
+                }
+
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState())
+                        .padding(bottom = 4.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
-                    items(alerts, key = { it.id }) { alert ->
-                        PriceAlertCard(
-                            alert = alert,
-                            asset = assetMap[alert.assetId],
-                            isFa = isFa,
-                            usePersianDigits = prefs.usePersianDigits,
-                            strings = strings,
-                            onToggleEnabled = { onToggleAlertEnabled(alert.id) },
-                            onRearm = { onRearmAlert(alert.id) },
-                            onEdit = {
-                                editingAlert = alert
-                                preselectedAssetId = alert.assetId
-                                showEditorSheet = true
+                    val chips = listOf(
+                        Triple(AlertFilter.ALL, uStrings.alertFilterAll, alerts.size),
+                        Triple(AlertFilter.ACTIVE, uStrings.alertFilterActive, activeCount),
+                        Triple(AlertFilter.TRIGGERED, uStrings.alertFilterTriggered, triggeredAlerts.size),
+                        Triple(AlertFilter.DISABLED, uStrings.alertFilterDisabled, disabledCount)
+                    )
+                    chips.forEach { (filter, label, count) ->
+                        val countStr = NumberFormatters.applyDigits(count.toString(), prefs.usePersianDigits)
+                        FilterChip(
+                            selected = selectedFilter == filter,
+                            onClick = { selectedFilter = filter },
+                            label = {
+                                Text(
+                                    text = "$label ($countStr)",
+                                    maxLines = 1
+                                )
                             },
-                            onDelete = { onDeleteAlert(alert.id) }
+                            modifier = Modifier
+                                .minimumInteractiveComponentSize()
+                                .testTag("alerts_filter_${filter.name.lowercase()}")
                         )
+                    }
+                    if (triggeredAlerts.isNotEmpty()) {
+                        TextButton(
+                            onClick = {
+                                val snapshot = triggeredAlerts.toList()
+                                snapshot.forEach { onDeleteAlert(it.id) }
+                                val msg = uStrings.triggeredAlertsClearedMessage.replace(
+                                    "{count}",
+                                    NumberFormatters.applyDigits(snapshot.size.toString(), prefs.usePersianDigits)
+                                )
+                                scope.launch {
+                                    snackbarHostState.currentSnackbarData?.dismiss()
+                                    val result = snackbarHostState.showSnackbar(
+                                        message = msg,
+                                        actionLabel = uStrings.undoAction,
+                                        duration = SnackbarDuration.Short
+                                    )
+                                    if (result == SnackbarResult.ActionPerformed) {
+                                        snapshot.forEach(restoreAlert)
+                                    }
+                                }
+                            },
+                            modifier = Modifier
+                                .minimumInteractiveComponentSize()
+                                .testTag("alerts_clear_triggered_button")
+                        ) {
+                            Text(
+                                text = uStrings.clearTriggeredAlertsAction,
+                                maxLines = 1
+                            )
+                        }
+                    }
+                }
+
+                if (filteredAlerts.isEmpty()) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .padding(24.dp)
+                            .testTag("alerts_filter_empty_state"),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            text = uStrings.alertsFilterEmptyMessage,
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                } else {
+                    LazyColumn(
+                        modifier = Modifier.fillMaxSize(),
+                        contentPadding = PaddingValues(top = 4.dp, bottom = 104.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        items(filteredAlerts, key = { it.id }) { alert ->
+                            Box(
+                                modifier = if (animationsEnabled) Modifier.animateItem() else Modifier
+                            ) {
+                                PriceAlertCard(
+                                    alert = alert,
+                                    asset = assetMap[alert.assetId],
+                                    isFa = isFa,
+                                    usePersianDigits = prefs.usePersianDigits,
+                                    strings = strings,
+                                    onToggleEnabled = { onToggleAlertEnabled(alert.id) },
+                                    onRearm = { onRearmAlert(alert.id) },
+                                    onEdit = {
+                                        editingAlert = alert
+                                        preselectedAssetId = alert.assetId
+                                        showEditorSheet = true
+                                    },
+                                    onDelete = {
+                                        val deleted = alert
+                                        onDeleteAlert(deleted.id)
+                                        scope.launch {
+                                            snackbarHostState.currentSnackbarData?.dismiss()
+                                            val result = snackbarHostState.showSnackbar(
+                                                message = uStrings.alertDeletedMessage,
+                                                actionLabel = uStrings.undoAction,
+                                                duration = SnackbarDuration.Short
+                                            )
+                                            if (result == SnackbarResult.ActionPerformed) {
+                                                restoreAlert(deleted)
+                                            }
+                                        }
+                                    }
+                                )
+                            }
+                        }
                     }
                 }
             }
         }
+        SnackbarHost(
+            hostState = snackbarHostState,
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .padding(bottom = 88.dp, start = 16.dp, end = 16.dp)
+                .testTag("alerts_snackbar_host")
+        )
     }
 
     if (showEditorSheet) {
@@ -456,6 +615,7 @@ fun AlertsScreen(
             isFa = isFa,
             usePersianDigits = prefs.usePersianDigits,
             strings = strings,
+            initialRuleType = preselectedRuleType,
             onSave = { assetId, ruleType, upper, lower, changePct, spreadPct, plPct ->
                 val enabled = editingAlert?.isEnabled ?: true
                 if (onSaveSmartAlert != null) {

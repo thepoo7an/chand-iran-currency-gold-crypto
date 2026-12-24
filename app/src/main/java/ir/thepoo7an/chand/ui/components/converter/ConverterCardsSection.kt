@@ -1,5 +1,8 @@
 package ir.thepoo7an.chand.ui.components.converter
 
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -18,6 +21,8 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Check
+import androidx.compose.material.icons.outlined.ContentCopy
 import androidx.compose.material.icons.outlined.KeyboardArrowDown
 import androidx.compose.material.icons.outlined.SwapVert
 import androidx.compose.material3.Icon
@@ -27,13 +32,22 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.LayoutDirection
@@ -44,8 +58,10 @@ import ir.thepoo7an.chand.model.MarketAsset
 import ir.thepoo7an.chand.ui.components.AssetBadge
 import ir.thepoo7an.chand.ui.strings.ChandStrings
 import ir.thepoo7an.chand.ui.strings.NumberFormatters
+import ir.thepoo7an.chand.ui.strings.UpgradeFeatureStrings
 import ir.thepoo7an.chand.ui.theme.LocalMarketColors
 import ir.thepoo7an.chand.ui.viewmodel.MarketViewModel
+import kotlinx.coroutines.delay
 
 internal enum class PickerTarget { FROM, TO }
 
@@ -101,6 +117,7 @@ internal fun ConverterCardsColumn(
                     isFa = isFa,
                     compact = compact,
                     onSelectAssetClick = { onOpenPicker(PickerTarget.TO) },
+                    copyText = if (outputValue > 0.0) NumberFormatters.formatConverterAmount(outputValue, false) else null,
                     modifier = Modifier.testTag("converter_to_card")
                 )
             }
@@ -295,9 +312,20 @@ private fun ConverterSideCard(
     isFa: Boolean,
     compact: Boolean,
     onSelectAssetClick: () -> Unit,
+    copyText: String? = null,
     modifier: Modifier = Modifier
 ) {
     val marketColors = LocalMarketColors.current
+    val context = LocalContext.current
+    val haptic = LocalHapticFeedback.current
+    val uStrings = UpgradeFeatureStrings.forLanguage(isFa)
+    var copied by remember(copyText) { mutableStateOf(false) }
+    LaunchedEffect(copied) {
+        if (copied) {
+            delay(1_500L)
+            copied = false
+        }
+    }
     val amountFontSize = when {
         displayValue.length <= 8 -> if (compact) 22.sp else 24.sp
         displayValue.length <= 11 -> 19.sp
@@ -371,15 +399,48 @@ private fun ConverterSideCard(
 
             Spacer(modifier = Modifier.width(10.dp))
 
+            val copyModifier = if (copyText != null) {
+                Modifier
+                    .minimumInteractiveComponentSize()
+                    .clip(RoundedCornerShape(10.dp))
+                    .semantics {
+                        contentDescription = if (copied) uStrings.resultCopiedMessage else uStrings.copyResultAction
+                    }
+                    .clickable {
+                        val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+                        cm?.setPrimaryClip(ClipData.newPlainText(asset.symbol, copyText))
+                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        copied = true
+                    }
+                    .padding(horizontal = 6.dp, vertical = 4.dp)
+                    .testTag("converter_copy_output_button")
+            } else {
+                Modifier
+            }
             Column(
                 horizontalAlignment = Alignment.End,
-                modifier = Modifier.weight(1f)
+                modifier = Modifier
+                    .weight(1f)
+                    .then(copyModifier)
             ) {
-                Text(
-                    text = roleLabel,
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    if (copyText != null) {
+                        Icon(
+                            imageVector = if (copied) Icons.Outlined.Check else Icons.Outlined.ContentCopy,
+                            contentDescription = null,
+                            tint = if (copied) marketColors.gain else MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(13.dp)
+                        )
+                    }
+                    Text(
+                        text = roleLabel,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = if (copied) marketColors.gain else MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
                 CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
                     Text(
                         text = displayValue,

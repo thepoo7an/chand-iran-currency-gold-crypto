@@ -7,20 +7,41 @@ import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 
 @Serializable
+data class LocalBackupQuietHours(
+    val enabled: Boolean = false,
+    val startHour: Int = 23,
+    val endHour: Int = 8
+)
+
+@Serializable
 data class LocalBackupPayload(
     val schemaVersion: Int = CURRENT_SCHEMA_VERSION,
     val exportedAtMillis: Long = 0L,
     val holdings: List<PortfolioHolding> = emptyList(),
-    val alerts: List<PriceAlert> = emptyList()
+    val alerts: List<PriceAlert> = emptyList(),
+    val pinnedIds: Set<String> = emptySet(),
+    val quietHours: LocalBackupQuietHours? = null
 ) {
     companion object {
-        const val CURRENT_SCHEMA_VERSION = 1
+        const val CURRENT_SCHEMA_VERSION = 2
     }
 }
 
+enum class LocalBackupImportMode {
+    MERGE,
+    REPLACE
+}
+
+data class LocalBackupImportSummary(
+    val holdingsCount: Int,
+    val alertsCount: Int,
+    val pinnedCount: Int
+)
+
 /**
- * Pure offline serializer/deserializer for backing up and restoring portfolio holdings and price
- * alerts via Android's zero-permission Storage Access Framework (JSON & CSV).
+ * Pure offline serializer/deserializer for backing up and restoring portfolio holdings, price
+ * alerts, pinned assets, and quiet-hours settings via Android's zero-permission Storage Access
+ * Framework (JSON & CSV). Backward-compatible with schema v1 payloads.
  */
 object LocalBackupCodec {
     private val json = Json {
@@ -32,13 +53,23 @@ object LocalBackupCodec {
     fun encodeJson(
         holdings: List<PortfolioHolding>,
         alerts: List<PriceAlert>,
+        pinnedIds: Set<String> = emptySet(),
+        quietHours: LocalBackupQuietHours? = null,
         exportedAtMillis: Long = System.currentTimeMillis()
     ): String = json.encodeToString(
         LocalBackupPayload(
             schemaVersion = LocalBackupPayload.CURRENT_SCHEMA_VERSION,
             exportedAtMillis = exportedAtMillis,
             holdings = holdings,
-            alerts = alerts
+            alerts = alerts,
+            pinnedIds = pinnedIds.map { it.trim() }.filter { it.isNotEmpty() }.toSet(),
+            quietHours = quietHours?.let {
+                LocalBackupQuietHours(
+                    enabled = it.enabled,
+                    startHour = it.startHour.coerceIn(0, 23),
+                    endHour = it.endHour.coerceIn(0, 23)
+                )
+            }
         )
     )
 
@@ -60,7 +91,20 @@ object LocalBackupCodec {
         val cleanAlerts = payload.alerts.filter {
             it.id.isNotBlank() && it.assetId.isNotBlank() && it.hasValidBounds
         }
-        payload.copy(holdings = cleanHoldings, alerts = cleanAlerts)
+        val cleanPins = payload.pinnedIds.map { it.trim() }.filter { it.isNotEmpty() }.toSet()
+        val cleanQuietHours = payload.quietHours?.let {
+            LocalBackupQuietHours(
+                enabled = it.enabled,
+                startHour = it.startHour.coerceIn(0, 23),
+                endHour = it.endHour.coerceIn(0, 23)
+            )
+        }
+        payload.copy(
+            holdings = cleanHoldings,
+            alerts = cleanAlerts,
+            pinnedIds = cleanPins,
+            quietHours = cleanQuietHours
+        )
     }
 
     fun encodePortfolioCsv(holdings: List<PortfolioHolding>): String = buildString {
@@ -97,6 +141,9 @@ object LocalBackupCodec {
         importedAlerts.forEach { byId[it.id] = it }
         return byId.values.toList()
     }
+
+    fun mergePinnedIds(existing: Set<String>, imported: Set<String>): Set<String> =
+        if (imported.isEmpty()) existing else existing + imported
 
     private fun escapeCsv(value: String): String {
         val safe = value.replace("\r", " ").replace("\n", " ")

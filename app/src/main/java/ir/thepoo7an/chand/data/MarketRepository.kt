@@ -477,6 +477,10 @@ class MarketRepository(
         prefsRepo.setHideUnpricedCategories(enabled)
     }
 
+    suspend fun setPortfolioHideBalances(hidden: Boolean) {
+        prefsRepo.setPortfolioHideBalances(hidden)
+    }
+
     suspend fun setWidgetInstanceAssets(appWidgetId: Int, assetIds: List<String>) {
         prefsRepo.setWidgetInstanceAssets(appWidgetId, assetIds)
         updateAllWidgets()
@@ -531,6 +535,10 @@ class MarketRepository(
 
     suspend fun setAlertsSnoozedUntil(untilMillis: Long) {
         prefsRepo.setAlertsSnoozedUntil(untilMillis)
+    }
+
+    suspend fun setPinnedIds(assetIds: Set<String>) {
+        prefsRepo.setPinnedIds(assetIds)
     }
 
     private suspend fun evaluateAndNotifyAlerts(assets: List<MarketAsset>) {

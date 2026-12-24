@@ -22,12 +22,23 @@ import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.outlined.AccountBalanceWallet
 import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.Settings
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.SnackbarDuration
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -45,6 +56,11 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import ir.thepoo7an.chand.data.LocalBackupCodec
+import ir.thepoo7an.chand.data.LocalBackupImportMode
+import ir.thepoo7an.chand.data.LocalBackupImportSummary
+import ir.thepoo7an.chand.data.LocalBackupPayload
+import ir.thepoo7an.chand.data.PortfolioHistoryPoint
 import ir.thepoo7an.chand.data.PortfolioSummary
 import ir.thepoo7an.chand.model.AppLanguage
 import ir.thepoo7an.chand.model.AppPreferences
@@ -57,6 +73,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.platform.LocalContext
 import ir.thepoo7an.chand.ui.components.portfolio.PortfolioAllocationCard
 import ir.thepoo7an.chand.ui.components.portfolio.PortfolioBackupCard
+import ir.thepoo7an.chand.ui.components.portfolio.PortfolioHistoryCard
 import ir.thepoo7an.chand.ui.components.portfolio.PortfolioHoldingCard
 import ir.thepoo7an.chand.ui.components.portfolio.PortfolioHoldingEditorSheet
 import ir.thepoo7an.chand.ui.components.portfolio.PortfolioSummaryCard
@@ -66,11 +83,13 @@ import ir.thepoo7an.chand.ui.strings.PortfolioStrings
 import ir.thepoo7an.chand.ui.strings.UpgradeFeatureStrings
 import ir.thepoo7an.chand.ui.theme.LightBg
 import ir.thepoo7an.chand.ui.theme.LightBgBottom
+import ir.thepoo7an.chand.ui.components.MotionPolicy
 import ir.thepoo7an.chand.ui.theme.LocalMarketColors
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun PortfolioScreen(
     summary: PortfolioSummary,
@@ -85,7 +104,14 @@ fun PortfolioScreen(
     onDeleteHolding: (String) -> Unit = {},
     onExportBackupJson: (suspend () -> String)? = null,
     onExportPortfolioCsv: (suspend () -> String)? = null,
-    onImportBackupJson: (suspend (String) -> Result<Pair<Int, Int>>)? = null,
+    onImportBackupJson: (suspend (String, LocalBackupImportMode) -> Result<LocalBackupImportSummary>)? = null,
+    historyPoints: List<PortfolioHistoryPoint> = emptyList(),
+    historyIncludedAssetCount: Int = 0,
+    historyTotalNonCashAssetCount: Int = 0,
+    onSetPlAlertForAsset: ((String) -> Unit)? = null,
+    isRefreshing: Boolean = false,
+    onRefreshClick: (() -> Unit)? = null,
+    onToggleHideBalances: (() -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
@@ -102,6 +128,11 @@ fun PortfolioScreen(
     var showEditorSheet by remember { mutableStateOf(false) }
     var preselectedAssetId by remember { mutableStateOf("USD") }
     var backupStatus by remember { mutableStateOf<Pair<String, Boolean>?>(null) }
+    var pendingImport by remember { mutableStateOf<Pair<String, LocalBackupPayload>?>(null) }
+    var localHideBalances by remember(prefs.portfolioHideBalances) { mutableStateOf(prefs.portfolioHideBalances) }
+    val hideBalances = if (onToggleHideBalances != null) prefs.portfolioHideBalances else localHideBalances
+    val animationsEnabled = remember(context) { MotionPolicy.systemAnimationsEnabled(context) }
+    val snackbarHostState = remember { SnackbarHostState() }
 
     val exportJsonLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.CreateDocument("application/json")
@@ -150,18 +181,32 @@ fun PortfolioScreen(
                             input.bufferedReader(Charsets.UTF_8).readText()
                         } ?: error("Cannot open input stream")
                     }
-                    onImportBackupJson(raw).getOrThrow()
+                    raw to LocalBackupCodec.decodeJson(raw).getOrThrow()
                 }
-                backupStatus = res.fold(
-                    onSuccess = { (hCount, aCount) ->
-                        val msg = uStrings.backupImportedNotice
-                            .replace("{holdings}", NumberFormatters.applyDigits(hCount.toString(), prefs.usePersianDigits))
-                            .replace("{alerts}", NumberFormatters.applyDigits(aCount.toString(), prefs.usePersianDigits))
-                        msg to false
-                    },
-                    onFailure = { uStrings.backupErrorNotice to true }
+                res.fold(
+                    onSuccess = { pendingImport = it },
+                    onFailure = { backupStatus = uStrings.backupErrorNotice to true }
                 )
             }
+        }
+    }
+
+    fun applyPendingImport(mode: LocalBackupImportMode) {
+        val (raw, _) = pendingImport ?: return
+        pendingImport = null
+        val importer = onImportBackupJson ?: return
+        scope.launch {
+            val res = importer(raw, mode)
+            backupStatus = res.fold(
+                onSuccess = { info ->
+                    val msg = uStrings.backupImportedNotice
+                        .replace("{holdings}", NumberFormatters.applyDigits(info.holdingsCount.toString(), prefs.usePersianDigits))
+                        .replace("{alerts}", NumberFormatters.applyDigits(info.alertsCount.toString(), prefs.usePersianDigits))
+                        .replace("{pins}", NumberFormatters.applyDigits(info.pinnedCount.toString(), prefs.usePersianDigits))
+                    msg to false
+                },
+                onFailure = { uStrings.backupErrorNotice to true }
+            )
         }
     }
 
@@ -252,18 +297,20 @@ fun PortfolioScreen(
                 }
             }
 
-            if (summary.items.isEmpty()) {
-                Box(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .padding(24.dp)
-                        .testTag("portfolio_empty_state"),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Column(
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.spacedBy(12.dp)
+            val bodyContent: @Composable () -> Unit = {
+                if (summary.items.isEmpty()) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .verticalScroll(rememberScrollState())
+                            .padding(24.dp)
+                            .testTag("portfolio_empty_state"),
+                        contentAlignment = Alignment.Center
                     ) {
+                        Column(
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(12.dp)
+                        ) {
                         Icon(
                             imageVector = Icons.Outlined.AccountBalanceWallet,
                             contentDescription = null,
@@ -325,8 +372,30 @@ fun PortfolioScreen(
                             summary = summary,
                             pStrings = pStrings,
                             strings = strings,
-                            usePersianDigits = prefs.usePersianDigits
+                            usePersianDigits = prefs.usePersianDigits,
+                            hideBalances = hideBalances,
+                            onToggleHideBalances = {
+                                if (onToggleHideBalances != null) {
+                                    onToggleHideBalances()
+                                } else {
+                                    localHideBalances = !localHideBalances
+                                }
+                            }
                         )
+                    }
+
+                    if (historyPoints.size >= 2 || historyTotalNonCashAssetCount > 0) {
+                        item(key = "portfolio_history") {
+                            PortfolioHistoryCard(
+                                points = historyPoints,
+                                uStrings = uStrings,
+                                isFa = prefs.language == AppLanguage.FA,
+                                usePersianDigits = prefs.usePersianDigits,
+                                includedAssetCount = historyIncludedAssetCount,
+                                totalNonCashAssetCount = historyTotalNonCashAssetCount,
+                                hideBalances = hideBalances
+                            )
+                        }
                     }
 
                     item(key = "portfolio_add_row") {
@@ -374,19 +443,46 @@ fun PortfolioScreen(
                     }
 
                     items(summary.items, key = { it.holding.id }) { valuation ->
-                        PortfolioHoldingCard(
-                            item = valuation,
-                            isFa = isFa,
-                            usePersianDigits = prefs.usePersianDigits,
-                            pStrings = pStrings,
-                            strings = strings,
-                            onEdit = {
-                                editingHolding = valuation.holding
-                                preselectedAssetId = valuation.holding.assetId
-                                showEditorSheet = true
-                            },
-                            onDelete = { onDeleteHolding(valuation.holding.id) }
-                        )
+                        Box(
+                            modifier = if (animationsEnabled) Modifier.animateItem() else Modifier
+                        ) {
+                            PortfolioHoldingCard(
+                                item = valuation,
+                                isFa = isFa,
+                                usePersianDigits = prefs.usePersianDigits,
+                                pStrings = pStrings,
+                                strings = strings,
+                                onEdit = {
+                                    editingHolding = valuation.holding
+                                    preselectedAssetId = valuation.holding.assetId
+                                    showEditorSheet = true
+                                },
+                                onDelete = {
+                                    val deleted = valuation.holding
+                                    onDeleteHolding(deleted.id)
+                                    scope.launch {
+                                        snackbarHostState.currentSnackbarData?.dismiss()
+                                        val result = snackbarHostState.showSnackbar(
+                                            message = uStrings.holdingDeletedMessage,
+                                            actionLabel = uStrings.undoAction,
+                                            duration = SnackbarDuration.Short
+                                        )
+                                        if (result == SnackbarResult.ActionPerformed) {
+                                            onSaveHolding(
+                                                deleted.id,
+                                                deleted.assetId,
+                                                deleted.quantity,
+                                                deleted.note,
+                                                deleted.averageBuyPriceToman
+                                            )
+                                        }
+                                    }
+                                },
+                                onSetPlAlert = onSetPlAlertForAsset?.let { cb ->
+                                    { cb(valuation.holding.assetId) }
+                                }
+                            )
+                        }
                     }
 
                     if (onExportBackupJson != null && onExportPortfolioCsv != null && onImportBackupJson != null) {
@@ -403,7 +499,26 @@ fun PortfolioScreen(
                     }
                 }
             }
+            }
+            if (onRefreshClick != null) {
+                PullToRefreshBox(
+                    isRefreshing = isRefreshing,
+                    onRefresh = onRefreshClick,
+                    modifier = Modifier.fillMaxSize()
+                ) {
+                    bodyContent()
+                }
+            } else {
+                bodyContent()
+            }
         }
+        SnackbarHost(
+            hostState = snackbarHostState,
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .padding(bottom = 88.dp, start = 16.dp, end = 16.dp)
+                .testTag("portfolio_snackbar_host")
+        )
     }
 
     if (showEditorSheet) {
@@ -420,6 +535,43 @@ fun PortfolioScreen(
                 showEditorSheet = false
             },
             onDismiss = { showEditorSheet = false }
+        )
+    }
+
+    pendingImport?.let { (_, payload) ->
+        val summaryText = uStrings.backupPreviewSummary
+            .replace("{holdings}", NumberFormatters.applyDigits(payload.holdings.size.toString(), prefs.usePersianDigits))
+            .replace("{alerts}", NumberFormatters.applyDigits(payload.alerts.size.toString(), prefs.usePersianDigits))
+            .replace("{pins}", NumberFormatters.applyDigits(payload.pinnedIds.size.toString(), prefs.usePersianDigits))
+        AlertDialog(
+            onDismissRequest = { pendingImport = null },
+            title = { Text(uStrings.backupPreviewTitle) },
+            text = { Text(summaryText) },
+            confirmButton = {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedButton(
+                        onClick = { applyPendingImport(LocalBackupImportMode.REPLACE) },
+                        modifier = Modifier.testTag("backup_import_replace_button")
+                    ) {
+                        Text(uStrings.backupReplaceButton)
+                    }
+                    Button(
+                        onClick = { applyPendingImport(LocalBackupImportMode.MERGE) },
+                        modifier = Modifier.testTag("backup_import_merge_button")
+                    ) {
+                        Text(uStrings.backupMergeButton)
+                    }
+                }
+            },
+            dismissButton = {
+                TextButton(
+                    onClick = { pendingImport = null },
+                    modifier = Modifier.testTag("backup_import_cancel_button")
+                ) {
+                    Text(uStrings.backupCancelButton)
+                }
+            },
+            modifier = Modifier.testTag("backup_import_preview_dialog")
         )
     }
 }

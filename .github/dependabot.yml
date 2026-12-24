@@ -5,7 +5,7 @@
 # - GitHub Actions: every `uses:` in .github/workflows.
 #
 # Runs weekly on Saturday morning Tehran time so the PRs are waiting at the start of the Iranian work week.
-# Related libraries are grouped so one PR moves them together (e.g. the Kotlin compiler plugins and KSP,
+# Related libraries are grouped so one PR moves them together (e.g. the Kotlin compiler plugins and AGP,
 # which must stay in lock-step). A dependency that matches several groups lands in the FIRST matching
 # group, so the order of the groups below matters.
 #
@@ -31,7 +31,7 @@ updates:
       - "dependencies"
     ignore:
       # Major versions of the Android Gradle Plugin and Kotlin need a manual migration (DSL/API removals,
-      # compiler and Compose-compiler changes, matching KSP release, R8/keep-rule fallout), so they are not
+      # compiler and Compose-compiler changes, R8/keep-rule fallout), so they are not
       # proposed automatically. Minor and patch updates still come through.
       - dependency-name: "com.android.application"
         update-types: ["version-update:semver-major"]
@@ -52,23 +52,20 @@ updates:
           - "junit:junit"
           - "org.robolectric*"
           - "androidx.test*"
-      # Kotlin compiler plugins (compose, serialization), KSP and AGP: toolchain pieces that are only
+      # Kotlin compiler plugins (compose, serialization) and AGP: toolchain pieces that are only
       # compatible in specific combinations, so they move together.
-      kotlin-ksp-agp:
+      kotlin-agp:
         update-types: ["minor", "patch"]
         patterns:
           - "org.jetbrains.kotlin.*"
           - "org.jetbrains.kotlin:*"
-          - "com.google.devtools.ksp*"
           - "com.android.application"
           - "com.android.tools.build*"
-      # Networking: OkHttp (+ mockwebserver), Retrofit (+ Moshi converter) and Moshi codegen.
+      # Networking: OkHttp (+ mockwebserver).
       networking:
         update-types: ["minor", "patch"]
         patterns:
           - "com.squareup.okhttp3*"
-          - "com.squareup.retrofit2*"
-          - "com.squareup.moshi*"
       # AndroidX including the Compose BOM, activity/navigation-compose, lifecycle, Glance, WorkManager.
       androidx-compose:
         update-types: ["minor", "patch"]

@@ -5,6 +5,8 @@
       not in SharedPreferences. The `file` domain entry below is what actually carries theme,
       language, pins, watchlist, comparison selection and price alerts across restore/transfer.
       `sharedpref` is kept for legacy installs that still have a preferences file.
+      Ephemeral/regenerable files (`price_samples.json`, `spread_samples.json`, `files/history_cache/`)
+      and `chand_live_notice` bookkeeping are intentionally excluded to keep cloud backups minimal.
     -->
     <cloud-backup>
         <include domain="sharedpref" path="." />

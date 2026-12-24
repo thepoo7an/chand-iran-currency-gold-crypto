@@ -1,6 +1,8 @@
 package ir.thepoo7an.chand
 
 import ir.thepoo7an.chand.data.LocalBackupCodec
+import ir.thepoo7an.chand.data.LocalBackupPayload
+import ir.thepoo7an.chand.data.LocalBackupQuietHours
 import ir.thepoo7an.chand.model.PortfolioHolding
 import ir.thepoo7an.chand.model.PriceAlert
 import org.junit.Assert.assertEquals
@@ -11,7 +13,7 @@ import org.junit.Test
 class LocalBackupCodecTest {
 
     @Test
-    fun `encodeJson and decodeJson round-trip valid holdings and alerts`() {
+    fun `encodeJson and decodeJson round-trip valid holdings alerts pins and quietHours`() {
         val holdings = listOf(
             PortfolioHolding(
                 id = "h1",
@@ -30,13 +32,67 @@ class LocalBackupCodecTest {
                 isEnabled = true
             )
         )
+        val pinnedIds = setOf("USD", "GOLD_18K")
+        val quietHours = LocalBackupQuietHours(enabled = true, startHour = 22, endHour = 7)
 
-        val raw = LocalBackupCodec.encodeJson(holdings, alerts, exportedAtMillis = 999L)
+        val raw = LocalBackupCodec.encodeJson(
+            holdings = holdings,
+            alerts = alerts,
+            pinnedIds = pinnedIds,
+            quietHours = quietHours,
+            exportedAtMillis = 999L
+        )
         val decoded = LocalBackupCodec.decodeJson(raw).getOrThrow()
 
+        assertEquals(LocalBackupPayload.CURRENT_SCHEMA_VERSION, decoded.schemaVersion)
         assertEquals(999L, decoded.exportedAtMillis)
         assertEquals(holdings, decoded.holdings)
         assertEquals(alerts, decoded.alerts)
+        assertEquals(pinnedIds, decoded.pinnedIds)
+        assertEquals(quietHours, decoded.quietHours)
+    }
+
+    @Test
+    fun `decodeJson stays backward-compatible with schema v1 payloads`() {
+        val v1Raw = """
+            {
+              "schemaVersion": 1,
+              "exportedAtMillis": 12345,
+              "holdings": [
+                {"id": "h1", "assetId": "USD", "quantity": 50.0}
+              ],
+              "alerts": [
+                {"id": "a1", "assetId": "USD", "upperBoundToman": 115000.0}
+              ]
+            }
+        """.trimIndent()
+
+        val decoded = LocalBackupCodec.decodeJson(v1Raw).getOrThrow()
+
+        assertEquals(1, decoded.schemaVersion)
+        assertEquals(12345L, decoded.exportedAtMillis)
+        assertEquals(1, decoded.holdings.size)
+        assertEquals(1, decoded.alerts.size)
+        assertTrue(decoded.pinnedIds.isEmpty())
+        assertNull(decoded.quietHours)
+    }
+
+    @Test
+    fun `decodeJson clamps quietHours and trims pinnedIds`() {
+        val raw = """
+            {
+              "schemaVersion": 2,
+              "holdings": [],
+              "alerts": [],
+              "pinnedIds": [" USD ", "", "EUR"],
+              "quietHours": {"enabled": true, "startHour": 30, "endHour": -3}
+            }
+        """.trimIndent()
+
+        val decoded = LocalBackupCodec.decodeJson(raw).getOrThrow()
+
+        assertEquals(setOf("USD", "EUR"), decoded.pinnedIds)
+        assertEquals(LocalBackupQuietHours(enabled = true, startHour = 23, endHour = 0), decoded.quietHours)
     }
 
     @Test
@@ -102,5 +158,14 @@ class LocalBackupCodecTest {
         val merged = LocalBackupCodec.mergeById(existing, imported)
         assertEquals(3, merged.size)
         assertEquals(25.0, merged.first { it.id == "h1" }.quantity, 0.001)
+    }
+
+    @Test
+    fun `mergePinnedIds preserves existing pins when imported is empty and unions otherwise`() {
+        assertEquals(setOf("USD"), LocalBackupCodec.mergePinnedIds(setOf("USD"), emptySet()))
+        assertEquals(
+            setOf("USD", "EUR", "BTC"),
+            LocalBackupCodec.mergePinnedIds(setOf("USD", "EUR"), setOf("EUR", "BTC"))
+        )
     }
 }

@@ -116,8 +116,9 @@ class WidgetHeroPresentationTest {
         assertFalse(hero.isStale)
         assertEquals("+1.2%", hero.deltaText)
         assertEquals("the percent is the second line, the price row stays free", "+1.2%", hero.statusLine)
-        assertFalse("a widget cannot prove a direction, so no arrow", hero.deltaText!!.contains("↑"))
-        assertFalse(hero.deltaText!!.contains("↓"))
+        val deltaText = requireNotNull(hero.deltaText)
+        assertFalse("a widget cannot prove a direction, so no arrow", deltaText.contains("↑"))
+        assertFalse(deltaText.contains("↓"))
     }
 
     @Test

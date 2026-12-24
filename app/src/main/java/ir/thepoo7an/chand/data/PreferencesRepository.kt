@@ -101,6 +101,7 @@ class PreferencesRepository(
         val ALERT_QUIET_END_HOUR = intPreferencesKey("alert_quiet_end_hour")
         val ALERTS_SNOOZED_UNTIL = longPreferencesKey("alerts_snoozed_until_millis")
         val ALERT_LAST_CHECK_AT = longPreferencesKey("alert_last_check_at_millis")
+        val PORTFOLIO_HIDE_BALANCES = booleanPreferencesKey("portfolio_hide_balances")
     }
 
     /**
@@ -149,6 +150,7 @@ class PreferencesRepository(
         val alertQuietEndHour = (prefs[Keys.ALERT_QUIET_END_HOUR] ?: 8).coerceIn(0, 23)
         val alertsSnoozedUntilMillis = prefs[Keys.ALERTS_SNOOZED_UNTIL] ?: 0L
         val alertLastCheckAtMillis = prefs[Keys.ALERT_LAST_CHECK_AT] ?: 0L
+        val portfolioHideBalances = prefs[Keys.PORTFOLIO_HIDE_BALANCES] ?: false
 
         AppPreferences(
             themeMode = theme,
@@ -174,7 +176,8 @@ class PreferencesRepository(
             alertQuietStartHour = alertQuietStartHour,
             alertQuietEndHour = alertQuietEndHour,
             alertsSnoozedUntilMillis = alertsSnoozedUntilMillis,
-            alertLastCheckAtMillis = alertLastCheckAtMillis
+            alertLastCheckAtMillis = alertLastCheckAtMillis,
+            portfolioHideBalances = portfolioHideBalances
         )
     }
 
@@ -312,6 +315,10 @@ class PreferencesRepository(
 
     suspend fun setHideUnpricedCategories(enabled: Boolean) {
         dataStore.edit { it[Keys.HIDE_UNPRICED_CATEGORIES] = enabled }
+    }
+
+    suspend fun setPortfolioHideBalances(hidden: Boolean) {
+        dataStore.edit { it[Keys.PORTFOLIO_HIDE_BALANCES] = hidden }
     }
 
     suspend fun setWidgetInstanceAssets(appWidgetId: Int, assetIds: List<String>) {
@@ -508,6 +515,13 @@ class PreferencesRepository(
             prefs[Keys.PINNED_IDS] = updated
         }
         return updated
+    }
+
+    suspend fun setPinnedIds(assetIds: Set<String>) {
+        val clean = assetIds.map { it.trim() }.filter { it.isNotEmpty() }.toSet()
+        dataStore.edit { prefs ->
+            prefs[Keys.PINNED_IDS] = clean
+        }
     }
 
     suspend fun saveCachedSnapshot(snapshot: CachedMarketSnapshot) = marketCache.saveCachedSnapshot(snapshot)

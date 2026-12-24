@@ -209,6 +209,7 @@ class ProviderOutageReasonTest {
         val nobitexRecord = consensus.candidateRecords.first { it.sourceName == "Nobitex" }
         assertEquals(CandidateExclusionReason.PROVIDER_FAILURE, nobitexRecord.exclusionReason)
         assertEquals("a provider that never answered was not fetched", 0L, nobitexRecord.fetchedAtMillis)
-        assertTrue(nobitexRecord.priceToman == null || nobitexRecord.priceToman!! <= 0.0)
+        val nobitexPrice = nobitexRecord.priceToman
+        assertTrue(nobitexPrice == null || nobitexPrice <= 0.0)
     }
 }

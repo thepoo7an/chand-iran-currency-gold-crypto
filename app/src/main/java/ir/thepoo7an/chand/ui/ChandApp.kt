@@ -60,6 +60,7 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import ir.thepoo7an.chand.DistributionChannel
+import ir.thepoo7an.chand.model.AlertRuleType
 import ir.thepoo7an.chand.model.AppLanguage
 import ir.thepoo7an.chand.model.MarketUiState
 import ir.thepoo7an.chand.network.AppUpdateInfo
@@ -125,6 +126,7 @@ fun ChandApp(
     val converterInput by viewModel.converterInput.collectAsStateWithLifecycle()
     val priceAlerts by viewModel.priceAlerts.collectAsStateWithLifecycle()
     val portfolioSummary by viewModel.portfolioSummary.collectAsStateWithLifecycle()
+    val portfolioHistory by viewModel.portfolioHistory.collectAsStateWithLifecycle()
     val comparisonAssetId by viewModel.comparisonAssetId.collectAsStateWithLifecycle()
     val comparisonHistoryPoints by viewModel.comparisonHistoryPoints.collectAsStateWithLifecycle()
     val isComparisonLoading by viewModel.isComparisonLoading.collectAsStateWithLifecycle()
@@ -133,6 +135,7 @@ fun ChandApp(
     var showSettingsSheet by remember { mutableStateOf(false) }
     var showWatchlistSheet by remember { mutableStateOf(false) }
     var pendingAlertAssetId by remember { mutableStateOf<String?>(null) }
+    var pendingAlertRuleType by remember { mutableStateOf(AlertRuleType.PRICE_BOUNDS) }
     var pendingPortfolioAssetId by remember { mutableStateOf<String?>(null) }
     var isExpandedTabletLayout by remember { mutableStateOf(false) }
 
@@ -520,7 +523,11 @@ fun ChandApp(
                                         prefs = prefs,
                                         strings = strings,
                                         initialAssetIdForCreation = pendingAlertAssetId,
-                                        onConsumeInitialAssetId = { pendingAlertAssetId = null },
+                                        initialRuleTypeForCreation = pendingAlertRuleType,
+                                        onConsumeInitialAssetId = {
+                                            pendingAlertAssetId = null
+                                            pendingAlertRuleType = AlertRuleType.PRICE_BOUNDS
+                                        },
                                         onBackClick = {
                                             if (!navController.popBackStack()) {
                                                 navigateTo(ChandRoute.Market)
@@ -557,7 +564,20 @@ fun ChandApp(
                                         onDeleteHolding = viewModel::deletePortfolioHolding,
                                         onExportBackupJson = viewModel::exportBackupJson,
                                         onExportPortfolioCsv = viewModel::exportPortfolioCsv,
-                                        onImportBackupJson = viewModel::importBackupJson
+                                        onImportBackupJson = viewModel::importBackupJson,
+                                        historyPoints = portfolioHistory.points,
+                                        historyIncludedAssetCount = portfolioHistory.includedAssetCount,
+                                        historyTotalNonCashAssetCount = portfolioHistory.totalNonCashAssetCount,
+                                        onSetPlAlertForAsset = { assetId ->
+                                            pendingAlertAssetId = assetId
+                                            pendingAlertRuleType = AlertRuleType.PROFIT_LOSS_PERCENT
+                                            navigateTo(ChandRoute.Alerts)
+                                        },
+                                        isRefreshing = isRefreshing,
+                                        onRefreshClick = { viewModel.refreshNow(silent = false) },
+                                        onToggleHideBalances = {
+                                            viewModel.setPortfolioHideBalances(!prefs.portfolioHideBalances)
+                                        }
                                     )
                                 }
                             }

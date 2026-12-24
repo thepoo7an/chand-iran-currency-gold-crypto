@@ -89,7 +89,7 @@ internal fun AlertQuietHoursCard(
             if (prefs.alertQuietHoursEnabled) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     TextButton(
@@ -97,25 +97,43 @@ internal fun AlertQuietHoursCard(
                             onUpdateQuietHours(true, (prefs.alertQuietStartHour + 23) % 24, prefs.alertQuietEndHour)
                         },
                         modifier = Modifier
+                            .weight(1f)
                             .minimumInteractiveComponentSize()
                             .testTag("alert_quiet_start_minus")
-                    ) { Text(uStrings.quietStartMinus) }
+                    ) { Text(uStrings.quietStartMinus, maxLines = 1) }
                     TextButton(
                         onClick = {
                             onUpdateQuietHours(true, (prefs.alertQuietStartHour + 1) % 24, prefs.alertQuietEndHour)
                         },
                         modifier = Modifier
+                            .weight(1f)
                             .minimumInteractiveComponentSize()
                             .testTag("alert_quiet_start_plus")
-                    ) { Text(uStrings.quietStartPlus) }
+                    ) { Text(uStrings.quietStartPlus, maxLines = 1) }
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    TextButton(
+                        onClick = {
+                            onUpdateQuietHours(true, prefs.alertQuietStartHour, (prefs.alertQuietEndHour + 23) % 24)
+                        },
+                        modifier = Modifier
+                            .weight(1f)
+                            .minimumInteractiveComponentSize()
+                            .testTag("alert_quiet_end_minus")
+                    ) { Text(uStrings.quietEndMinus, maxLines = 1) }
                     TextButton(
                         onClick = {
                             onUpdateQuietHours(true, prefs.alertQuietStartHour, (prefs.alertQuietEndHour + 1) % 24)
                         },
                         modifier = Modifier
+                            .weight(1f)
                             .minimumInteractiveComponentSize()
                             .testTag("alert_quiet_end_plus")
-                    ) { Text(uStrings.quietEndPlus) }
+                    ) { Text(uStrings.quietEndPlus, maxLines = 1) }
                 }
             }
 

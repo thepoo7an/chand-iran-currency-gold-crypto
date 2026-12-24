@@ -122,7 +122,7 @@ class MarketFeedInteractionsTest {
         dismissedNoticeId: String = ""
     ) {
         val language = AppLanguage.FA
-        Locale.setDefault(Locale("fa", "IR"))
+        Locale.setDefault(Locale.forLanguageTag("fa-IR"))
         val strings = stringsFor(language)
         val prefs = AppPreferences(language = language, isGridView = isGridView)
         composeRule.activityRule.scenario.onActivity { activity ->

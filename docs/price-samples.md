@@ -28,3 +28,18 @@ Settings → *Diagnostics & network usage* → **Share price samples (CSV)**:
 - **Nothing leaves the device** unless a target is picked in the share sheet; there is no upload path.
 
 The CSV contains no account data, no identifiers and no URLs — only asset ids, timestamps and prices.
+
+## Offline 24H portfolio value trend
+
+`PortfolioHistoryCalculator` also reads these same on-device samples to draw the 24-hour value trend inside
+the Portfolio screen (`PortfolioHistoryCard`), running off the main thread on `Dispatchers.Default`:
+
+- **No fabricated points:** cash Toman (`IRT`) is added to non-cash holdings valued strictly at each
+  holding's latest observed sample at or before each timestamp, starting once every participating asset has
+  its first sample.
+- **Honest coverage:** if only a subset of non-cash holdings have samples yet, the card shows how many are
+  included (e.g. `1 of 2 assets`); when fewer than 2 points exist, it shows a collecting-samples notice instead
+  of hiding silently.
+- **Interactive scrub:** tapping or dragging across the chart inspects the recorded total, delta vs start,
+  and timestamp at each point.
+

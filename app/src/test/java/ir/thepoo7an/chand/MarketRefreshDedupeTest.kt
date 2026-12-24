@@ -91,7 +91,6 @@ class MarketRefreshDedupeTest {
         }
         leader.await()
         joiner.await()
-        Unit
     }
 
     /**

@@ -35,19 +35,20 @@
     kotlinx.serialization.KSerializer serializer(...);
 }
 
-# Moshi Codegen Adapters & Retrofit Interfaces
--keep class * extends com.squareup.moshi.JsonAdapter {
-    public <init>(com.squareup.moshi.Moshi);
+# Kotlinx Serialization (Update & Metadata DTOs)
+-keepclassmembers class ir.thepoo7an.chand.network.Update*Dto {
+    *** Companion;
 }
--keep @com.squareup.moshi.JsonClass class ir.thepoo7an.chand.network.** { *; }
--keep class ir.thepoo7an.chand.network.*JsonAdapter { *; }
--keep interface ir.thepoo7an.chand.network.GitHubReleaseApi { *; }
-
-# Retrofit & OkHttp
--dontwarn retrofit2.**
--keepclassmembers,allowshrinking,allowobfuscation interface * {
-    @retrofit2.http.* <methods>;
+-keepclasseswithmembers class ir.thepoo7an.chand.network.Update*Dto {
+    kotlinx.serialization.KSerializer serializer(...);
 }
+-keepclassmembers class ir.thepoo7an.chand.network.GitHubRelease*Dto {
+    *** Companion;
+}
+-keepclasseswithmembers class ir.thepoo7an.chand.network.GitHubRelease*Dto {
+    kotlinx.serialization.KSerializer serializer(...);
+}
+# OkHttp
 -dontwarn okhttp3.**
 -dontwarn okio.**
 -dontwarn org.conscrypt.**

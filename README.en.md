@@ -64,6 +64,8 @@ Built with **Kotlin**, **Jetpack Compose** and **Jetpack Glance** • Black **AM
 
 The source version is recorded in [`version.txt`](version.txt); the download badge above links to the latest published APK.
 
+- **Post-`v1.7.3` (`Unreleased`):** asset comparison trimmed to real overlapping timestamps with touch/drag scrubbing, local backup schema v2 (pins & quiet hours with preview and merge/replace), interactive offline 24H portfolio value trend (with asset coverage & collecting state), portfolio P&L alert shortcut, and removal of `Moshi`, `KSP`, and `Retrofit`.
+- **P&L alerts & sample CSV export (`v1.7.3`):** added `PROFIT_LOSS_PERCENT` alerts against recorded average buy price, honest `WorkManager` check-recency disclosure, and `CSV` export of on-device price samples.
 - **More useful network diagnostics (`v1.7.1`):** APK downloads are distinguished from update checks, `3xx` redirects are not counted as failures, and network failures are classified. The exported `ZIP` now also includes `calls.csv`.
 - **Operator notices (`v1.7.0`):** new signed notices can arrive as local notifications without opening the app; no Firebase or separate notification server is used.
 - **Portfolio and smarter alerts (`v1.6.0`):** a local portfolio with live valuation and three alert rule types (Toman thresholds, 24-hour percentage change, and USD/Tether spread) were added. Brent also gets a live quote from `TGJU`.
@@ -316,7 +318,7 @@ Official release requirements (hard-checked before publishing):
 ### Tech stack
 - **Language & concurrency:** Kotlin, Coroutines, StateFlow
 - **UI & widgets:** Jetpack Compose, Material 3, Navigation Compose (type-safe routes), Jetpack Glance
-- **Networking & serialization:** Retrofit, OkHttp, Moshi (KSP codegen), Kotlinx Serialization
+- **Networking & serialization:** OkHttp, Kotlinx Serialization
 - **Storage & background work:** Jetpack DataStore Preferences (`chand_prefs` & `chand_market_cache`), WorkManager, local `JSONL` traffic ledger
 - **Testing & CI:** JUnit 4, Robolectric, Compose UI Test, GitHub Actions (`ci.yml`, `release-apk.yml`, `codeql.yml`, `dependency-review.yml`, `source-monitor.yml`)
 
@@ -326,6 +328,8 @@ Official release requirements (hard-checked before publishing):
 - [`docs/live-config.md`](docs/live-config.md) — signed `ECDSA P-256` live config schema & rotation
 - [`docs/provider-split.md`](docs/provider-split.md) — provider separation and HTTP failure contract
 - [`docs/iran-first.md`](docs/iran-first.md) — VPN-free Iran-first network architecture & host audit
+- [`docs/alerts.md`](docs/alerts.md) — four alert rule types, including P&L against average buy price
+- [`docs/price-samples.md`](docs/price-samples.md) — on-device price samples, CSV export & offline portfolio trend
 - [`docs/battery.md`](docs/battery.md) — background wakeup budget & widget sync optimizations
 - [`docs/traffic-ledger.md`](docs/traffic-ledger.md) & [`docs/traffic-ledger-report.md`](docs/traffic-ledger-report.md) — on-device traffic ledger & ZIP report v3 spec
 - [`docs/source-monitor.md`](docs/source-monitor.md) — automated 6-hourly source health monitor

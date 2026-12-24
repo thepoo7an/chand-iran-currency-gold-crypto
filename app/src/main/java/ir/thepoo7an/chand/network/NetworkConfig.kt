@@ -18,7 +18,6 @@ import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.Response
-import retrofit2.HttpException
 import java.io.IOException
 import java.util.concurrent.TimeUnit
 import kotlin.coroutines.resume
@@ -283,10 +282,13 @@ object NetworkConfig {
     fun isRetryableHttpCode(code: Int): Boolean =
         code in 500..599 || code == 408
 
+    /** Non-2xx HTTP status thrown by direct OkHttp callers participating in [retrySuspend]. */
+    class HttpStatusException(val code: Int, message: String = "HTTP $code") : RuntimeException(message)
+
     fun isTransientThrowable(t: Throwable): Boolean = when (t) {
         is CancellationException -> throw t
+        is HttpStatusException -> isRetryableHttpCode(t.code)
         is IOException -> true
-        is HttpException -> isRetryableHttpCode(t.code())
         else -> false
     }
 

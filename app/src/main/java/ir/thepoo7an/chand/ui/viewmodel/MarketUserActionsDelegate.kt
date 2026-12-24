@@ -2,6 +2,9 @@ package ir.thepoo7an.chand.ui.viewmodel
 
 import ir.thepoo7an.chand.alerts.PriceAlertEvaluator
 import ir.thepoo7an.chand.data.LocalBackupCodec
+import ir.thepoo7an.chand.data.LocalBackupImportMode
+import ir.thepoo7an.chand.data.LocalBackupImportSummary
+import ir.thepoo7an.chand.data.LocalBackupQuietHours
 import ir.thepoo7an.chand.data.MarketRepository
 import ir.thepoo7an.chand.model.AlertRuleType
 import ir.thepoo7an.chand.model.AppPreferences
@@ -75,28 +78,65 @@ internal class MarketUserActionsDelegate(
         }
     }
 
-    suspend fun exportBackupJson(): String = LocalBackupCodec.encodeJson(
-        holdings = repository.getPortfolioHoldings(),
-        alerts = repository.getPriceAlerts(),
-        exportedAtMillis = clockMillis()
-    )
+    suspend fun exportBackupJson(): String {
+        val prefs = preferencesFlow.value
+        return LocalBackupCodec.encodeJson(
+            holdings = repository.getPortfolioHoldings(),
+            alerts = repository.getPriceAlerts(),
+            pinnedIds = prefs.pinnedIds,
+            quietHours = LocalBackupQuietHours(
+                enabled = prefs.alertQuietHoursEnabled,
+                startHour = prefs.alertQuietStartHour,
+                endHour = prefs.alertQuietEndHour
+            ),
+            exportedAtMillis = clockMillis()
+        )
+    }
 
     suspend fun exportPortfolioCsv(): String =
         LocalBackupCodec.encodePortfolioCsv(repository.getPortfolioHoldings())
 
-    suspend fun importBackupJson(raw: String): Result<Pair<Int, Int>> {
+    suspend fun importBackupJson(
+        raw: String,
+        mode: LocalBackupImportMode = LocalBackupImportMode.MERGE
+    ): Result<LocalBackupImportSummary> {
         val decoded = LocalBackupCodec.decodeJson(raw).getOrElse { return Result.failure(it) }
-        val mergedHoldings = LocalBackupCodec.mergeById(
-            repository.getPortfolioHoldings(),
-            decoded.holdings
+        val nextHoldings = when (mode) {
+            LocalBackupImportMode.MERGE -> LocalBackupCodec.mergeById(
+                repository.getPortfolioHoldings(),
+                decoded.holdings
+            )
+            LocalBackupImportMode.REPLACE -> decoded.holdings
+        }
+        val nextAlerts = when (mode) {
+            LocalBackupImportMode.MERGE -> LocalBackupCodec.mergeAlertsById(
+                repository.getPriceAlerts(),
+                decoded.alerts
+            )
+            LocalBackupImportMode.REPLACE -> decoded.alerts
+        }
+        repository.savePortfolioHoldings(nextHoldings)
+        repository.savePriceAlerts(nextAlerts)
+        if (decoded.pinnedIds.isNotEmpty() || mode == LocalBackupImportMode.REPLACE) {
+            val nextPins = when (mode) {
+                LocalBackupImportMode.MERGE -> LocalBackupCodec.mergePinnedIds(
+                    preferencesFlow.value.pinnedIds,
+                    decoded.pinnedIds
+                )
+                LocalBackupImportMode.REPLACE -> decoded.pinnedIds
+            }
+            repository.setPinnedIds(nextPins)
+        }
+        decoded.quietHours?.let { qh ->
+            repository.setAlertQuietHours(qh.enabled, qh.startHour, qh.endHour)
+        }
+        return Result.success(
+            LocalBackupImportSummary(
+                holdingsCount = decoded.holdings.size,
+                alertsCount = decoded.alerts.size,
+                pinnedCount = decoded.pinnedIds.size
+            )
         )
-        val mergedAlerts = LocalBackupCodec.mergeAlertsById(
-            repository.getPriceAlerts(),
-            decoded.alerts
-        )
-        repository.savePortfolioHoldings(mergedHoldings)
-        repository.savePriceAlerts(mergedAlerts)
-        return Result.success(decoded.holdings.size to decoded.alerts.size)
     }
 
     fun upsertPriceAlert(

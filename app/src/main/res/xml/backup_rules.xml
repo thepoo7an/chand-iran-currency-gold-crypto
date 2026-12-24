@@ -2,7 +2,8 @@
 <!--
    Auto-backup rules for Android 11 and below (API < 31). Kept in sync with
    `data_extraction_rules.xml`, which governs Android 12+. Only user preferences are
-   backed up; the regenerable `files/history_cache/` and APK update cache stay local.
+   backed up; the regenerable `files/history_cache/`, `price_samples.json`, `spread_samples.json`,
+   and APK update cache stay local.
    See https://developer.android.com/guide/topics/data/autobackup
 -->
 <full-backup-content>

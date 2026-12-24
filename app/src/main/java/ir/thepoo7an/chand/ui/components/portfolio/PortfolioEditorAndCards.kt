@@ -23,6 +23,9 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.Edit
+import androidx.compose.material.icons.outlined.NotificationsActive
+import androidx.compose.material.icons.outlined.Visibility
+import androidx.compose.material.icons.outlined.VisibilityOff
 import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
@@ -70,16 +73,20 @@ internal fun PortfolioSummaryCard(
     summary: PortfolioSummary,
     pStrings: PortfolioStrings,
     strings: ChandStrings,
-    usePersianDigits: Boolean
+    usePersianDigits: Boolean,
+    hideBalances: Boolean = false,
+    onToggleHideBalances: (() -> Unit)? = null
 ) {
     val marketColors = LocalMarketColors.current
+    val uStrings = ir.thepoo7an.chand.ui.strings.UpgradeFeatureStrings.forLanguage(strings.tomanUnit == "تومان")
+    val maskText = "••••••"
     val pnlPct = summary.change24hPercent ?: 0.0
     val pnlAmt = summary.change24hToman ?: 0.0
     val hasPnl = summary.change24hToman != null
     val trend = resolvePriceTrend(
         changeAmount = pnlAmt,
         changePct = pnlPct,
-        hasChangeData = hasPnl
+        hasChangeData = hasPnl && !hideBalances
     )
 
     Surface(
@@ -94,16 +101,37 @@ internal fun PortfolioSummaryCard(
                 .padding(18.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
-            Text(
-                text = pStrings.totalValueLabel,
-                style = MaterialTheme.typography.labelLarge,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = pStrings.totalValueLabel,
+                    style = MaterialTheme.typography.labelLarge,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                if (onToggleHideBalances != null) {
+                    IconButton(
+                        onClick = onToggleHideBalances,
+                        modifier = Modifier
+                            .minimumInteractiveComponentSize()
+                            .testTag("portfolio_privacy_toggle")
+                    ) {
+                        Icon(
+                            imageVector = if (hideBalances) Icons.Outlined.Visibility else Icons.Outlined.VisibilityOff,
+                            contentDescription = if (hideBalances) uStrings.showBalanceAction else uStrings.hideBalanceAction,
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(20.dp)
+                        )
+                    }
+                }
+            }
 
             Row(verticalAlignment = Alignment.Bottom) {
                 CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
                     Text(
-                        text = NumberFormatters.formatToman(summary.totalToman, usePersianDigits),
+                        text = if (hideBalances) maskText else NumberFormatters.formatToman(summary.totalToman, usePersianDigits),
                         style = MaterialTheme.typography.headlineLarge,
                         fontWeight = FontWeight.ExtraBold,
                         color = MaterialTheme.colorScheme.onSurface,
@@ -124,9 +152,13 @@ internal fun PortfolioSummaryCard(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                val usdLabel = summary.totalUsd?.let { usd ->
-                    "${pStrings.approxUsdPrefix} ${NumberFormatters.formatUsd(usd, usePersianDigits)}"
-                } ?: "—"
+                val usdLabel = if (hideBalances) {
+                    "${pStrings.approxUsdPrefix} $maskText"
+                } else {
+                    summary.totalUsd?.let { usd ->
+                        "${pStrings.approxUsdPrefix} ${NumberFormatters.formatUsd(usd, usePersianDigits)}"
+                    } ?: "—"
+                }
                 CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
                     Text(
                         text = usdLabel,
@@ -136,30 +168,35 @@ internal fun PortfolioSummaryCard(
                     )
                 }
 
-                Surface(
-                    shape = RoundedCornerShape(10.dp),
-                    color = marketColors.trendContainerColor(trend),
-                    modifier = Modifier.testTag("portfolio_pnl_chip")
-                ) {
-                    val chipText = if (!hasPnl) {
-                        pStrings.changeUnavailableLabel
-                    } else {
-                        val deltaStr = NumberFormatters.formatDeltaWithArrow(
-                            changeToman = pnlAmt,
-                            changePct = pnlPct,
-                            usePersianDigits = usePersianDigits
-                        )
-                        val pctStr = NumberFormatters.formatPercent(pnlPct, usePersianDigits)
-                        "${pStrings.change24hLabel}: $deltaStr ($pctStr)"
-                    }
-                    CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
-                        Text(
-                            text = chipText,
-                            style = MaterialTheme.typography.labelMedium,
-                            fontWeight = FontWeight.Bold,
-                            color = marketColors.trendColor(trend),
-                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
-                        )
+                Column(horizontalAlignment = Alignment.End) {
+                    Text(
+                        text = pStrings.change24hLabel,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Surface(
+                        shape = RoundedCornerShape(10.dp),
+                        color = marketColors.trendContainerColor(trend),
+                        modifier = Modifier.testTag("portfolio_pnl_chip")
+                    ) {
+                        val chipText = when {
+                            hideBalances -> maskText
+                            !hasPnl -> pStrings.changeUnavailableLabel
+                            else -> NumberFormatters.formatDeltaWithArrow(
+                                changeToman = pnlAmt,
+                                changePct = pnlPct,
+                                usePersianDigits = usePersianDigits
+                            )
+                        }
+                        CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+                            Text(
+                                text = chipText,
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = FontWeight.Bold,
+                                color = marketColors.trendColor(trend),
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                            )
+                        }
                     }
                 }
             }
@@ -167,7 +204,6 @@ internal fun PortfolioSummaryCard(
             val totalCostPnl = summary.totalProfitLossToman
             val totalCostPct = summary.totalProfitLossPercent
             if (totalCostPnl != null && totalCostPct != null) {
-                val uStrings = ir.thepoo7an.chand.ui.strings.UpgradeFeatureStrings.forLanguage(strings.tomanUnit == "تومان")
                 val costTrend = resolvePriceTrend(
                     changeAmount = totalCostPnl,
                     changePct = totalCostPct,
@@ -194,11 +230,15 @@ internal fun PortfolioSummaryCard(
                             color = MaterialTheme.colorScheme.onSurface
                         )
                         CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
-                            val deltaStr = NumberFormatters.formatDeltaWithArrow(
-                                changeToman = totalCostPnl,
-                                changePct = totalCostPct,
-                                usePersianDigits = usePersianDigits
-                            )
+                            val deltaStr = if (hideBalances) {
+                                maskText
+                            } else {
+                                NumberFormatters.formatDeltaWithArrow(
+                                    changeToman = totalCostPnl,
+                                    changePct = totalCostPct,
+                                    usePersianDigits = usePersianDigits
+                                )
+                            }
                             Text(
                                 text = deltaStr,
                                 style = MaterialTheme.typography.labelMedium,
@@ -292,7 +332,8 @@ internal fun PortfolioHoldingCard(
     pStrings: PortfolioStrings,
     strings: ChandStrings,
     onEdit: () -> Unit,
-    onDelete: () -> Unit
+    onDelete: () -> Unit,
+    onSetPlAlert: (() -> Unit)? = null
 ) {
     val marketColors = LocalMarketColors.current
     val holding = item.holding
@@ -415,6 +456,22 @@ internal fun PortfolioHoldingCard(
                     Spacer(modifier = Modifier.width(1.dp))
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+                    if (onSetPlAlert != null && holding.averageBuyPriceToman != null && item.isPriced) {
+                        val uStrings = ir.thepoo7an.chand.ui.strings.UpgradeFeatureStrings.forLanguage(isFa)
+                        IconButton(
+                            onClick = onSetPlAlert,
+                            modifier = Modifier
+                                .minimumInteractiveComponentSize()
+                                .testTag("portfolio_pl_alert_${holding.id}")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Outlined.NotificationsActive,
+                                contentDescription = uStrings.portfolioSetPlAlertAction,
+                                tint = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(18.dp)
+                            )
+                        }
+                    }
                     IconButton(
                         onClick = onEdit,
                         modifier = Modifier

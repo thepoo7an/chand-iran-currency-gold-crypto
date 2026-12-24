@@ -298,7 +298,7 @@ internal fun MarketFeedHeader(
                     ) {
                         Icon(
                             imageVector = Icons.Outlined.Close,
-                            contentDescription = "Clear",
+                            contentDescription = ir.thepoo7an.chand.ui.strings.UpgradeFeatureStrings.forLanguage(isFa).clearSearchAction,
                             tint = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
