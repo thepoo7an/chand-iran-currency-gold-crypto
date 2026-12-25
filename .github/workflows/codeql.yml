@@ -76,7 +76,9 @@ jobs:
         if: matrix.build-mode == 'manual'
         uses: gradle/actions/setup-gradle@v6
         with:
-          gradle-version: '9.3.1'
+          # Kept in lock-step with gradle/wrapper/gradle-wrapper.properties; `validate-wrappers` in
+          # setup-gradle rejects a mismatch, and a stale pin here hides the real build failure.
+          gradle-version: '9.9.4'
 
       - name: Prepare debug keystore
         if: matrix.build-mode == 'manual'
@@ -100,11 +102,30 @@ jobs:
       # CodeQL can only extract code that is actually compiled during this step, so the Gradle build
       # cache and configuration cache are bypassed and no daemon is reused. Dependency downloads are
       # still served from the setup-gradle cache.
+      # The build log stays on disk so a failure can be turned into annotations: this job's raw log is
+      # not readable from outside the runner in every environment, and "Process completed with exit code
+      # 1" alone says nothing about which Kotlin/AGP/compileSdk problem broke the CodeQL build.
       - name: Build Debug APK for CodeQL
+        id: codeql_build
         if: matrix.build-mode == 'manual'
         run: |
+          set -o pipefail
           ./gradlew --no-daemon --no-build-cache --no-configuration-cache \
-            clean :app:assembleGithubDebug --stacktrace
+            clean :app:assembleGithubDebug --stacktrace 2>&1 | tee codeql-build.log
+
+      - name: Summarise CodeQL build failures as annotations
+        if: failure() && matrix.build-mode == 'manual'
+        run: |
+          LOG=codeql-build.log
+          [ -s "$LOG" ] || { echo "::error::CodeQL build failed before Gradle wrote a log."; exit 0; }
+          echo "::error::CodeQL build failed; Gradle diagnostics follow."
+          # `> Task ...` lines are progress, not diagnosis: they are the loudest thing in a Gradle log and
+          # the reason the first attempt at this summary showed nothing useful.
+          DIAG="$(grep -E '^(e: |error:|FAILURE:|\* What went wrong:|Caused by:|Could not |Execution failed for task|Unsupported |A problem occurred)' "$LOG" | head -n 25 || true)"
+          if [ -z "$DIAG" ]; then
+            DIAG="$(grep -vE '^> Task |^$' "$LOG" | tail -n 25 || true)"
+          fi
+          printf '%s\n' "$DIAG" | while IFS= read -r line; do echo "::error file=app/build.gradle.kts::$line"; done
 
       - name: Perform CodeQL analysis
         uses: github/codeql-action/analyze@v4
