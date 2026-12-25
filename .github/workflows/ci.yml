@@ -430,6 +430,28 @@ jobs:
         with:
           gradle-version: '9.9.4'
 
+      # The debug APK is signed with the debug key, so this has to exist before the build; it used to be
+      # prepared in the single big job and the first version of the split left it behind.
+      - name: Prepare debug keystore
+        run: |
+          if [ ! -s debug.keystore ] && [ -s debug.keystore.base64 ]; then
+            base64 -d debug.keystore.base64 > debug.keystore || rm -f debug.keystore
+          fi
+          if [ ! -s debug.keystore ]; then
+            keytool -genkeypair -noprompt \
+              -keystore debug.keystore \
+              -storepass android \
+              -alias androiddebugkey \
+              -keypass android \
+              -keyalg RSA \
+              -keysize 2048 \
+              -validity 10000 \
+              -dname "CN=Android Debug,O=Android,C=US"
+          fi
+
+      # The release variant is minified (R8) and heavily reliant on keep rules for Glance,
+      # kotlinx-serialization and WorkManager. Building it on every PR catches shrinking regressions before
+      # they reach `main`, using a throwaway CI-only signing key.
       - name: Prepare ephemeral CI release keystore
         run: |
           CI_KEYSTORE="$GITHUB_WORKSPACE/ci-release-key.jks"
