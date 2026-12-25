@@ -505,12 +505,24 @@ jobs:
           if-no-files-found: error
           retention-days: 30
 
+      # The three continuity rules below (same package, same signer, strictly higher versionCode) protect
+      # the update channel, so only a run that actually publishes must satisfy all of them. A build-only run
+      # (`publish=false`, e.g. every push to main) can start before a tag run and therefore carry a *lower*
+      # run_number than the release that tag run publishes moments later; failing such a run says nothing
+      # about the release and only paints main red. Package and signer are still checked on every signed
+      # build, because they catch an accidental key rotation early.
       - name: Guard versionCode and signer continuity against latest release
         if: env.RELEASE_SIGNING_READY == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
           REPO_SLUG: ${{ github.repository }}
         run: |
+          PUBLISHING="false"
+          if [ "${PUBLISH_OFFICIAL:-false}" = "true" ] || [ "${PUBLISH_PRERELEASE:-false}" = "true" ] \
+            || [ "${PUBLISH_TEST:-false}" = "true" ]; then
+            PUBLISHING="true"
+          fi
+
           TMP_DIR="$(mktemp -d)"
           trap 'rm -rf "$TMP_DIR"' EXIT
           RELEASES_JSON="$TMP_DIR/releases.json"
@@ -600,8 +612,11 @@ jobs:
             exit 1
           fi
           if ! (( 10#$NEW_VCODE > 10#$PREV_VCODE )); then
-            echo "::error::New versionCode ($NEW_VCODE) must be strictly greater than $PREV_TAG versionCode ($PREV_VCODE). Increase repository variable VERSION_CODE_OFFSET."
-            exit 1
+            if [ "$PUBLISHING" = "true" ]; then
+              echo "::error::New versionCode ($NEW_VCODE) must be strictly greater than $PREV_TAG versionCode ($PREV_VCODE). Increase repository variable VERSION_CODE_OFFSET."
+              exit 1
+            fi
+            echo "::notice::Build-only run (publish=false): versionCode $NEW_VCODE is not ahead of $PREV_TAG ($PREV_VCODE). Nothing is published, so this is information, not a failure; the guard applies to publishing runs."
           fi
 
       # The file name `chand-update-metadata.json` is part of the update protocol, not branding:
