@@ -118,10 +118,14 @@ jobs:
         run: |
           LOG=codeql-build.log
           [ -s "$LOG" ] || { echo "::error::CodeQL build failed before Gradle wrote a log."; exit 0; }
-          echo "::error::CodeQL build failed; the first diagnostic lines follow."
-          grep -nE '^(e: |error:|FAILURE:|\* What went wrong:|> |Caused by:)' "$LOG" \
-            | head -n 25 \
-            | while IFS= read -r line; do echo "::error file=app/build.gradle.kts::$line"; done
+          echo "::error::CodeQL build failed; Gradle diagnostics follow."
+          # `> Task ...` lines are progress, not diagnosis: they are the loudest thing in a Gradle log and
+          # the reason the first attempt at this summary showed nothing useful.
+          DIAG="$(grep -E '^(e: |error:|FAILURE:|\* What went wrong:|Caused by:|Could not |Execution failed for task|Unsupported |A problem occurred)' "$LOG" | head -n 25 || true)"
+          if [ -z "$DIAG" ]; then
+            DIAG="$(grep -vE '^> Task |^$' "$LOG" | tail -n 25 || true)"
+          fi
+          printf '%s\n' "$DIAG" | while IFS= read -r line; do echo "::error file=app/build.gradle.kts::$line"; done
 
       - name: Perform CodeQL analysis
         uses: github/codeql-action/analyze@v4
