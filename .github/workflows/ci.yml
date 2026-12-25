@@ -81,6 +81,13 @@ jobs:
       - name: Run store APK verifier self-tests
         run: bash scripts/test-verify-store-apk.sh
 
+      # The versionCode/signer guard in release-apk.yml is the last line of defence before a bad release
+      # reaches installed users. Extracting its `run:` block and driving it with fake aapt2/apksigner/
+      # curl/gh tools means the publishing rule, the build-only notice and the signer/package failures are
+      # covered here without building or publishing anything.
+      - name: Run release guard self-tests
+        run: bash scripts/test-release-guard.sh
+
       # The field-validation reader for the traffic ledger is offline and stdlib-only, so it can be proven
       # here exactly as the shell scripts above are: `--self-test` builds fixtures from the on-disk schema
       # and exits non-zero if any number, dedupe rule, day boundary or window filter is wrong. No device,

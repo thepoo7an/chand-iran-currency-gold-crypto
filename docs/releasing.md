@@ -49,6 +49,10 @@
 - [ ] در اجرا این مراحل باید `success` باشند: «Verify APK signatures and 4-byte alignment»،
       «Verify the store APK»، «Guard versionCode and signer continuity»، «Assert publish preconditions»،
       «Publish all 3 APKs to GitHub Release (Signed)».
+- [ ] قاعدهٔ گارد: **بسته و امضا** روی هر بیلد امضاشده بررسی می‌شوند، ولی **`versionCode` باید بزرگ‌تر از
+      آخرین نسخهٔ رسمی باشد** فقط وقتی همین اجرا منتشر می‌کند. یک اجرای `publish=false` روی `main` ممکن است
+      زودتر از اجرای تگ شروع شود و شمارهٔ اجرای کمتری بگیرد؛ چنین اجرایی فقط یک `::notice::` می‌نویسد و
+      قرمز نمی‌شود (منطق در `scripts/test-release-guard.sh` تست می‌شود).
 - [ ] تأیید ریلیز: عنوان `Nerkhnama v<name> (Build <code>)`، سه APK + `chand-update-metadata.json`
       پیوست، `releases/latest` همان تگ (و صفحهٔ پیش‌انتشارها دست‌نخورده).
 
