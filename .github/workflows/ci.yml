@@ -4,7 +4,7 @@ on:
   pull_request:
   # A merge is the one push that never had a test run of its own: pull_request checks ran on the merge base,
   # so a semantic conflict that only appears on main went unnoticed. Running on main closes that gap, and
-  # `scripts/apply-branch-protection.sh` makes this job a required check.
+  # `scripts/apply-branch-protection.sh` makes the `gate` job a required check.
   push:
     branches:
       - main
@@ -18,15 +18,19 @@ concurrency:
   group: ci-${{ github.ref }}
   cancel-in-progress: true
 
+# Wall-clock time is the slowest of these jobs, not their sum. Every check used to live in one job and paid
+# for the tests, the lint and two R8 release builds one after another (22-23 minutes of wall clock for
+# ~16 minutes of work); the slowest piece is now the release builds instead of everything added up. `gate`
+# carries the old job name only because branch protection requires exactly that check.
 jobs:
-  ci:
-    name: Test, Lint & Build Debug + Release APK
+  # Scripts that guard releases, plus the workflow files themselves. Fast on purpose: a typo in a guard
+  # script should surface in seconds, not after the Android build.
+  self_tests:
+    name: Script & workflow self-tests
     runs-on: ubuntu-latest
-    # A wedged runner once sat in the test step for an hour with no log; the cap turns that into a fast,
-    # visible failure. A full green run takes 5-25 minutes.
-    timeout-minutes: 45
-
+    timeout-minutes: 15
     steps:
+
       - name: Checkout repository
         uses: actions/checkout@v7
         with:
@@ -36,8 +40,6 @@ jobs:
       # A commit authored where the POSIX executable bit is not tracked (Windows, a web editor, an
       # archive upload) silently turns `./gradlew` into a 644 file, and every Gradle step then dies
       # with exit 126. Restore the bit instead of failing the whole release.
-      - name: Make the Gradle wrapper and scripts executable
-        run: chmod +x gradlew scripts/*.py scripts/*.sh 2>/dev/null || chmod +x gradlew
 
       # A workflow file that GitHub cannot parse only fails *after* it lands on main (the run shows the
       # file path and zero jobs), which is how a stray `with:` once stopped every release build.
@@ -47,19 +49,6 @@ jobs:
             python3 -m pip install --quiet --break-system-packages pyyaml
           python3 scripts/validate-workflows.py
 
-      - name: Set up JDK 21
-        uses: actions/setup-java@v6
-        with:
-          distribution: temurin
-          java-version: '21'
-
-      # Caches the Gradle 9.3.1 distribution + dependency caches; the build itself runs through
-      # the checked-in wrapper so CI and local builds use the exact same Gradle version.
-      - name: Set up Gradle (wrapper version cache)
-        uses: gradle/actions/setup-gradle@v6
-        with:
-          gradle-version: '9.3.1'
-
       - name: Run version script self-tests
         run: bash scripts/test-compute-version.sh
 
@@ -68,16 +57,19 @@ jobs:
 
       # The release workflow's publish gate is a script so it can be proven on the pull request instead of
       # on the first real release.
+
       - name: Run publish policy self-tests
         run: bash scripts/test-publish-policy.sh
 
       # The release body names its baseline tag; the regression this covers shipped a body that compared
       # against a throwaway `test-build-*` pre-release.
+
       - name: Run release notes self-tests
         run: bash scripts/test-release-notes.sh
 
       # The store APK is a manual upload, so the verifier that guards it is tested here: its four
       # inspections are fed from fixtures, which lets every decision run without an APK or an SDK.
+
       - name: Run store APK verifier self-tests
         run: bash scripts/test-verify-store-apk.sh
 
@@ -85,6 +77,7 @@ jobs:
       # reaches installed users. Extracting its `run:` block and driving it with fake aapt2/apksigner/
       # curl/gh tools means the publishing rule, the build-only notice and the signer/package failures are
       # covered here without building or publishing anything.
+
       - name: Run release guard self-tests
         run: bash scripts/test-release-guard.sh
 
@@ -92,8 +85,49 @@ jobs:
       # here exactly as the shell scripts above are: `--self-test` builds fixtures from the on-disk schema
       # and exits non-zero if any number, dedupe rule, day boundary or window filter is wrong. No device,
       # no network, no dependency.
+
       - name: Run traffic ledger analyzer self-tests
         run: python3 scripts/analyze-traffic-ledger.py --self-test
+
+  # The suite that owns almost every test in the repository. The timeout attribution, the single retry and
+  # the failure annotations stay in this job because they read the result files of the attempt they judge.
+  unit_tests:
+    name: Unit, Robolectric & store-flavor tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+
+      - name: Checkout repository
+        uses: actions/checkout@v7
+        with:
+          # Nothing after the checkout needs the job token; keep it out of .git/config.
+          persist-credentials: false
+
+      # A commit authored where the POSIX executable bit is not tracked (Windows, a web editor, an
+      # archive upload) silently turns `./gradlew` into a 644 file, and every Gradle step then dies
+      # with exit 126. Restore the bit instead of failing the whole release.
+
+      - name: Make the Gradle wrapper and scripts executable
+        run: chmod +x gradlew scripts/*.py scripts/*.sh 2>/dev/null || chmod +x gradlew
+
+      # A workflow file that GitHub cannot parse only fails *after* it lands on main (the run shows the
+      # file path and zero jobs), which is how a stray `with:` once stopped every release build.
+
+      - name: Set up JDK 21
+        uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      # Caches the Gradle 9.3.1 distribution + dependency caches; the build itself runs through
+      # the checked-in wrapper so CI and local builds use the exact same Gradle version.
+
+      # Caches the Gradle 9.9.4 distribution and dependency caches; the build itself runs through the
+      # checked-in wrapper, so CI and a local build use the exact same Gradle version.
+      - name: Set up Gradle (wrapper version cache)
+        uses: gradle/actions/setup-gradle@v6
+        with:
+          gradle-version: '9.9.4'
 
       - name: Prepare debug keystore
         run: |
@@ -115,23 +149,6 @@ jobs:
       # The release variant is minified (R8) and heavily reliant on keep rules for Glance,
       # kotlinx-serialization and WorkManager. Building it on every PR catches shrinking
       # regressions before they reach `main`, using a throwaway CI-only signing key.
-      - name: Prepare ephemeral CI release keystore
-        run: |
-          CI_KEYSTORE="$GITHUB_WORKSPACE/ci-release-key.jks"
-          CI_STORE_PASS="chand-ci-$RANDOM-$RANDOM"
-          rm -f "$CI_KEYSTORE"
-          keytool -genkeypair -noprompt \
-            -keystore "$CI_KEYSTORE" \
-            -storepass "$CI_STORE_PASS" \
-            -alias upload \
-            -keypass "$CI_STORE_PASS" \
-            -keyalg RSA \
-            -keysize 2048 \
-            -validity 30 \
-            -dname "CN=Chand CI,O=Chand,C=US"
-          echo "KEYSTORE_PATH=$CI_KEYSTORE" >> "$GITHUB_ENV"
-          echo "STORE_PASSWORD=$CI_STORE_PASS" >> "$GITHUB_ENV"
-          echo "KEY_PASSWORD=$CI_STORE_PASS" >> "$GITHUB_ENV"
 
       - name: Accept Android SDK licenses
         run: yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses >/dev/null 2>&1 || true
@@ -147,6 +164,7 @@ jobs:
       # it writes no TEST-<class>.xml, while every class that finished writes one. This step runs before the
       # retry (the retry overwrites the result files) and turns that difference into an annotation, so the
       # next occurrence names the class instead of costing another 20 minutes of guessing.
+
       - name: Name the class that timed out
         if: steps.unit_tests.outcome == 'failure'
         continue-on-error: true
@@ -227,6 +245,7 @@ jobs:
       # three, in a different class each time (ChandAppRobolectricTest, BitpinTickersContractTest, ...),
       # the task sits until its own timeout. Retry once - and **only** when the log says the task timed out,
       # so an assertion or a compile error still fails the job on the first attempt.
+
       - name: Retry the suite once if the worker timed out
         id: unit_tests_retry
         if: steps.unit_tests.outcome == 'failure'
@@ -246,6 +265,7 @@ jobs:
 
       # Raw job logs are not always retrievable through the API; surface the actionable
       # compiler/test errors as annotations so a failure is diagnosable from the PR page.
+
       - name: Summarise test failures as annotations
         if: steps.unit_tests_retry.outcome == 'failure'
         run: |
@@ -297,8 +317,139 @@ jobs:
 
       # The store flavor has its own tests (src/testStore); the shared suite already ran above on the
       # github flavor, so only the store-specific class runs here.
+
       - name: Run store flavor tests
         run: ./gradlew :app:testStoreDebugUnitTest --tests "ir.thepoo7an.chand.StoreDistributionTest" --stacktrace
+
+      - name: Upload test reports
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: chand-ci-test-reports
+          path: |
+            app/build/reports/tests/**
+            app/build/test-results/**
+          if-no-files-found: ignore
+          retention-days: 14
+
+  # Advisory by design (the repository has no lint baseline yet): a finding must not slow down or block the
+  # tests and the release builds, so it gets its own job and keeps its `continue-on-error` step.
+  lint:
+    name: Android Lint
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+
+      - name: Checkout repository
+        uses: actions/checkout@v7
+        with:
+          # Nothing after the checkout needs the job token; keep it out of .git/config.
+          persist-credentials: false
+
+      # A commit authored where the POSIX executable bit is not tracked (Windows, a web editor, an
+      # archive upload) silently turns `./gradlew` into a 644 file, and every Gradle step then dies
+      # with exit 126. Restore the bit instead of failing the whole release.
+
+      - name: Make the Gradle wrapper and scripts executable
+        run: chmod +x gradlew scripts/*.py scripts/*.sh 2>/dev/null || chmod +x gradlew
+
+      # A workflow file that GitHub cannot parse only fails *after* it lands on main (the run shows the
+      # file path and zero jobs), which is how a stray `with:` once stopped every release build.
+
+      - name: Set up JDK 21
+        uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      # Caches the Gradle 9.3.1 distribution + dependency caches; the build itself runs through
+      # the checked-in wrapper so CI and local builds use the exact same Gradle version.
+
+      # Caches the Gradle 9.9.4 distribution and dependency caches; the build itself runs through the
+      # checked-in wrapper, so CI and a local build use the exact same Gradle version.
+      - name: Set up Gradle (wrapper version cache)
+        uses: gradle/actions/setup-gradle@v6
+        with:
+          gradle-version: '9.9.4'
+
+      - name: Accept Android SDK licenses
+        run: yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses >/dev/null 2>&1 || true
+
+      - name: Run Android Lint
+        continue-on-error: true
+        run: ./gradlew :app:lintGithubDebug --stacktrace
+
+      - name: Upload lint reports
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: chand-ci-lint-reports
+          path: |
+            app/build/reports/lint-results-githubDebug.html
+            app/build/reports/lint-results-githubDebug.txt
+          if-no-files-found: ignore
+          retention-days: 14
+
+  # The debug APK, the minified github release APK (R8 / keep-rule verification) and the minified store
+  # release APK share a job because the flavor permission check needs both release APKs side by side.
+  builds:
+    name: Debug + minified release APKs
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+
+      - name: Checkout repository
+        uses: actions/checkout@v7
+        with:
+          # Nothing after the checkout needs the job token; keep it out of .git/config.
+          persist-credentials: false
+
+      # A commit authored where the POSIX executable bit is not tracked (Windows, a web editor, an
+      # archive upload) silently turns `./gradlew` into a 644 file, and every Gradle step then dies
+      # with exit 126. Restore the bit instead of failing the whole release.
+
+      - name: Make the Gradle wrapper and scripts executable
+        run: chmod +x gradlew scripts/*.py scripts/*.sh 2>/dev/null || chmod +x gradlew
+
+      # A workflow file that GitHub cannot parse only fails *after* it lands on main (the run shows the
+      # file path and zero jobs), which is how a stray `with:` once stopped every release build.
+
+      - name: Set up JDK 21
+        uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      # Caches the Gradle 9.3.1 distribution + dependency caches; the build itself runs through
+      # the checked-in wrapper so CI and local builds use the exact same Gradle version.
+
+      # Caches the Gradle 9.9.4 distribution and dependency caches; the build itself runs through the
+      # checked-in wrapper, so CI and a local build use the exact same Gradle version.
+      - name: Set up Gradle (wrapper version cache)
+        uses: gradle/actions/setup-gradle@v6
+        with:
+          gradle-version: '9.9.4'
+
+      - name: Prepare ephemeral CI release keystore
+        run: |
+          CI_KEYSTORE="$GITHUB_WORKSPACE/ci-release-key.jks"
+          CI_STORE_PASS="chand-ci-$RANDOM-$RANDOM"
+          rm -f "$CI_KEYSTORE"
+          keytool -genkeypair -noprompt \
+            -keystore "$CI_KEYSTORE" \
+            -storepass "$CI_STORE_PASS" \
+            -alias upload \
+            -keypass "$CI_STORE_PASS" \
+            -keyalg RSA \
+            -keysize 2048 \
+            -validity 30 \
+            -dname "CN=Chand CI,O=Chand,C=US"
+          echo "KEYSTORE_PATH=$CI_KEYSTORE" >> "$GITHUB_ENV"
+          echo "STORE_PASSWORD=$CI_STORE_PASS" >> "$GITHUB_ENV"
+          echo "KEY_PASSWORD=$CI_STORE_PASS" >> "$GITHUB_ENV"
+
+      - name: Accept Android SDK licenses
+        run: yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses >/dev/null 2>&1 || true
 
       - name: Build Debug APK
         run: ./gradlew :app:assembleGithubDebug --stacktrace
@@ -311,6 +462,7 @@ jobs:
 
       # Cafe Bazaar and Myket reject self-updating apps; prove from the built APKs that only the
       # github flavor can request package installs.
+
       - name: Verify install permission per flavor
         run: |
           set -euo pipefail
@@ -333,22 +485,6 @@ jobs:
 
       # Non-blocking for now: this repository has no lint baseline yet. Flip to blocking
       # (remove continue-on-error) once the report is clean.
-      - name: Run Android Lint
-        continue-on-error: true
-        run: ./gradlew :app:lintGithubDebug --stacktrace
-
-      - name: Upload test & lint reports
-        if: always()
-        uses: actions/upload-artifact@v7
-        with:
-          name: chand-ci-reports
-          path: |
-            app/build/reports/tests/**
-            app/build/reports/lint-results-githubDebug.html
-            app/build/reports/lint-results-githubDebug.txt
-            app/build/test-results/**
-          if-no-files-found: ignore
-          retention-days: 14
 
       - name: Upload R8 mapping (release build)
         if: always()
@@ -358,3 +494,31 @@ jobs:
           path: app/build/outputs/mapping/githubRelease/mapping.txt
           if-no-files-found: ignore
           retention-days: 14
+
+  # Branch protection requires the check named exactly "Test, Lint & Build Debug + Release APK"; this job
+  # keeps that name so splitting the work above cannot quietly unprotect main.
+  gate:
+    name: Test, Lint & Build Debug + Release APK
+    if: always()
+    needs: [self_tests, unit_tests, lint, builds]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Every job must have passed
+        env:
+          SELF_TESTS: ${{ needs.self_tests.result }}
+          UNIT_TESTS: ${{ needs.unit_tests.result }}
+          LINT: ${{ needs.lint.result }}
+          BUILDS: ${{ needs.builds.result }}
+        run: |
+          status=0
+          for entry in "self_tests:$SELF_TESTS" "unit_tests:$UNIT_TESTS" "lint:$LINT" "builds:$BUILDS"; do
+            name="${entry%%:*}"
+            result="${entry#*:}"
+            echo "- $name: $result"
+            [ "$result" = "success" ] || status=1
+          done
+          if [ "$status" -ne 0 ]; then
+            echo "::error::at least one CI job did not succeed; see the job list above."
+          fi
+          exit "$status"
