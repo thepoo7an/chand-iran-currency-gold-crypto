@@ -11,7 +11,7 @@ activityCompose = "1.10.1"
 # KotlinInterceptor$KotlinVersionTooRecentError, which fails the java-kotlin analysis job even though
 # ci.yml is green. Raise this only when codeql-action supports the new compiler.
 kotlin = "2.4.21"
-composeBom = "2024.09.00"
+composeBom = "2026.12.00"
 navigationCompose = "2.10.2"
 kotlinxCoroutinesTest = "1.11.0"
 core = "1.6.1"
