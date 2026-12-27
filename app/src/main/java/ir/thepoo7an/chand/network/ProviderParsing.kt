@@ -1,7 +1,6 @@
 package ir.thepoo7an.chand.network
 
 import ir.thepoo7an.chand.model.AssetHistoryPoint
-import ir.thepoo7an.chand.model.TimeRange
 import org.json.JSONObject
 import java.text.SimpleDateFormat
 import java.util.Locale
@@ -190,8 +189,6 @@ internal object ProviderParsing {
         )
     }.getOrDefault(UdfSeries.EMPTY)
 
-    /** The UDF resolution a [TimeRange] asks for on Wallex / Nobitex. */
-    fun udfResolutionFor(range: TimeRange): String = range.nobitexResolution
 }
 
 /** A UDF chart series with the real bar extremes (see [ProviderParsing.parseUdfSeries]). */

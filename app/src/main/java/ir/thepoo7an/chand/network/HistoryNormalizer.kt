@@ -185,18 +185,6 @@ object HistoryNormalizer {
         return Triple(dedupedByTs.values.sortedBy { it.timestampSec }, invalidCount, duplicateCount)
     }
 
-    internal fun filterRevertingSpikes(
-        sorted: List<AssetHistoryPoint>,
-        thresholdPct: Double = MarketValidationConfig.HISTORY_SPIKE_THRESHOLD_PCT,
-        corroborating: List<AssetHistoryPoint> = emptyList(),
-        toleranceSec: Long = MarketValidationConfig.corroborationToleranceSec(null)
-    ): List<AssetHistoryPoint> = filterRevertingSpikesWithStats(
-        sorted = sorted,
-        thresholdPct = thresholdPct,
-        sortedCorroborating = filterValidSorted(corroborating),
-        toleranceSec = toleranceSec
-    ).points
-
     private fun filterRevertingSpikesWithStats(
         sorted: List<AssetHistoryPoint>,
         thresholdPct: Double,
