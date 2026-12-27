@@ -2,6 +2,7 @@ package ir.thepoo7an.chand.ui
 
 import android.appwidget.AppWidgetManager
 import android.content.Intent
+import android.net.Uri
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Row
@@ -59,6 +60,7 @@ import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
+import ir.thepoo7an.chand.AppLegalLinks
 import ir.thepoo7an.chand.DistributionChannel
 import ir.thepoo7an.chand.model.AlertRuleType
 import ir.thepoo7an.chand.model.AppLanguage
@@ -730,6 +732,13 @@ fun ChandApp(
                     val intent = Intent(context, WidgetConfigureActivity::class.java)
                         .putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, appWidgetId)
                     runCatching { context.startActivity(intent) }
+                },
+                onOpenPrivacyPolicy = {
+                    // Deliberately a browser intent and not an embedded WebView: the policy is a page
+                    // served by the same repository the APK is built from, and a WebView would add a
+                    // component that can render arbitrary remote content.
+                    val url = AppLegalLinks.privacyPolicyUrl(prefs.githubRepoSlug, prefs.language)
+                    runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) }
                 },
                 onDismiss = { showSettingsSheet = false }
             )

@@ -28,11 +28,13 @@ import ir.thepoo7an.chand.network.AppUpdateInfo
 import ir.thepoo7an.chand.network.AppUpdateState
 import ir.thepoo7an.chand.network.DataSaverMode
 import ir.thepoo7an.chand.network.RemoteConfigUiState
+import ir.thepoo7an.chand.ui.components.settings.SettingsAboutSection
 import ir.thepoo7an.chand.ui.components.settings.SettingsAppearanceSection
 import ir.thepoo7an.chand.ui.components.settings.SettingsMarketBehaviorSection
 import ir.thepoo7an.chand.ui.components.settings.SettingsUpdatesAndLiveConfigSection
 import ir.thepoo7an.chand.ui.components.settings.SettingsWidgetSection
 import ir.thepoo7an.chand.ui.strings.ChandStrings
+import ir.thepoo7an.chand.ui.strings.PrivacyStrings
 import java.io.File
 
 data class ActiveWidgetItem(
@@ -74,6 +76,9 @@ fun SettingsSheet(
     onSetDataSaverMode: (DataSaverMode) -> Unit = {},
     onSetHideUnpricedCategories: (Boolean) -> Unit = {},
     activeWidgetInstances: List<ActiveWidgetItem> = emptyList(),
+    // Opens the privacy policy that ships with the source. Defaulted to a no-op only so previews and
+    // older call sites keep compiling; ChandApp always passes the real browser intent.
+    onOpenPrivacyPolicy: () -> Unit = {},
     onConfigureWidgetInstance: ((Int, String) -> Unit)? = null,
     onDismiss: () -> Unit
 ) {
@@ -147,6 +152,11 @@ fun SettingsSheet(
                 onCancelUpdateDownload = onCancelUpdateDownload,
                 onInstallUpdateApk = onInstallUpdateApk,
                 onOpenUpdateCatalog = onOpenUpdateCatalog
+            )
+
+            SettingsAboutSection(
+                strings = PrivacyStrings.forLanguage(prefs.language == AppLanguage.FA),
+                onOpenPrivacyPolicy = onOpenPrivacyPolicy
             )
 
             Spacer(modifier = Modifier.height(4.dp))
