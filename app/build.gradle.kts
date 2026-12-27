@@ -7,6 +7,7 @@ plugins {
   alias(libs.plugins.kotlin.compose)
   alias(libs.plugins.secrets)
   alias(libs.plugins.kotlin.serialization)
+  alias(libs.plugins.roborazzi)
 }
 
 android {
@@ -209,6 +210,9 @@ dependencies {
   testImplementation(libs.junit)
   testImplementation(libs.kotlinx.coroutines.test)
   testImplementation(libs.robolectric)
+  // Compose screenshots without a device: Robolectric draws the real UI, Roborazzi stores the PNG.
+  testImplementation(libs.roborazzi)
+  testImplementation(libs.roborazzi.compose)
   testImplementation(libs.okhttp.mockwebserver)
 
   debugImplementation(libs.androidx.compose.ui.test.manifest)
@@ -232,4 +236,15 @@ tasks.withType<Test>().configureEach {
       exceptionFormat = org.gradle.api.tasks.testing.logging.TestExceptionFormat.FULL
     }
   }
+}
+
+// Reference screenshots of the Compose UI. They live under app/src/test/screenshots so a UI change shows
+// up as an image diff in review instead of as a green check nobody looks at. `UiScreenshotTest` renders
+// real screens with fixed state, and Robolectric's native graphics draws them on the JVM: no device, no
+// emulator, and the captures run inside the existing unit-test job.
+//
+//   ./gradlew :app:recordRoborazziGithubDebug    # write/update the reference images
+//   ./gradlew :app:verifyRoborazziGithubDebug    # compare against them (fails on any pixel change)
+roborazzi {
+  outputDir.set(layout.projectDirectory.dir("src/test/screenshots"))
 }

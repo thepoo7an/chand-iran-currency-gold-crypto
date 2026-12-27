@@ -153,12 +153,26 @@ jobs:
       - name: Accept Android SDK licenses
         run: yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses >/dev/null 2>&1 || true
 
+      # Reference screenshots bootstrap. While no PNG is committed under app/src/test/screenshots the suite
+      # records them instead of verifying (and the artifact upload below carries them out of the run), so the
+      # first PR that adds them is not red by construction. As soon as one exists, every run verifies and any
+      # pixel change fails this job.
+      - name: Choose record or verify for UI screenshots
+        run: |
+          if find app/src/test/screenshots -name '*.png' -print -quit 2>/dev/null | grep -q .; then
+            echo "ROBORAZZI_FLAGS=-Proborazzi.test.verify=true" >> "$GITHUB_ENV"
+            echo "Verifying against the committed reference screenshots."
+          else
+            echo "ROBORAZZI_FLAGS=-Proborazzi.test.record=true" >> "$GITHUB_ENV"
+            echo "::notice::No reference screenshots committed yet: recording them instead of verifying."
+          fi
+
       - name: Run unit & Robolectric tests
         id: unit_tests
         continue-on-error: true
         run: |
           set -o pipefail
-          ./gradlew :app:testGithubDebugUnitTest --stacktrace 2>&1 | tee "$RUNNER_TEMP/gradle-tests.log"
+          ./gradlew :app:testGithubDebugUnitTest $ROBORAZZI_FLAGS --stacktrace 2>&1 | tee "$RUNNER_TEMP/gradle-tests.log"
 
       # A wedged worker used to be visible only as "success" after the retry, which hid *which* class hung:
       # it writes no TEST-<class>.xml, while every class that finished writes one. This step runs before the
@@ -257,7 +271,7 @@ jobs:
           # real test failure green.
           if grep -q "Timeout has been exceeded" "$RUNNER_TEMP/gradle-tests.log"; then
             set -o pipefail
-            ./gradlew :app:testGithubDebugUnitTest --stacktrace 2>&1 | tee "$RUNNER_TEMP/gradle-tests-retry.log"
+            ./gradlew :app:testGithubDebugUnitTest $ROBORAZZI_FLAGS --stacktrace 2>&1 | tee "$RUNNER_TEMP/gradle-tests-retry.log"
           else
             echo "The first attempt failed without timing out; not retrying."
             exit 1
@@ -329,6 +343,8 @@ jobs:
           path: |
             app/build/reports/tests/**
             app/build/test-results/**
+            app/src/test/screenshots/**
+            app/build/outputs/roborazzi/**
           if-no-files-found: ignore
           retention-days: 14
 
