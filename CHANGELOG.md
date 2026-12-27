@@ -8,6 +8,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- **تصویرهای مرجع رابط کاربری، حالا واقعاً در ریپو:** دو گلدن Roborazzi
+  (`app/src/test/screenshots/markets-fa.png` و `markets-en.png`) کامیت شدند و CI از این پس روی هر اجرا
+  **verify** می‌کند؛ هر تغییر پیکسلی در صفحهٔ بازار، شکست CI است. برای ضبط/به‌روزرسانی، workflow دستی
+  «Record UI screenshots» (`.github/workflows/record-screenshots.yml`) تصویرها را روی یک شاخهٔ غیر از
+  `main` می‌گذارد تا با PR بازبینی شوند.
 - **سیاست حریم خصوصی، هم در سند و هم داخل برنامه:** سند مستقل [`PRIVACY.md`](PRIVACY.md) /
   [`PRIVACY.en.md`](PRIVACY.en.md) (همان نشانی‌ای که در کافه‌بازار و مایکت استفاده می‌شود) و ردیف
   «سیاست حریم خصوصی» در پایین شیت تنظیمات که همین سندِ هم‌زبان را در مرورگر باز می‌کند

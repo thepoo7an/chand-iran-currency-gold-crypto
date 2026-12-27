@@ -153,19 +153,24 @@ jobs:
       - name: Accept Android SDK licenses
         run: yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses >/dev/null 2>&1 || true
 
-      # Reference screenshots bootstrap. While no PNG is committed under app/src/test/screenshots the suite
-      # records them instead of verifying (and the artifact upload below carries them out of the run), so the
-      # first PR that adds them is not red by construction. As soon as one exists, every run verifies and any
-      # pixel change fails this job.
-      - name: Choose record or verify for UI screenshots
+      # Reference screenshots are verified on every run. The one-time bootstrap ("record while no PNG is
+      # committed") was retired as soon as the goldens landed: an empty directory now means the net was
+      # deleted, not that the repository is new, and silently recording again would hide exactly the visual
+      # regression it exists to catch. Recording is a deliberate act: Actions -> "Record UI screenshots"
+      # (record-screenshots.yml) or `./gradlew :app:recordRoborazziGithubDebug`.
+      - name: Check the reference screenshots are committed
         run: |
-          if find app/src/test/screenshots -name '*.png' -print -quit 2>/dev/null | grep -q .; then
-            echo "ROBORAZZI_FLAGS=-Proborazzi.test.verify=true" >> "$GITHUB_ENV"
-            echo "Verifying against the committed reference screenshots."
-          else
-            echo "ROBORAZZI_FLAGS=-Proborazzi.test.record=true" >> "$GITHUB_ENV"
-            echo "::notice::No reference screenshots committed yet: recording them instead of verifying."
+          COUNT=$(find app/src/test/screenshots -name '*.png' 2>/dev/null | wc -l | tr -d ' ')
+          echo "Committed reference screenshots: $COUNT"
+          if [ "$COUNT" -eq 0 ]; then
+            echo "::error::app/src/test/screenshots holds no PNG. Committed reference screenshots are part of the test suite; record them (Actions -> 'Record UI screenshots', or ./gradlew :app:recordRoborazziGithubDebug) and commit the result."
+            exit 1
           fi
+
+      - name: Verify the UI screenshots against the committed goldens
+        run: |
+          echo "ROBORAZZI_FLAGS=-Proborazzi.test.verify=true" >> "$GITHUB_ENV"
+          echo "Verifying against the committed reference screenshots."
 
       - name: Run unit & Robolectric tests
         id: unit_tests
