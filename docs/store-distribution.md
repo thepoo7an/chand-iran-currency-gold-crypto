@@ -130,6 +130,45 @@ Myket is a manual step, by design.
 What the store build does not change: the live config (`chand-live-config.json`, ECDSA-signed)
 is fetched by both flavors, and `chand-update-metadata.json` is only read by the github flavor.
 
+## Google Play Protect and apps installed outside a store
+
+Installing or updating a GitHub APK shows a Play Protect dialog: *"App scan recommended — Play
+Protect hasn't seen this app before. Sending this app to Google for a security scan may take
+longer"*, with **Scan app** / **Don't install app**. It is the first thing people report as a
+security bug, so it is written down here what it is and what can be done about it.
+
+**It is not a detection.** It is Play Protect's reputation prompt for an APK installed from outside
+Google Play, from a browser or a file manager, whose binary Google has not seen enough times to have
+an opinion about it. A brand-new release triggers it even when the previous version never did, because
+the prompt is about *that file*, not about the package. Apps installed from Play do not get it because
+Play has already scanned them.
+
+**Nothing in the app can suppress it.** The dialog belongs to Google Play services, not to Nerkhnama:
+no manifest flag, permission, SDK version, signing scheme, R8 setting or API call removes it, and any
+claim otherwise is wrong. Choices that matter instead:
+
+| Choice | Effect on the prompt |
+| --- | --- |
+| Same signing key for every release | No effect on the prompt, but a *different* key is the one mistake that makes Android refuse the update outright. Enforced by the signer-continuity guard. |
+| APK Signature Scheme v2 + v3 | No effect on the prompt; v2 is required for `targetSdk >= 30`, v3 carries the proof-of-rotation block. Now stated explicitly in `app/build.gradle.kts` and asserted by CI. |
+| `store` flavor (no `REQUEST_INSTALL_PACKAGES`, no self-update) | Removes the "app that installs other apps" signal, which is what Play Protect reacts to hardest. This is the build Bazaar and Myket get. |
+| Installing from Cafe Bazaar / Myket | The install comes from a store with its own review, so users usually do not meet the prompt at all. |
+| Publishing on Google Play | The only way to make it disappear for good: Play-signed installs are pre-scanned. Not an option for most Iranian users, who install from Bazaar, Myket or GitHub. |
+| Number of installs over time | The prompt fades as Google sees the binary more often. Nothing to configure; it is reputation. |
+
+What users should do — the wording used in the README and the store listing:
+
+> اگر هنگام نصب یا به‌روزرسانی، گوگل‌پلی‌پروتکت پیام «App scan recommended» نشان داد، این پیام ویروس
+> نیست: اندروید برنامه‌هایی را که از بیرون پلی‌استور نصب می‌شوند همین‌طور معرفی می‌کند. **Scan app** را بزنید
+> (فایل با همان کلید رسمی امضا شده و هش آن در ریلیز منتشر می‌شود) و بعد نصب را ادامه دهید. اگر از
+> کافه‌بازار یا مایکت نصب می‌کنید، این پیام را معمولاً نمی‌بینید.
+
+A genuinely different state is *"Unsafe app blocked"* or *"app was removed for being harmful"*: that is
+a real verdict, not a prompt. It has to be appealed with Google's Play Protect form, and the first
+thing to check is whether a release added something Play Protect classifies as risky — dynamic code
+loading, an accessibility service, device-admin, SMS/call permissions, overlays, or a signed config that
+downloads code. Nerkhnama has none of those; its live config carries addresses and thresholds, not code.
+
 ## Which run to take the store APK from
 
 | Run | Its `nerkhnama-store-release` | Use it for the store? |

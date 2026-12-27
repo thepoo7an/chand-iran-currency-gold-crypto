@@ -435,6 +435,17 @@ jobs:
             echo "Verifying release APK signature: $apk"
             CERT_OUTPUT="$("$BUILD_TOOLS_DIR/apksigner" verify --print-certs "$apk")"
             printf '%s\n' "$CERT_OUTPUT"
+            # The certificate says *who* signed; the schemes say *how*. An APK that only carries the old
+            # JAR signature still verifies here and is still refused by the phone (targetSdk >= 30) and
+            # questioned by Play Protect, so the schemes are asserted, not just printed.
+            SCHEMES="$("$BUILD_TOOLS_DIR/apksigner" verify -v "$apk")"
+            for required_scheme in v2 v3; do
+              if ! printf '%s\n' "$SCHEMES" | grep -Eq "^Verified using ${required_scheme} scheme \(.*\): true$"; then
+                echo "::error::$apk is not signed with APK Signature Scheme ${required_scheme}. Check enableV${required_scheme#v}Signing in app/build.gradle.kts."
+                exit 1
+              fi
+            done
+            echo "Signature schemes v2 and v3: present"
             RAW_SHA="$(printf '%s\n' "$CERT_OUTPUT" | sed -nE 's/^[[:space:]]*(V[0-9]+[[:space:]]+)?Signer([[:space:]]+#?[0-9]+|[[:space:]]*\([^)]*\))?:?[[:space:]]+certificate SHA-256 digest:[[:space:]]*//Ip' | head -n 1)"
             ACTUAL_SHA="$(printf '%s' "$RAW_SHA" | tr '[:upper:]' '[:lower:]' | tr -d ':[:space:]')"
             if [ -z "$ACTUAL_SHA" ]; then
@@ -488,6 +499,15 @@ jobs:
           ACTUAL_SHA="$(printf '%s\n' "$CERT_OUTPUT" | sed -n 's/.*certificate SHA-256 digest: //p' | head -n 1 | tr '[:upper:]' '[:lower:]' | tr -d ':[:space:]')"
           EXPECTED_SHA="$(printf '%s' "${CERT_SHA256:-}" | tr '[:upper:]' '[:lower:]' | tr -d ':[:space:]')"
           echo "store APK signer: ${ACTUAL_SHA:-unknown}"
+          # Same rule as the release APKs: v2 is required by the platform, v3 keeps key rotation possible.
+          STORE_SCHEMES="$("$BUILD_TOOLS_DIR/apksigner" verify -v "$STORE_APK")"
+          for required_scheme in v2 v3; do
+            if ! printf '%s\n' "$STORE_SCHEMES" | grep -Eq "^Verified using ${required_scheme} scheme \(.*\): true$"; then
+              echo "::error::the store APK is not signed with APK Signature Scheme ${required_scheme}."
+              exit 1
+            fi
+          done
+          echo "store APK signature schemes: v2 and v3 present"
           if [ -n "$EXPECTED_SHA" ] && [ "$ACTUAL_SHA" != "$EXPECTED_SHA" ]; then
             echo "::error::the store APK is not signed by the pinned release certificate (expected $EXPECTED_SHA)"
             exit 1

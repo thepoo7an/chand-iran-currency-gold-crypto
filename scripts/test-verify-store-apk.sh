@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
 # Self-tests for scripts/verify-store-apk.sh.
 #
-# The verifier inspects a real APK with aapt2/apksigner, which no CI job has an APK for. Its four
+# The verifier inspects a real APK with aapt2/apksigner, which no CI job has an APK for. Its five
 # inspections can therefore be fed from files (see the header of the script), and this test drives every
 # decision through those fixtures: a good store APK, the github flavor that must be refused, a wrong signer,
-# a wrong version, an unsigned build, and a malformed pin.
+# a v1-only signature, a wrong version, an unsigned build, and a malformed pin.
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -18,13 +18,14 @@ FAILURES=0
 GOOD_SHA="0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
 
 write_fixtures() {
-  local dir="$1" name="$2" code="$3" permissions="$4" xmltree="$5" certs="$6"
+  local dir="$1" name="$2" code="$3" permissions="$4" xmltree="$5" certs="$6" schemes="${7:-$MODERN_SCHEMES}"
   mkdir -p "$dir"
   printf "package: name='%s' versionCode='%s' versionName='1.7.3' platformBuildVersionName='15'\n" \
     "$name" "$code" > "$dir/badging.txt"
   printf '%s\n' "$permissions" > "$dir/permissions.txt"
   printf '%s\n' "$xmltree" > "$dir/xmltree.txt"
   printf '%s\n' "$certs" > "$dir/certs.txt"
+  printf '%s\n' "$schemes" > "$dir/schemes.txt"
 }
 
 run() {
@@ -34,6 +35,7 @@ run() {
   VERIFY_STORE_PERMISSIONS_FILE="$dir/permissions.txt" \
   VERIFY_STORE_XMLTREE_FILE="$dir/xmltree.txt" \
   VERIFY_STORE_CERTS_FILE="$dir/certs.txt" \
+  VERIFY_STORE_SCHEMES_FILE="$dir/schemes.txt" \
   CERT_SHA256="" \
     bash "$VERIFIER" --version-code 146 --version-name 1.7.3 "$@"
 }
@@ -66,6 +68,21 @@ expect_fail() {
   fi
   printf 'ok   %s\n' "$label"
 }
+
+# The shape of `apksigner verify -v` for an APK that carries what we ship: v1, v2 and v3, no key rotation.
+MODERN_SCHEMES="Verifies
+Verified using v1 scheme (JAR signing): true
+Verified using v2 scheme (APK Signature Scheme v2): true
+Verified using v3 scheme (APK Signature Scheme v3): true
+Verified using v3.1 scheme (APK Signature Scheme v3.1): false
+Verified using v4 scheme (APK Signature Scheme v4): false"
+
+# The mistake this catches: the console accepts it, `apksigner verify --print-certs` still prints a
+# certificate, and the phone then refuses the update or shows the Play Protect prompt.
+V1_ONLY_SCHEMES="Verifies
+Verified using v1 scheme (JAR signing): true
+Verified using v2 scheme (APK Signature Scheme v2): false
+Verified using v3 scheme (APK Signature Scheme v3): false"
 
 SIGNED_CERTS="Signer #1 certificate DN: CN=Chand
 Signer #1 certificate SHA-256 digest: $GOOD_SHA
@@ -129,6 +146,21 @@ expect_fail "a versionName that does not match version.txt is refused" "$GOOD" "
 OTHER="$WORK/other"
 write_fixtures "$OTHER" "ir.thepoo7an.other" 146 "package: ir.thepoo7an.other" "$STORE_XMLTREE" "$SIGNED_CERTS"
 expect_fail "another package is refused" "$OTHER" "expected 'ir.thepoo7an.chand'" --cert-sha256 "$GOOD_SHA"
+
+# 9b. A v1-only signature: the certificate is fine, the schemes are not.
+V1_ONLY="$WORK/v1-only"
+write_fixtures "$V1_ONLY" "ir.thepoo7an.chand" 146 "package: ir.thepoo7an.chand" "$STORE_XMLTREE" \
+  "$SIGNED_CERTS" "$V1_ONLY_SCHEMES"
+expect_fail "a v1-only signature is refused" "$V1_ONLY" "not signed with APK Signature Scheme v2" --cert-sha256 "$GOOD_SHA"
+
+# 9c. v2 without v3: still refused, because v3 is the block that keeps key rotation possible.
+NO_V3="$WORK/no-v3"
+write_fixtures "$NO_V3" "ir.thepoo7an.chand" 146 "package: ir.thepoo7an.chand" "$STORE_XMLTREE" \
+  "$SIGNED_CERTS" "Verifies
+Verified using v1 scheme (JAR signing): true
+Verified using v2 scheme (APK Signature Scheme v2): true
+Verified using v3 scheme (APK Signature Scheme v3): false"
+expect_fail "a v2-only signature is refused (no v3)" "$NO_V3" "not signed with APK Signature Scheme v3" --cert-sha256 "$GOOD_SHA"
 
 # 10. A malformed pin must not silently disable the check.
 expect_fail "a malformed certificate pin is refused" "$GOOD" "not a SHA-256 digest" --cert-sha256 "not-a-digest"
