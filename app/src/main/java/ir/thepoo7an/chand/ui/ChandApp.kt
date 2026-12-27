@@ -1,8 +1,12 @@
 package ir.thepoo7an.chand.ui
 
 import android.appwidget.AppWidgetManager
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
 import android.content.Intent
 import android.net.Uri
+import android.widget.Toast
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Row
@@ -62,6 +66,7 @@ import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import ir.thepoo7an.chand.AppLegalLinks
 import ir.thepoo7an.chand.DistributionChannel
+import ir.thepoo7an.chand.diagnostics.CrashReportStore
 import ir.thepoo7an.chand.model.AlertRuleType
 import ir.thepoo7an.chand.model.AppLanguage
 import ir.thepoo7an.chand.model.MarketUiState
@@ -75,6 +80,7 @@ import ir.thepoo7an.chand.ui.components.AssetDetailSheet
 import ir.thepoo7an.chand.ui.components.FloatingChandDock
 import ir.thepoo7an.chand.ui.components.MarketSourceBreakdownSheet
 import ir.thepoo7an.chand.ui.components.SettingsSheet
+import ir.thepoo7an.chand.ui.strings.CrashReportStrings
 import ir.thepoo7an.chand.ui.components.TabletDetailPanePlaceholder
 import ir.thepoo7an.chand.ui.components.UpdateCatalogDialog
 import ir.thepoo7an.chand.ui.components.WatchlistSheet
@@ -94,6 +100,8 @@ import ir.thepoo7an.chand.ui.viewmodel.MarketViewModel
 import ir.thepoo7an.chand.widget.WidgetConfigureActivity
 import ir.thepoo7an.chand.widget.WidgetDeepLink
 import ir.thepoo7an.chand.widget.WidgetSyncCoordinator
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import java.io.File
@@ -687,6 +695,12 @@ fun ChandApp(
 
         if (showSettingsSheet) {
             val allAssets = (uiState as? MarketUiState.Ready)?.assets.orEmpty()
+            // Read once when the sheet opens, off the main thread: a crash report only changes when the
+            // user deletes it here, and that path updates this state directly.
+            var crashReportText by remember { mutableStateOf<String?>(null) }
+            LaunchedEffect(Unit) {
+                crashReportText = withContext(Dispatchers.IO) { CrashReportStore.read(context) }
+            }
             val activeWidgetInstances = remember(showSettingsSheet) {
                 WidgetSyncCoordinator.listActiveWidgetInstances(context)
             }
@@ -739,6 +753,24 @@ fun ChandApp(
                     // component that can render arbitrary remote content.
                     val url = AppLegalLinks.privacyPolicyUrl(prefs.githubRepoSlug, prefs.language)
                     runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) }
+                },
+                crashReportText = crashReportText,
+                onCopyCrashReport = { text ->
+                    // Copy, not share and not upload: the user decides where the text goes, and the app
+                    // itself still has no server, no SDK and no permission to send anything.
+                    runCatching {
+                        val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+                        clipboard?.setPrimaryClip(ClipData.newPlainText("Nerkhnama crash report", text))
+                    }
+                    Toast.makeText(
+                        context,
+                        CrashReportStrings.forLanguage(prefs.language == AppLanguage.FA).copied,
+                        Toast.LENGTH_SHORT
+                    ).show()
+                },
+                onClearCrashReport = {
+                    CrashReportStore.delete(context)
+                    crashReportText = null
                 },
                 onDismiss = { showSettingsSheet = false }
             )
