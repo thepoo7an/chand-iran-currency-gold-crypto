@@ -7,18 +7,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-### Removed
-- **کدی که برنامه دیگر به آن نمی‌رسید، حذف شد:** `HistoryNormalizer.filterRevertingSpikes` (پوشش مردهٔ
-  روی فیلتر زندهٔ `filterRevertingSpikesWithStats`)، `ProviderParsing.udfResolutionFor` (جای آن
-  `TimeRange.nobitexResolution` استفاده می‌شود)، `NumberFormatters.formatChartDate` (فرمت‌کنندهٔ تاریخ
-  **میلادی** که با `ChartDateFormat` جلالی جایگزین شده بود و اگر کسی روزی صدایش می‌زد تاریخ غلط می‌ساخت)
-  و `WidgetDesign.freshnessStatusColor` (جای آن `freshnessColor`/`levelColor`). همچنین سه fixture بی‌مرجع
-  در `app/src/test/resources/fixtures/tgju/`.
-- **۱۲ رشتهٔ ترجمهٔ استفاده‌نشده** از `ChandStrings` (و هر دو زبان) حذف شد: `singleSourceLabel`،
-  `delayedBanner`، `pinnedSectionTitle`، `allMarketsTitle`، `usdUnit`، `lastUpdatePrefix`،
-  `newVersionLabel`، `downloadFailedLabel`، `openUpdateCatalogButton`، `alertEnabledLabel`،
-  `comparisonDivergenceTag`، `comparisonVsPrefix`. جدا از تمیزی، این ۱۲ فیلد **فضای مانور**
-  `ChandStrings` را برمی‌گرداند: آن کلاس روی سقف ۲۵۵ اسلات امضای JVM است و هر رشتهٔ تازه آن را می‌شکند.
+## [1.9.0-rc.1] - 2026-12-27
+
+پیش‌انتشار برای تست روی دستگاه. روی فروشگاه‌ها نمی‌رود، `releases/latest` و به‌روزرسان داخل برنامه آن را
+نمی‌بینند و `chand-update-metadata.json` هم ندارد؛ ولی با همان کلید رسمی امضا شده، پس روی ۱٫۸٫۰ می‌نشیند
+و داده‌ها را نگه می‌دارد. محتوایش برابر `## [1.9.0]` خواهد بود.
+
+### نکتهٔ تست
+- نصب روی ۱٫۸٫۰ بدون حذف داده: هشدارها، پرتفوی، پین‌ها و تنظیمات باید سر جایشان باشند.
+- صفحهٔ بازار و کارت‌ها با Material3 تازه: رنگ‌ها، فاصله‌ها و اسکرول را نگاه کنید (این نسخه دو سال
+  Compose جلو رفته است و تا امروز فقط با Robolectric دیده شده).
+- پایین شیت تنظیمات: **«سیاست حریم خصوصی»** باید در مرورگر باز شود، و بخش **«گزارش آخرین خطا»** نباید
+  دیده شود (چون هنوز کرشی رخ نداده است).
+- هر ویجت، اعلان هشدار قیمت، و بخش گزارش مصرف شبکه یک بار امتحان شوند.
 
 ### Added
 - **تصویرهای مرجع رابط کاربری، حالا واقعاً در ریپو:** دو گلدن Roborazzi
@@ -36,6 +37,29 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   استثنا؛ بدون مدل گوشی، شناسه، نشانی یا تنظیمات) و هندلر سیستم دست‌نخورده باقی می‌ماند. در تنظیمات، بخش
   «گزارش آخرین خطا» فقط وقتی گزارش وجود دارد ظاهر می‌شود و دو کار می‌کند: کپی متن، یا پاک کردن. نه مجوز
   تازه، نه میزبان تازه، نه ارسال خودکار. جزئیات در `docs/crash-reports.md`.
+
+### Changed
+- **Compose BOM از `2024.09.00` به `2026.12.00` و `compileSdk` به ۳۷٫۱ (`release(37) { minorApiLevel = 1 }`).**
+  این آخرین دِین فنی فهرست بود: کتابخانه‌های Compose/Material3 حدوداً دو سال عقب‌تر از Kotlin 2.4 و AGP 9.5 و
+  API 37 بودند. بالا بردن BOM تنها کافی نبود — `foundation-layout-android:1.13.1` کامپایل علیه ۳۷٫۱ را
+  می‌خواست و بدون آن حتی AAR metadata رد می‌شد. `targetSdk` عمداً روی ۳۶ ماند: این تغییر افق کامپایل است،
+  نه رفتار زمان اجرا؛ هیچ مجوز، میزبان یا کتابخانهٔ تازه‌ای از این راه وارد نشد.
+- **مستندات ساخت هم‌گام شد:** `README.md`/`README.en.md` و `SECURITY.md` نسخهٔ واقعی Gradle (۹٫۹٫۴) و
+  `compileSdk` تازه را می‌گویند، و `docs/store-distribution.md` مقدار دقیق فیلد «سیاست حریم خصوصی»ی فروشگاه
+  را دارد.
+
+### Removed
+- **کدی که برنامه دیگر به آن نمی‌رسید، حذف شد:** `HistoryNormalizer.filterRevertingSpikes` (پوشش مردهٔ
+  روی فیلتر زندهٔ `filterRevertingSpikesWithStats`)، `ProviderParsing.udfResolutionFor` (جای آن
+  `TimeRange.nobitexResolution` استفاده می‌شود)، `NumberFormatters.formatChartDate` (فرمت‌کنندهٔ تاریخ
+  **میلادی** که با `ChartDateFormat` جلالی جایگزین شده بود و اگر کسی روزی صدایش می‌زد تاریخ غلط می‌ساخت)
+  و `WidgetDesign.freshnessStatusColor` (جای آن `freshnessColor`/`levelColor`). همچنین سه fixture بی‌مرجع
+  در `app/src/test/resources/fixtures/tgju/`.
+- **۱۲ رشتهٔ ترجمهٔ استفاده‌نشده** از `ChandStrings` (و هر دو زبان) حذف شد: `singleSourceLabel`،
+  `delayedBanner`، `pinnedSectionTitle`، `allMarketsTitle`، `usdUnit`، `lastUpdatePrefix`،
+  `newVersionLabel`، `downloadFailedLabel`، `openUpdateCatalogButton`، `alertEnabledLabel`،
+  `comparisonDivergenceTag`، `comparisonVsPrefix`. جدا از تمیزی، این ۱۲ فیلد **فضای مانور**
+  `ChandStrings` را برمی‌گرداند: آن کلاس روی سقف ۲۵۵ اسلات امضای JVM است و هر رشتهٔ تازه آن را می‌شکند.
 
 ## [1.8.0] - 2026-12-24
 
