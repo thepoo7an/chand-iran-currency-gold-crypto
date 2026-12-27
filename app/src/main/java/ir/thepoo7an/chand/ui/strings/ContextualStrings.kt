@@ -210,3 +210,30 @@ data class PrivacyStrings(
         fun forLanguage(isFa: Boolean): PrivacyStrings = if (isFa) FA else EN
     }
 }
+
+/**
+ * Strings of the "last crash report" block in the settings sheet. Kept out of [ChandStrings] for the same
+ * reason as [DerivedFxStrings]: its synthetic default-arguments constructor is at the JVM's 255-slot limit.
+ */
+data class CrashReportStrings(
+    val sectionTitle: String = "Last crash report",
+    val hint: String = "Kept on this phone only - nothing is sent anywhere. Copy it if you want to report " +
+        "the bug.",
+    val copyAction: String = "Copy crash text",
+    val clearAction: String = "Delete",
+    val copied: String = "Crash text copied"
+) {
+    companion object {
+        val EN = CrashReportStrings()
+        val FA = CrashReportStrings(
+            sectionTitle = "گزارش آخرین خطا",
+            hint = "فقط روی همین گوشی ذخیره شده و هیچ‌جا فرستاده نمی‌شود. اگر می‌خواهید خطا را گزارش کنید، " +
+                "متنش را کپی کنید.",
+            copyAction = "کپی متن خطا",
+            clearAction = "پاک کردن",
+            copied = "متن خطا کپی شد"
+        )
+
+        fun forLanguage(isFa: Boolean): CrashReportStrings = if (isFa) FA else EN
+    }
+}

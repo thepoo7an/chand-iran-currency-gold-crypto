@@ -22,7 +22,7 @@ This document states plainly what stays on the device, what leaves it, and how t
 | Account, email, phone number | ❌ never requested |
 | Advertising ID, device fingerprint | ❌ never read |
 | Analytics, user behaviour, in-app tracking | ❌ none — no analytics or Firebase SDK in the dependency set |
-| Remote crash reports / logs | ❌ none |
+| Automatic remote crash reporting (Crashlytics, ACRA, …) | ❌ none; the text of the last crash stays on the device only — see §2 |
 | Location, contacts, camera, shared storage, phone | ❌ never requested |
 | Selling or sharing data with third parties | ❌ there is no data to sell |
 
@@ -47,6 +47,11 @@ All of the following lives in the app's own local storage (Jetpack DataStore and
 - **Traffic ledger:** request counts per host and route so you can see the app's own network usage.
   It stores **no full URL, no query string, no headers, no cookies, no tokens, no request/response
   body and no account information** (see [`docs/traffic-ledger.md`](docs/traffic-ledger.md)).
+- **The last crash report** (only if the app has actually crashed): app version, distribution flavor,
+  Android API level, UTC time, thread name and the exception text — in
+  `noBackupFilesDir/crash-reports/last-crash.txt`. It carries no device model or manufacturer, no
+  `FINGERPRINT`, no install ID, no URL, header, price or setting, it is excluded from Android backup, and
+  it only goes anywhere if you copy it yourself. Details: [`docs/crash-reports.md`](docs/crash-reports.md).
 - **Signed live configuration** and the ID of the last dismissed notice, so the same notice is not
   shown twice.
 
@@ -122,7 +127,8 @@ The app collects no data from anyone of any age, and its content is market prici
   no data exists on any server of ours, nothing remains to delete afterwards.
 - **Delete the backup:** if you enabled Android backup, the copy sits in your own account and is
   removed from that account's backup settings.
-- **Delete a single part:** portfolio, alerts, pins and history can each be cleared inside the app.
+- **Delete a single part:** portfolio, alerts, pins, history and the **last crash report** (Settings →
+  "Delete") can each be cleared inside the app.
 
 ## 10) Changes to this policy
 

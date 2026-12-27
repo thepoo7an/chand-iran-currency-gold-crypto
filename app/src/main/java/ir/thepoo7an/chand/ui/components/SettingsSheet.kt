@@ -30,10 +30,12 @@ import ir.thepoo7an.chand.network.DataSaverMode
 import ir.thepoo7an.chand.network.RemoteConfigUiState
 import ir.thepoo7an.chand.ui.components.settings.SettingsAboutSection
 import ir.thepoo7an.chand.ui.components.settings.SettingsAppearanceSection
+import ir.thepoo7an.chand.ui.components.settings.SettingsCrashReportSection
 import ir.thepoo7an.chand.ui.components.settings.SettingsMarketBehaviorSection
 import ir.thepoo7an.chand.ui.components.settings.SettingsUpdatesAndLiveConfigSection
 import ir.thepoo7an.chand.ui.components.settings.SettingsWidgetSection
 import ir.thepoo7an.chand.ui.strings.ChandStrings
+import ir.thepoo7an.chand.ui.strings.CrashReportStrings
 import ir.thepoo7an.chand.ui.strings.PrivacyStrings
 import java.io.File
 
@@ -79,6 +81,10 @@ fun SettingsSheet(
     // Opens the privacy policy that ships with the source. Defaulted to a no-op only so previews and
     // older call sites keep compiling; ChandApp always passes the real browser intent.
     onOpenPrivacyPolicy: () -> Unit = {},
+    /** Text of the last crash stored on this device, or `null` when the app never crashed here. */
+    crashReportText: String? = null,
+    onCopyCrashReport: (String) -> Unit = {},
+    onClearCrashReport: () -> Unit = {},
     onConfigureWidgetInstance: ((Int, String) -> Unit)? = null,
     onDismiss: () -> Unit
 ) {
@@ -153,6 +159,15 @@ fun SettingsSheet(
                 onInstallUpdateApk = onInstallUpdateApk,
                 onOpenUpdateCatalog = onOpenUpdateCatalog
             )
+
+            val trimmedCrashReport = crashReportText?.takeIf { it.isNotBlank() }
+            if (trimmedCrashReport != null) {
+                SettingsCrashReportSection(
+                    strings = CrashReportStrings.forLanguage(prefs.language == AppLanguage.FA),
+                    onCopy = { onCopyCrashReport(trimmedCrashReport) },
+                    onClear = onClearCrashReport
+                )
+            }
 
             SettingsAboutSection(
                 strings = PrivacyStrings.forLanguage(prefs.language == AppLanguage.FA),
