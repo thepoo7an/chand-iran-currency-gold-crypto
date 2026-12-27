@@ -1,0 +1,96 @@
+name: Record UI screenshots
+
+# Manual, one-click recording of the Roborazzi goldens.
+#
+# Why this exists: the goldens are produced by a real Gradle run (Robolectric + native graphics), so they
+# cannot be written by hand and the CI artifact that carries them out of a run is not always downloadable.
+# This workflow records them and commits the PNGs to a *non-main* branch, from where a normal pull request
+# can add them to the repository. CI then switches from "record while no reference exists" to "verify on
+# every run" - see the "Choose record or verify" step in ci.yml.
+#
+# It never pushes to main and never touches `contents: write` outside that one branch.
+
+on:
+  workflow_dispatch:
+    inputs:
+      target_branch:
+        description: Branch that receives the recorded PNGs. Never main.
+        required: false
+        type: string
+        default: screenshots/goldens
+
+permissions:
+  contents: write
+
+concurrency:
+  group: record-ui-screenshots
+  cancel-in-progress: true
+
+jobs:
+  record:
+    name: Record reference screenshots
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+
+      - name: Checkout repository
+        uses: actions/checkout@v7
+        with:
+          # This is the one workflow that pushes, so it needs the token in .git/config.
+          persist-credentials: true
+
+      # A commit authored where the POSIX executable bit is not tracked (Windows, a web editor, an archive
+      # upload) silently turns `./gradlew` into a 644 file, and every Gradle step then dies with exit 126.
+      - name: Make the Gradle wrapper and scripts executable
+        run: chmod +x gradlew scripts/*.py scripts/*.sh 2>/dev/null || chmod +x gradlew
+
+      - name: Set up JDK 21
+        uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - name: Set up Gradle (wrapper version cache)
+        uses: gradle/actions/setup-gradle@v6
+        with:
+          gradle-version: '9.9.4'
+
+      - name: Record the reference screenshots
+        run: ./gradlew :app:recordRoborazziGithubDebug --stacktrace
+
+      # A recording run that writes nothing must fail here instead of pushing an empty branch (or, worse,
+      # "succeeding" while the verify step it is meant to enable would have nothing to compare against).
+      - name: Refuse to push an empty recording
+        run: |
+          COUNT=$(find app/src/test/screenshots -name '*.png' 2>/dev/null | wc -l | tr -d ' ')
+          echo "Recorded $COUNT PNG file(s) under app/src/test/screenshots."
+          if [ "$COUNT" -eq 0 ]; then
+            echo "::error::No PNG was produced. Check that UiScreenshotTest ran (see the test report) and that roborazzi.outputDir points at app/src/test/screenshots."
+            exit 1
+          fi
+          find app/src/test/screenshots -name '*.png' -printf '%10s  %p\n' | sort -k2
+
+      - name: Commit and push the goldens to the target branch
+        env:
+          TARGET_BRANCH: ${{ inputs.target_branch }}
+        run: |
+          set -euo pipefail
+
+          if [ -z "${TARGET_BRANCH}" ] || [ "${TARGET_BRANCH}" = "main" ] || [ "${TARGET_BRANCH}" = "master" ]; then
+            echo "::error::Refusing to push recorded screenshots to '${TARGET_BRANCH:-<empty>}'. Pass a feature branch."
+            exit 1
+          fi
+
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A app/src/test/screenshots
+
+          if git diff --cached --quiet; then
+            echo "::notice::The recorded screenshots are identical to the ones already on this ref; nothing to push."
+            exit 0
+          fi
+
+          git commit -m "Record Roborazzi reference screenshots"
+          # Force: recording is an overwrite by definition, and this branch holds nothing but PNGs.
+          git push --force origin "HEAD:refs/heads/${TARGET_BRANCH}"
+          echo "::notice::Recorded screenshots pushed to ${TARGET_BRANCH}. Open a pull request from it to add them to main."
