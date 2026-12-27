@@ -40,7 +40,6 @@ import androidx.glance.text.TextStyle
 import ir.thepoo7an.chand.R
 import ir.thepoo7an.chand.model.AppPreferences
 import ir.thepoo7an.chand.model.DataFreshness
-import ir.thepoo7an.chand.network.FreshnessAgeTier
 import ir.thepoo7an.chand.ui.strings.WidgetStrings
 import ir.thepoo7an.chand.ui.theme.PriceTrendDirection
 import androidx.glance.unit.ColorProvider as GlanceColor
@@ -76,13 +75,6 @@ internal object WidgetColors {
         DataFreshness.LIVE -> statusLive
         DataFreshness.DELAYED, DataFreshness.CACHED -> warn
         DataFreshness.UNAVAILABLE -> sub
-    }
-
-    fun freshnessStatusColor(freshness: DataFreshness, ageTier: FreshnessAgeTier): GlanceColor = when {
-        freshness == DataFreshness.UNAVAILABLE || ageTier == FreshnessAgeTier.UNAVAILABLE -> priceUp
-        ageTier == FreshnessAgeTier.CRITICAL_RED -> priceUp
-        ageTier == FreshnessAgeTier.STALE_AMBER -> warn
-        else -> freshnessColor(freshness)
     }
 
     fun trendColor(direction: PriceTrendDirection): GlanceColor = when (direction) {

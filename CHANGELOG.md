@@ -7,6 +7,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Removed
+- **کدی که برنامه دیگر به آن نمی‌رسید، حذف شد:** `HistoryNormalizer.filterRevertingSpikes` (پوشش مردهٔ
+  روی فیلتر زندهٔ `filterRevertingSpikesWithStats`)، `ProviderParsing.udfResolutionFor` (جای آن
+  `TimeRange.nobitexResolution` استفاده می‌شود)، `NumberFormatters.formatChartDate` (فرمت‌کنندهٔ تاریخ
+  **میلادی** که با `ChartDateFormat` جلالی جایگزین شده بود و اگر کسی روزی صدایش می‌زد تاریخ غلط می‌ساخت)
+  و `WidgetDesign.freshnessStatusColor` (جای آن `freshnessColor`/`levelColor`). همچنین سه fixture بی‌مرجع
+  در `app/src/test/resources/fixtures/tgju/`.
+- **۱۲ رشتهٔ ترجمهٔ استفاده‌نشده** از `ChandStrings` (و هر دو زبان) حذف شد: `singleSourceLabel`،
+  `delayedBanner`، `pinnedSectionTitle`، `allMarketsTitle`، `usdUnit`، `lastUpdatePrefix`،
+  `newVersionLabel`، `downloadFailedLabel`، `openUpdateCatalogButton`، `alertEnabledLabel`،
+  `comparisonDivergenceTag`، `comparisonVsPrefix`. جدا از تمیزی، این ۱۲ فیلد **فضای مانور**
+  `ChandStrings` را برمی‌گرداند: آن کلاس روی سقف ۲۵۵ اسلات امضای JVM است و هر رشتهٔ تازه آن را می‌شکند.
+
 ### Added
 - **تصویرهای مرجع رابط کاربری، حالا واقعاً در ریپو:** دو گلدن Roborazzi
   (`app/src/test/screenshots/markets-fa.png` و `markets-en.png`) کامیت شدند و CI از این پس روی هر اجرا

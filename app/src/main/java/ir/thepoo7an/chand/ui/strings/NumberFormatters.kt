@@ -222,11 +222,6 @@ object NumberFormatters {
         return Triple(jy, jm, jd)
     }
 
-    fun formatChartDate(timestampSec: Long, usePersianDigits: Boolean, shortTimeOnly: Boolean): String {
-        val pattern = if (shortTimeOnly) "HH:mm" else "yyyy/MM/dd"
-        return applyDigits(tehranDateFormat(pattern).format(Date(timestampSec * 1000L)), usePersianDigits)
-    }
-
     fun formatChartJalaliDate(
         timestampSec: Long,
         usePersianDigits: Boolean,
