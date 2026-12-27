@@ -10,7 +10,7 @@ activityCompose = "1.10.1"
 # CodeQL's Kotlin extractor refuses anything at or above 2.4.30 with
 # KotlinInterceptor$KotlinVersionTooRecentError, which fails the java-kotlin analysis job even though
 # ci.yml is green. Raise this only when codeql-action supports the new compiler.
-kotlin = "2.4.21"
+kotlin = "2.5.0"
 composeBom = "2024.09.00"
 navigationCompose = "2.10.2"
 kotlinxCoroutinesTest = "1.11.0"
