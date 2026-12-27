@@ -252,7 +252,7 @@
 - **به‌روزرسان داخلی (فقط نسخهٔ `github`):** دانلود فقط از دامنه‌های مجاز گیت‌هاب با HTTPS، تطبیق اجباری هش `SHA-256` و حجم فایل با `chand-update-metadata.json`، بررسی `packageName` و بزرگ‌تر بودن `versionCode`، و تطبیق اثرانگشت گواهی امضا با `EXPECTED_RELEASE_CERT_SHA256`. فایل نامعتبر بلافاصله حذف می‌شود.
 - **اسکن کد، وابستگی‌ها و سلامت منابع:** مخزن مجهز به **CodeQL** (`.github/workflows/codeql.yml`)، **Dependency Review** (`.github/workflows/dependency-review.yml`) و **Source Monitor** هر ۶ ساعت (`.github/workflows/source-monitor.yml`) است.
 
-جزئیات بیشتر در [`SECURITY.md`](SECURITY.md) و [`docs/live-config.md`](docs/live-config.md).
+سیاست حریم خصوصی کامل (چه چیزی روی گوشی می‌ماند، چه چیزی خارج می‌شود و چطور همه را پاک کنید) در [`PRIVACY.md`](PRIVACY.md) است. جزئیات امنیتی در [`SECURITY.md`](SECURITY.md) و [`docs/live-config.md`](docs/live-config.md).
 
 ---
 
@@ -261,8 +261,8 @@
 
 ### پیش‌نیازها
 - **JDK 21** (Temurin / OpenJDK)
-- **Android SDK** (`compileSdk 36`، `minSdk 24`، `targetSdk 36`)
-- Gradle Wrapper داخل مخزن (`./gradlew`، نسخهٔ ۹.۳.۱)؛ نصب جداگانهٔ Gradle لازم نیست.
+- **Android SDK** (`compileSdk 37` یعنی API 37.1، `minSdk 24`، `targetSdk 36`)
+- Gradle Wrapper داخل مخزن (`./gradlew`، نسخهٔ ۹.۹.۴)؛ نصب جداگانهٔ Gradle لازم نیست.
 
 ### دستورات
 ```bash
@@ -346,7 +346,7 @@ CERT_SHA256="REPLACE_WITH_64_HEX_CHAR_CERT_FINGERPRINT" \
 - گزارش خطا یا مغایرت نرخ: [ثبت گزارش خطا](https://github.com/thepoo7an/chand-iran-currency-gold-crypto/issues/new?template=bug_report.md)
 - درخواست ارز یا قابلیت: [ثبت پیشنهاد](https://github.com/thepoo7an/chand-iran-currency-gold-crypto/issues/new?template=feature_request.md)
 - نظر یا بازخورد عمومی: [ارسال بازخورد](https://github.com/thepoo7an/chand-iran-currency-gold-crypto/issues/new?template=feedback.md)
-- مشارکت در کد یا مستندات: Pull Request همراه با تست، با رعایت قواعد حریم خصوصی و بدون تبلیغات پروژه
+- مشارکت در کد یا مستندات: Pull Request همراه با تست، با رعایت قواعد حریم خصوصی و بدون تبلیغات پروژه — راهنمای کامل در [`CONTRIBUTING.md`](CONTRIBUTING.md)
 
 ---
 

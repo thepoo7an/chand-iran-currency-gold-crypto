@@ -252,7 +252,7 @@ In the `store` flavor, `REQUEST_INSTALL_PACKAGES` and the updater's `FileProvide
 - **In-app updater (`github` flavor only):** enforces HTTPS on allowlisted GitHub domains, `SHA-256` + byte-length verification against `chand-update-metadata.json`, `packageName` + ascending `versionCode` checks, and `EXPECTED_RELEASE_CERT_SHA256` signer validation.
 - **Automated repository security checks:** **CodeQL** (`.github/workflows/codeql.yml`), **Dependency Review** (`.github/workflows/dependency-review.yml`), and 6-hourly **Source Monitor** (`.github/workflows/source-monitor.yml`).
 
-More details in [`SECURITY.md`](SECURITY.md) and [`docs/live-config.md`](docs/live-config.md).
+The full privacy policy — what stays on the device, what leaves it, and how to delete all of it — is in [`PRIVACY.en.md`](PRIVACY.en.md). Security details: [`SECURITY.md`](SECURITY.md) and [`docs/live-config.md`](docs/live-config.md).
 
 ---
 
@@ -261,8 +261,8 @@ More details in [`SECURITY.md`](SECURITY.md) and [`docs/live-config.md`](docs/li
 
 ### Requirements
 - **JDK 21** (Temurin / OpenJDK)
-- **Android SDK** (`compileSdk 36`, `minSdk 24`, `targetSdk 36`)
-- Included Gradle Wrapper (`./gradlew`, Gradle 9.3.1); no system Gradle install needed.
+- **Android SDK** (`compileSdk 37`, i.e. API 37.1, `minSdk 24`, `targetSdk 36`)
+- Included Gradle Wrapper (`./gradlew`, Gradle 9.9.4); no system Gradle install needed.
 
 ### Commands
 ```bash
@@ -345,7 +345,7 @@ If **Nerkhnama** has been useful, [star the repository ⭐](https://github.com/t
 - Report a bug or incorrect rate: [Open a bug report](https://github.com/thepoo7an/chand-iran-currency-gold-crypto/issues/new?template=bug_report.md)
 - Request an asset or feature: [Suggest an improvement](https://github.com/thepoo7an/chand-iran-currency-gold-crypto/issues/new?template=feature_request.md)
 - Share general feedback: [Send feedback](https://github.com/thepoo7an/chand-iran-currency-gold-crypto/issues/new?template=feedback.md)
-- Contributing code or docs: submit a tested Pull Request respecting the project's strict zero-ads, zero-trackers privacy principles
+- Contributing code or docs: submit a tested Pull Request respecting the project's strict zero-ads, zero-trackers privacy principles — see [`CONTRIBUTING.md`](CONTRIBUTING.md)
 
 ---
 

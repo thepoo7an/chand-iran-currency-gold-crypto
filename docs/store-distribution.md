@@ -117,10 +117,14 @@ Myket is a manual step, by design.
 
    The CI job runs the permission check on every push and prints the store APK's full permission
    list in the "Verify install permission per flavor" step. Use that list for the store's
-   permissions form.
+   permissions form (the same table is in `PRIVACY.md` §6).
 4. **Upload to each store** with the listing copy and images in `docs/store-listing/`
    (`cafebazaar-fa.md`, `myket-fa.md`). If a store offers to sign or re-sign the app for you,
    decline it. A different signer breaks channel switching (see above).
+
+   **Privacy policy field:** paste `https://github.com/thepoo7an/chand-iran-currency-gold-crypto/blob/main/PRIVACY.md`
+   (Persian) or `.../PRIVACY.en.md` (English). Both are written to match what the APK actually does -
+   if a release ever changes what leaves the device, update them first (see `CONTRIBUTING.md`).
 5. **Release notes:** reuse the GitHub release notes for that build, in Persian.
 
 What the store build does not change: the live config (`chand-live-config.json`, ECDSA-signed)
