@@ -181,3 +181,32 @@ data class ShareCardStrings(
         fun forLanguage(isFa: Boolean): ShareCardStrings = if (isFa) FA else EN
     }
 }
+
+/**
+ * Strings of the in-app privacy block (settings sheet). Kept out of [ChandStrings] for the same reason
+ * as [DerivedFxStrings]: its synthetic default-arguments constructor is at the JVM's 255-slot limit.
+ *
+ * The policy text itself is deliberately not here: the row opens the `PRIVACY.md` / `PRIVACY.en.md`
+ * committed in the repository root, so the app can never show a stale copy of the policy.
+ */
+data class PrivacyStrings(
+    val sectionTitle: String = "Privacy & data",
+    val policyTitle: String = "Privacy policy",
+    val policySubtitle: String = "What stays on your device, what leaves it, and how to delete all of it. " +
+        "No ads, no trackers.",
+    /** Content description / action label of the row that opens the policy in a browser. */
+    val policyOpen: String = "Open the privacy policy in your browser"
+) {
+    companion object {
+        val EN = PrivacyStrings()
+        val FA = PrivacyStrings(
+            sectionTitle = "حریم خصوصی و داده‌ها",
+            policyTitle = "سیاست حریم خصوصی",
+            policySubtitle = "چه چیزی روی گوشی می‌ماند، چه چیزی خارج می‌شود و چطور همه را پاک کنید. " +
+                "بدون تبلیغ، بدون ردیاب.",
+            policyOpen = "باز کردن سیاست حریم خصوصی در مرورگر"
+        )
+
+        fun forLanguage(isFa: Boolean): PrivacyStrings = if (isFa) FA else EN
+    }
+}
