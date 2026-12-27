@@ -1,0 +1,150 @@
+# Nerkhnama Privacy Policy
+
+**Last updated:** 27 November 2026 (6 Azar 1405) • **Applies to:** version 1.8.0 and later
+**فارسی:** [`PRIVACY.md`](PRIVACY.md)
+
+---
+
+## One line
+
+Nerkhnama **collects no personal data, stores none on any server, and sends none**. No account, no
+analytics, no ads, no crash reporting, and no backend operated by us. Everything the app knows about
+you stays **on your own device**.
+
+This document states plainly what stays on the device, what leaves it, and how to delete all of it.
+
+---
+
+## 1) What we never collect
+
+| Category | Status |
+| :--- | :--- |
+| Account, email, phone number | ❌ never requested |
+| Advertising ID, device fingerprint | ❌ never read |
+| Analytics, user behaviour, in-app tracking | ❌ none — no analytics or Firebase SDK in the dependency set |
+| Remote crash reports / logs | ❌ none |
+| Location, contacts, camera, shared storage, phone | ❌ never requested |
+| Selling or sharing data with third parties | ❌ there is no data to sell |
+
+You can audit this yourself in [`gradle/libs.versions.toml`](gradle/libs.versions.toml); CI runs
+security scanning on exactly these dependencies.
+
+## 2) What stays on your device (and why)
+
+All of the following lives in the app's own local storage (Jetpack DataStore and the app-private
+`files/` directory) and is never transmitted:
+
+- **Display preferences:** theme (including AMOLED), language (Persian/English), Persian digits,
+  grid layout, hiding categories without prices.
+- **Personalisation:** pinned assets, watchlist, comparison selection, widget hero asset, widget
+  opacity and size.
+- **Price alerts and quiet hours:** thresholds you set yourself.
+- **Portfolio (optional):** the asset, quantity and average buy price you enter. This is sensitive
+  financial information and it **stays on the device only**; it is used to compute profit/loss and
+  to evaluate cost-basis alerts. The "hide balances" switch changes display only.
+- **Price cache:** last received prices, price samples (`price_samples.json`), cross-source spread
+  samples, and a lightweight history so the app shows something offline and can draw charts.
+- **Traffic ledger:** request counts per host and route so you can see the app's own network usage.
+  It stores **no full URL, no query string, no headers, no cookies, no tokens, no request/response
+  body and no account information** (see [`docs/traffic-ledger.md`](docs/traffic-ledger.md)).
+- **Signed live configuration** and the ID of the last dismissed notice, so the same notice is not
+  shown twice.
+
+## 3) What leaves the device
+
+Only **HTTPS requests to fetch prices and configuration**. The app connects directly to the source
+that publishes each price; there is no proxy or middle service of ours:
+
+| Destination | Purpose | What is sent |
+| :--- | :--- | :--- |
+| `api.wallex.ir`, `api.bitpin.ir`, `apiv2.nobitex.ir` | Live FX and crypto prices from Iranian exchanges | a public price request only |
+| `api.tgju.org`, `call5.tgju.org` | Gold, coin, oil | a public price request only |
+| `cdn.jsdelivr.net`, `raw.githubusercontent.com` | Global FX rates and the signed live configuration | a file download only |
+| `{date}.currency-api.pages.dev` | Fallback source for global rates | a file download only |
+| `api.github.com` / allowlisted GitHub domains | **`github` flavour only**: update check and APK download | a public release request |
+
+The technical fact we do not hide: like any internet client, the server you connect to sees your IP
+address and standard protocol information such as `User-Agent`. The app cannot remove that, and
+those servers' own privacy policies govern it. What the app does **not** do is send a device ID, an
+install ID, location, email or any app content to those servers.
+
+The store flavour (`store`) has no update check and no APK download; updates come from the store
+itself.
+
+## 4) Android backup
+
+The app allows Android backup, and **only user preferences** (the DataStore file) are included:
+theme, language, pins, watchlist, alerts, quiet hours and, if present, the portfolio. The price cache
+and samples are deliberately excluded ([`backup_rules.xml`](app/src/main/res/xml/backup_rules.xml),
+[`data_extraction_rules.xml`](app/src/main/res/xml/data_extraction_rules.xml)).
+
+That backup is performed by the operating system: if you enabled backup on your device/Google
+account, the copy goes to **your** account, not to us. Disabling Android backup means no app data is
+copied at all.
+
+## 5) Notifications
+
+Price alerts and notifications are produced **entirely locally**: the app fetches the rate, evaluates
+your condition and posts the notification itself. There is no push service — no FCM, no Firebase
+Cloud Messaging, no third-party notification provider. `POST_NOTIFICATIONS` (Android 13+) is only
+requested with your consent; if you decline, the app still shows prices and simply posts no
+notifications.
+
+## 6) App permissions
+
+| Permission | Why |
+| :--- | :--- |
+| `INTERNET` | fetch prices and the signed live configuration; update check in the `github` flavour only |
+| `ACCESS_NETWORK_STATE` | detect connectivity for widget refresh and data saving |
+| `POST_NOTIFICATIONS` | price alerts (optional, with your consent) |
+| `REQUEST_INSTALL_PACKAGES` | install the downloaded update — **`github` flavour only**; the store flavour does not request it |
+
+Nothing else. Details in [`SECURITY.md`](SECURITY.md).
+
+## 7) Sharing an image or a file
+
+When you tap "share price image" or "share the traffic report", the app writes the file into **its
+own `cache` directory** and grants a one-off read permission for that single file to the app you
+picked. Nothing is ever sent automatically, and the destination is your choice. Android may clear
+that cache directory whenever it needs space.
+
+Exporting settings or the portfolio (JSON/CSV) also happens only when you ask for it, and the file
+only goes where you send it.
+
+## 8) Children
+
+The app collects no data from anyone of any age, and its content is market pricing. The
+"children's privacy" problem that applies to data-driven apps does not arise here.
+
+## 9) Control and deletion
+
+- **Delete everything:** Android Settings → Apps → Nerkhnama → **Clear data** (or uninstall). Since
+  no data exists on any server of ours, nothing remains to delete afterwards.
+- **Delete the backup:** if you enabled Android backup, the copy sits in your own account and is
+  removed from that account's backup settings.
+- **Delete a single part:** portfolio, alerts, pins and history can each be cleared inside the app.
+
+## 10) Changes to this policy
+
+If the app ever gains a feature that conflicts with this document (for example sending data to a
+server of ours), this file and [`PRIVACY.md`](PRIVACY.md) are updated **before** that release and the
+date at the top changes. The full history lives in [`CHANGELOG.md`](CHANGELOG.md) and in this
+repository's git history.
+
+## 11) Contact
+
+- Questions about this policy: [open an issue](https://github.com/thepoo7an/chand-iran-currency-gold-crypto/issues/new/choose)
+- Security problems: **never a public issue** — use
+  [Security Advisories](https://github.com/thepoo7an/chand-iran-currency-gold-crypto/security/advisories/new)
+  (see [`SECURITY.md`](SECURITY.md)).
+
+---
+
+### Using this in a store listing
+
+For Cafe Bazaar and Myket, both files can serve as the "privacy policy" entry. Stable URLs:
+
+```
+https://github.com/thepoo7an/chand-iran-currency-gold-crypto/blob/main/PRIVACY.md
+https://github.com/thepoo7an/chand-iran-currency-gold-crypto/blob/main/PRIVACY.en.md
+```

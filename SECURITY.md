@@ -10,6 +10,12 @@ Include: affected version/build number, Android version and device, reproduction
 impact you believe it has. We aim to acknowledge reports within 7 days and to ship a fix or a
 mitigation in the next release.
 
+## Privacy
+
+The privacy policy - what stays on the device, what leaves it, which hosts are contacted and how
+to delete everything - is [`PRIVACY.md`](PRIVACY.md) (Persian) and [`PRIVACY.en.md`](PRIVACY.en.md)
+(English). Contributions must keep both accurate; see [`CONTRIBUTING.md`](CONTRIBUTING.md).
+
 ## Supported versions
 
 Only the latest published release receives security fixes. Builds produced locally from a fork are
@@ -29,7 +35,7 @@ out of scope.
 
 | Check | What it does | Where |
 | --- | --- | --- |
-| CodeQL (`.github/workflows/codeql.yml`) | `security-extended` queries over the Kotlin/Java app (compiled with `:app:assembleGithubDebug`, same JDK 21 / Gradle 9.3.1 as CI) and over the GitHub Actions workflows. Runs on pushes to `main`, pull requests to `main` and weekly. | Security → Code scanning, and annotations on the PR |
+| CodeQL (`.github/workflows/codeql.yml`) | `security-extended` queries over the Kotlin/Java app (compiled with `:app:assembleGithubDebug`, same JDK 21 / Gradle 9.9.4 as CI) and over the GitHub Actions workflows. Runs on pushes to `main`, pull requests to `main` and weekly. | Security → Code scanning, and annotations on the PR |
 | Dependency review (`.github/workflows/dependency-review.yml`) | Fails a pull request that introduces a dependency with a known **high or critical** vulnerability. Needs the repository's dependency graph (Settings → Code security); while it is off the job passes with a warning. | PR checks |
 | Dependabot (`.github/dependabot.yml`) | Weekly version updates for Gradle and GitHub Actions. Dependabot **alerts / security updates** are switched on by the owner in Settings → Code security. | Pull requests / Security → Dependabot |
 
