@@ -116,6 +116,17 @@ android {
       storePassword = System.getenv("STORE_PASSWORD")
       keyAlias = "upload"
       keyPassword = System.getenv("KEY_PASSWORD")
+      // Signature schemes are stated instead of inherited from a plugin default, because the thing they
+      // protect is exactly the thing nobody can fix after shipping: Android refuses an update signed by a
+      // different key, and stores / Play Protect prefer APKs that carry the modern schemes. v2 is required
+      // for `targetSdk >= 30`; v3 adds the proof-of-rotation block, so a future key rotation is possible
+      // without a new package name. v1 is kept for the API 24-27 tail that still checks it. v4 is left off:
+      // it produces a separate `.idsig` file that nothing in our distribution (GitHub, Bazaar, Myket) uses.
+      // The release workflow asserts all three are actually present with `apksigner verify -v`.
+      enableV1Signing = true
+      enableV2Signing = true
+      enableV3Signing = true
+      enableV4Signing = false
     }
     create("debugConfig") {
       storeFile = file("${rootDir}/debug.keystore")

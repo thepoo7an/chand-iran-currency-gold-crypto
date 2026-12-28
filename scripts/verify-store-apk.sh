@@ -22,8 +22,9 @@
 #
 # Requires `aapt2` and `apksigner` from an Android SDK build-tools directory (ANDROID_HOME / ANDROID_SDK_ROOT,
 # or VERIFY_STORE_TOOLS_DIR). For tests, the four inspections can be fed from files instead:
-#   VERIFY_STORE_BADGING_FILE, VERIFY_STORE_PERMISSIONS_FILE, VERIFY_STORE_XMLTREE_FILE, VERIFY_STORE_CERTS_FILE
-# With all four set, no APK and no SDK are needed.
+#   VERIFY_STORE_BADGING_FILE, VERIFY_STORE_PERMISSIONS_FILE, VERIFY_STORE_XMLTREE_FILE, VERIFY_STORE_CERTS_FILE,
+#   VERIFY_STORE_SCHEMES_FILE (the output of `apksigner verify -v`)
+# With all five set, no APK and no SDK are needed.
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -91,7 +92,8 @@ fi
 
 FIXTURE_MODE="false"
 if [ -n "${VERIFY_STORE_BADGING_FILE:-}" ] && [ -n "${VERIFY_STORE_PERMISSIONS_FILE:-}" ] \
-  && [ -n "${VERIFY_STORE_XMLTREE_FILE:-}" ] && [ -n "${VERIFY_STORE_CERTS_FILE:-}" ]; then
+  && [ -n "${VERIFY_STORE_XMLTREE_FILE:-}" ] && [ -n "${VERIFY_STORE_CERTS_FILE:-}" ] \
+  && [ -n "${VERIFY_STORE_SCHEMES_FILE:-}" ]; then
   FIXTURE_MODE="true"
 fi
 
@@ -129,6 +131,11 @@ xmltree() {
 
 certs() {
   if [ "$FIXTURE_MODE" = "true" ]; then cat "$VERIFY_STORE_CERTS_FILE"; else "$TOOLS_DIR/apksigner" verify --print-certs "$APK"; fi
+}
+
+# `-v` reports one `Verified using <scheme> scheme (<name>): true|false` line per scheme the APK claims.
+schemes() {
+  if [ "$FIXTURE_MODE" = "true" ]; then cat "$VERIFY_STORE_SCHEMES_FILE"; else "$TOOLS_DIR/apksigner" verify -v "$APK"; fi
 }
 
 # 1. The package and the version the upload claims to be.
@@ -198,7 +205,21 @@ else
   printf 'warn no --cert-sha256 / CERT_SHA256 given; the signer was read but not compared with the release key\n'
 fi
 
-# 4. Alignment: the release workflow checks it for every APK, and the store consoles reject some
+# 4. Signature schemes. A store APK signed only the old way (v1/JAR) is accepted by the console and then
+#    rejected or flagged by the phone: Android refuses v1-only updates for `targetSdk >= 30`, and Play
+#    Protect treats a modern signer as one less reason to ask the user to scan the app. v3 carries the
+#    proof-of-rotation block, so it is what keeps a future key rotation possible without a new package.
+if ! SCHEMES="$(schemes 2>&1)"; then
+  die "apksigner could not read the signature schemes: $SCHEMES"
+fi
+for required in v2 v3; do
+  if ! printf '%s\n' "$SCHEMES" | grep -Eq "^Verified using ${required} scheme \\(.*\\): true$"; then
+    die "the APK is not signed with APK Signature Scheme ${required}; sign it with enableV${required#v}Signing (see app/build.gradle.kts) - Android rejects such an update and stores flag it"
+  fi
+done
+pass "signed with APK Signature Schemes v2 and v3"
+
+# 5. Alignment: the release workflow checks it for every APK, and the store consoles reject some
 #    unaligned uploads. Only possible with the real APK and build-tools.
 if [ "$FIXTURE_MODE" = "false" ] && [ -x "${TOOLS_DIR}/zipalign" ]; then
   if ! "$TOOLS_DIR/zipalign" -c -v 4 "$APK" >/dev/null; then

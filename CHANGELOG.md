@@ -7,6 +7,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- **صفحهٔ «Play Protect» در اسناد:** توضیح اینکه پیام «App scan recommended» هنگام نصب APK از بیرون
+  پلی‌استور، هشدار شناسایی‌نشدن است نه ویروس، با چه چیزی حذف می‌شود و با چه چیزی نه
+  (`docs/store-distribution.md`)، به‌همراه یک بخش کوتاه در README و متن آمادهٔ پاسخ به کاربر.
+
+### Changed
+- **روش‌های امضا صریح شدند:** `signingConfigs.release` در `app/build.gradle.kts` حالا `enableV1Signing`،
+  `enableV2Signing` و `enableV3Signing` را روشن و `enableV4Signing` را خاموش می‌کند تا امضا تابع پیش‌فرض
+  پلاگین نباشد. CI هم دیگر فقط گواهی را چاپ نمی‌کند: در `release-apk.yml` و
+  `scripts/verify-store-apk.sh` وجود **v2 و v3** روی هر APK انتشار و روی APK فروشگاه بررسی می‌شود و
+  نبودشان شکست است (دو تست تازه در `scripts/test-verify-store-apk.sh`).
+
 ## [1.9.0-rc.1] - 2026-12-27
 
 پیش‌انتشار برای تست روی دستگاه. روی فروشگاه‌ها نمی‌رود، `releases/latest` و به‌روزرسان داخل برنامه آن را
