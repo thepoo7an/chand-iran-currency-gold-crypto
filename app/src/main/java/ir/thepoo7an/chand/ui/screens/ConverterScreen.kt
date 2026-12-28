@@ -20,6 +20,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.CloudOff
+import androidx.compose.material.icons.outlined.Scale
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
@@ -48,9 +49,11 @@ import ir.thepoo7an.chand.model.MarketAsset
 import ir.thepoo7an.chand.model.MarketUiState
 import ir.thepoo7an.chand.ui.components.converter.AssetPickerSheet
 import ir.thepoo7an.chand.ui.components.converter.ConverterCardsColumn
+import ir.thepoo7an.chand.ui.components.converter.GoldPurchaseCalculatorSheet
 import ir.thepoo7an.chand.ui.components.converter.NumericKeypad
 import ir.thepoo7an.chand.ui.components.converter.PickerTarget
 import ir.thepoo7an.chand.ui.strings.ChandStrings
+import ir.thepoo7an.chand.ui.strings.GoldCalculatorStrings
 import ir.thepoo7an.chand.ui.theme.LocalMarketColors
 import ir.thepoo7an.chand.ui.viewmodel.ConverterAssetIds
 import ir.thepoo7an.chand.ui.viewmodel.ConverterAssetResolver
@@ -78,6 +81,8 @@ fun ConverterScreen(
     val isFa = prefs.language == AppLanguage.FA
     var pickerTarget by remember { mutableStateOf<PickerTarget?>(null) }
     var swapSpins by remember { mutableIntStateOf(0) }
+    var showGoldCalculator by remember { mutableStateOf(false) }
+    val goldCalculatorStrings = GoldCalculatorStrings.forLanguage(isFa)
     val swapRotation by animateFloatAsState(
         targetValue = swapSpins * 180f,
         animationSpec = spring(),
@@ -115,6 +120,15 @@ fun ConverterScreen(
         0.0
     }
 
+    if (showGoldCalculator) {
+        GoldPurchaseCalculatorSheet(
+            assets = assets,
+            isFa = isFa,
+            usePersianDigits = prefs.usePersianDigits,
+            onDismiss = { showGoldCalculator = false }
+        )
+    }
+
     BoxWithConstraints(
         modifier = modifier
             .fillMaxSize()
@@ -147,25 +161,49 @@ fun ConverterScreen(
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f)
                 )
-                IconButton(
-                    onClick = onOpenSettings,
-                    modifier = Modifier
-                        .minimumInteractiveComponentSize()
-                        .testTag("converter_settings_button")
-                ) {
-                    Surface(
-                        shape = CircleShape,
-                        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.85f),
-                        border = BorderStroke(1.dp, marketColors.hairline),
-                        modifier = Modifier.size(38.dp)
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    IconButton(
+                        onClick = { showGoldCalculator = true },
+                        modifier = Modifier
+                            .minimumInteractiveComponentSize()
+                            .testTag("converter_gold_calculator_button")
                     ) {
-                        Box(contentAlignment = Alignment.Center) {
-                            Icon(
-                                imageVector = Icons.Outlined.Settings,
-                                contentDescription = strings.settingsTitle,
-                                tint = MaterialTheme.colorScheme.onSurface,
-                                modifier = Modifier.size(20.dp)
-                            )
+                        Surface(
+                            shape = CircleShape,
+                            color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.85f),
+                            border = BorderStroke(1.dp, marketColors.hairline),
+                            modifier = Modifier.size(38.dp)
+                        ) {
+                            Box(contentAlignment = Alignment.Center) {
+                                Icon(
+                                    imageVector = Icons.Outlined.Scale,
+                                    contentDescription = goldCalculatorStrings.entryDescription,
+                                    tint = MaterialTheme.colorScheme.onSurface,
+                                    modifier = Modifier.size(20.dp)
+                                )
+                            }
+                        }
+                    }
+                    IconButton(
+                        onClick = onOpenSettings,
+                        modifier = Modifier
+                            .minimumInteractiveComponentSize()
+                            .testTag("converter_settings_button")
+                    ) {
+                        Surface(
+                            shape = CircleShape,
+                            color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.85f),
+                            border = BorderStroke(1.dp, marketColors.hairline),
+                            modifier = Modifier.size(38.dp)
+                        ) {
+                            Box(contentAlignment = Alignment.Center) {
+                                Icon(
+                                    imageVector = Icons.Outlined.Settings,
+                                    contentDescription = strings.settingsTitle,
+                                    tint = MaterialTheme.colorScheme.onSurface,
+                                    modifier = Modifier.size(20.dp)
+                                )
+                            }
                         }
                     }
                 }
