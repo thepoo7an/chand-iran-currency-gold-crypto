@@ -73,6 +73,9 @@ jobs:
       - name: Run store APK verifier self-tests
         run: bash scripts/test-verify-store-apk.sh
 
+      - name: Self-test the APK signer digest parser
+        run: bash scripts/test-apk-signer-digest.sh
+
       # The versionCode/signer guard in release-apk.yml is the last line of defence before a bad release
       # reaches installed users. Extracting its `run:` block and driving it with fake aapt2/apksigner/
       # curl/gh tools means the publishing rule, the build-only notice and the signer/package failures are
