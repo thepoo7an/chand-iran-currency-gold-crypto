@@ -213,7 +213,7 @@ class WidgetRedesignLogicTest {
         assertEquals("▲ +۱.۲%", row.changeText)
         assertEquals("دلار", row.label)
         assertEquals("تومان", row.unitText)
-        assertEquals("۱۰۵,۰۰۰", row.priceText)
+        assertEquals("۱۰۵٬۰۰۰", row.priceText)
         assertTrue(row.contentDescription, row.contentDescription.contains("افزایش"))
         assertFalse(row.isStale)
     }

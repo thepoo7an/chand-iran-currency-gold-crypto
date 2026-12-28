@@ -140,9 +140,9 @@ object WidgetHeroPresentation {
         val hasRealChange = absoluteChange != 0.0 || asset.change24hPercent != 0.0
         if (!hasRealChange) return null
         if (abs(asset.change24hPercent) < 0.05) return null
-        return NumberFormatters.applyDigits(
-            NumberFormatters.formatSignedPercent(asset.change24hPercent),
-            prefs.usePersianDigits
+        return NumberFormatters.formatSignedPercent(
+            asset.change24hPercent,
+            usePersianDigits = prefs.usePersianDigits
         )
     }
 }

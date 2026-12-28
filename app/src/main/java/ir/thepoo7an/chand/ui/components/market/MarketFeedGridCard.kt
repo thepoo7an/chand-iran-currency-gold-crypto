@@ -317,6 +317,18 @@ internal fun ChandBentoCard(
                         }
                     }
 
+                    // The unit on its own line under the number: at 27sp, `۲۵٫۶۴ میلیون تومان` does not
+                    // fit a two-column card, and ellipsising the currency is worse than a second line.
+                    // Oil is quoted per barrel and already carries its own unit next to the price.
+                    if (!isOilUsd && !isUnavailable) {
+                        Text(
+                            text = strings.tomanUnit,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1
+                        )
+                    }
+
                     if (isOilUsd) {
                         val metaLine = when {
                             !isUnavailable && asset.priceToman > 0.0 ->

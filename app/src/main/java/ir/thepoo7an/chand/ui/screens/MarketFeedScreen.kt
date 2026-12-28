@@ -246,7 +246,9 @@ fun MarketFeedScreen(
                                 modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
                             ) {
                                 Text(
-                                    text = "${strings.sourcesLabel}: $providerCount",
+                                    text = "${strings.sourcesLabel}: ${
+                                        NumberFormatters.applyDigits("$providerCount", prefs.usePersianDigits)
+                                    }",
                                     style = MaterialTheme.typography.labelSmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     maxLines = 1,

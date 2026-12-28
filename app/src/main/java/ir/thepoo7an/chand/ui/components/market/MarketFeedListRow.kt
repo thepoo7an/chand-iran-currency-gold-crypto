@@ -328,6 +328,16 @@ internal fun MarketAssetListRow(
                         }
                     }
                 }
+                // Same rule as the grid card: the unit gets its own line instead of stealing width from
+                // the number (and instead of being the thing that gets ellipsised).
+                if (!isOilUsd && !isUnavailableRow) {
+                    Text(
+                        text = strings.tomanUnit,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1
+                    )
+                }
             }
 
             IconButton(

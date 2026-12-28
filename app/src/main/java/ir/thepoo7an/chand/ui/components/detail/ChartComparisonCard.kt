@@ -274,17 +274,14 @@ internal fun ChartComparisonCard(
                                 horizontalArrangement = Arrangement.SpaceBetween,
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
-                                val pPct = NumberFormatters.applyDigits(
-                                    NumberFormatters.formatSignedPercent(displayPrimaryPct, 2),
-                                    usePersianDigits
+                                val pPct = NumberFormatters.formatSignedPercent(
+                                    displayPrimaryPct, 2, usePersianDigits = usePersianDigits
                                 )
-                                val sPct = NumberFormatters.applyDigits(
-                                    NumberFormatters.formatSignedPercent(displaySecondaryPct, 2),
-                                    usePersianDigits
+                                val sPct = NumberFormatters.formatSignedPercent(
+                                    displaySecondaryPct, 2, usePersianDigits = usePersianDigits
                                 )
-                                val gap = NumberFormatters.applyDigits(
-                                    NumberFormatters.formatSignedPercent(displayGap, 2),
-                                    usePersianDigits
+                                val gap = NumberFormatters.formatSignedPercent(
+                                    displayGap, 2, usePersianDigits = usePersianDigits
                                 )
                                 Text(
                                     text = "${primaryAsset.symbol}: $pPct",

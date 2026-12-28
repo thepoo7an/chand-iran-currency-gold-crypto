@@ -320,7 +320,7 @@ class WidgetRenderingRobolectricTest {
         for ((language, locale) in locales) {
             repo.setLanguage(language)
             repo.setUsePersianDigits(language == AppLanguage.FA)
-            val expectedPrice = if (language == AppLanguage.FA) "۲۹۸,۰۰۵" else "298,005"
+            val expectedPrice = if (language == AppLanguage.FA) "۲۹۸٬۰۰۵" else "298,005"
 
             for (fontScale in fontScales) {
                 for (nightMode in nightModes) {
