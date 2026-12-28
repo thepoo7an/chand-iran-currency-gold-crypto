@@ -22,8 +22,31 @@ object AppLegalLinks {
      * repository setting) falls back to the canonical repository, and a fork that changes the slug
      * gets a link to *its own* policy rather than to ours.
      */
-    fun privacyPolicyUrl(repoSlug: String, language: AppLanguage): String {
-        val slug = repoSlug.trim().ifBlank { DEFAULT_REPOSITORY_SLUG }
-        return "https://github.com/$slug/blob/main/${privacyPolicyFile(language)}"
+    fun privacyPolicyUrl(repoSlug: String, language: AppLanguage): String =
+        "${repositoryUrl(repoSlug)}/blob/main/${privacyPolicyFile(language)}"
+
+    /**
+     * The slug the user typed, trimmed, when it is a plain `owner/repo` pair; otherwise the canonical
+     * repository. A slug with spaces, a query string or a third path segment would turn every link
+     * in the About section into a page that does not exist, so it is refused rather than pasted in.
+     */
+    fun normalizedRepoSlug(repoSlug: String): String {
+        val slug = repoSlug.trim()
+        return if (SLUG_PATTERN.matches(slug)) slug else DEFAULT_REPOSITORY_SLUG
     }
+
+    /** Base page of the repository, e.g. `https://github.com/owner/repo`. */
+    fun repositoryUrl(repoSlug: String): String = "https://github.com/${normalizedRepoSlug(repoSlug)}"
+
+    /** Page listing every published release with its notes (the changelog is linked from there). */
+    fun releasesUrl(repoSlug: String): String = "${repositoryUrl(repoSlug)}/releases"
+
+    /** New-issue page; the reporter lands on the same tracker the maintainer reads. */
+    fun issuesUrl(repoSlug: String): String = "${repositoryUrl(repoSlug)}/issues"
+
+    /** Files in the repository root that the About section links to, on the main branch. */
+    fun rootFileUrl(repoSlug: String, fileName: String): String =
+        "${repositoryUrl(repoSlug)}/blob/main/$fileName"
+
+    private val SLUG_PATTERN = Regex("""[A-Za-z0-9_.-]{1,100}/[A-Za-z0-9_.-]{1,100}""")
 }

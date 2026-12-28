@@ -754,6 +754,10 @@ fun ChandApp(
                     val url = AppLegalLinks.privacyPolicyUrl(prefs.githubRepoSlug, prefs.language)
                     runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) }
                 },
+                onOpenUrl = { url ->
+                    // Same browser-only rule as the privacy policy: no WebView for repository pages.
+                    runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) }
+                },
                 crashReportText = crashReportText,
                 onCopyCrashReport = { text ->
                     // Copy, not share and not upload: the user decides where the text goes, and the app
