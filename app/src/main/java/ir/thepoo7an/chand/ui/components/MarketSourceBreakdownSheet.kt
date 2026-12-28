@@ -414,7 +414,8 @@ internal fun MarketSourceBreakdownContent(
                     model.rows.forEach { row ->
                         SourceCandidateBreakdownCard(
                             row = row,
-                            strings = strings
+                            strings = strings,
+                            usePersianDigits = usePersianDigits
                         )
                     }
                 }
@@ -426,7 +427,8 @@ internal fun MarketSourceBreakdownContent(
 @Composable
 private fun SourceCandidateBreakdownCard(
     row: SourceBreakdownRow,
-    strings: ChandStrings
+    strings: ChandStrings,
+    usePersianDigits: Boolean
 ) {
     val marketColors = LocalMarketColors.current
 
