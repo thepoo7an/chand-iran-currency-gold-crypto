@@ -40,6 +40,9 @@ object NumberFormatters {
 
     private fun zero(usePersianDigits: Boolean): String = if (usePersianDigits) "۰" else "0"
 
+    /** Longest price text the widget hero renders before it starts rounding the decimals away. */
+    private const val WIDGET_MAX_PRICE_CHARS = 9
+
     /**
      * The compact scale marker: a letter in English (`K`, `M`, `B`) and the word itself in Persian
      * (`هزار`, `میلیون`, `میلیارد`). A Latin letter after Persian digits reads as a half-converted
@@ -131,6 +134,26 @@ object NumberFormatters {
     /** Backwards-compatible alias: cards and axis labels share [formatPrice] by definition. */
     fun formatCardPrice(amount: Double, usePersianDigits: Boolean): String =
         formatPrice(amount, usePersianDigits)
+
+    /**
+     * The widget hero: `۶۱٫۲۵ میلیارد` is roughly twice the characters of `61.25B`, and a 1x1 cell
+     * cannot show it at a readable size - the price auto-sizes down to the status line's size. Past
+     * [WIDGET_MAX_PRICE_CHARS] the decimals are dropped instead, so the *word* is what survives:
+     * `۶۱ میلیارد` rather than a 6sp `۶۱٫۲۵ میلیارد`. English is unaffected (`61.25B` is short).
+     */
+    fun formatWidgetPrice(amount: Double, usePersianDigits: Boolean): String {
+        val full = formatPrice(amount, usePersianDigits)
+        if (full.length <= WIDGET_MAX_PRICE_CHARS) return full
+        val absAmt = abs(amount)
+        val f = formats(usePersianDigits)
+        return when {
+            absAmt >= 1_000_000_000.0 ->
+                f.integer.format(amount / 1_000_000_000.0) + scaleSuffix(usePersianDigits, "B", "میلیارد")
+            absAmt >= 1_000_000.0 ->
+                f.integer.format(amount / 1_000_000.0) + scaleSuffix(usePersianDigits, "M", "میلیون")
+            else -> full
+        }
+    }
 
     /**
      * Compact magnitude without digit conversion, for deltas and axis ticks: `950`, `322.3K`,

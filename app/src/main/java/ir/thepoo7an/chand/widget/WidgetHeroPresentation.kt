@@ -105,7 +105,7 @@ object WidgetHeroPresentation {
         val priceText = when {
             isUnavailable -> "—"
             asset.isUsdPerBarrel -> NumberFormatters.formatUsd(asset.priceUsd ?: 0.0, prefs.usePersianDigits)
-            else -> NumberFormatters.formatCardPrice(asset.priceToman, prefs.usePersianDigits)
+            else -> NumberFormatters.formatWidgetPrice(asset.priceToman, prefs.usePersianDigits)
         }
 
         val delta = deltaText(asset, prefs, effectiveFreshness, isStale)

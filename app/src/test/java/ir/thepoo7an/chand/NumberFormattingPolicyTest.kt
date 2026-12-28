@@ -76,6 +76,16 @@ class NumberFormattingPolicyTest {
     }
 
     @Test
+    fun `the widget hero shortens the Persian word form instead of shrinking below the delta`() {
+        // `61.25B` fits a 1x1 cell; `۶۱٫۲۵ میلیارد` does not, so the decimals go and the word stays.
+        assertEquals("61.25B", NumberFormatters.formatWidgetPrice(61_250_000_000.0, usePersianDigits = false))
+        assertEquals("۶۱ میلیارد", NumberFormatters.formatWidgetPrice(61_250_000_000.0, usePersianDigits = true))
+        // Anything that already fits is untouched.
+        assertEquals("۲۹۸٬۰۰۵", NumberFormatters.formatWidgetPrice(298_005.0, usePersianDigits = true))
+        assertEquals("298,005", NumberFormatters.formatWidgetPrice(298_005.0, usePersianDigits = false))
+    }
+
+    @Test
     fun `compact magnitudes agree with the price policy on scale`() {
         assertEquals("950", NumberFormatters.formatCompactMagnitude(950.0))
         assertEquals("322.3K", NumberFormatters.formatCompactMagnitude(322_300.0))

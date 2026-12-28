@@ -191,7 +191,7 @@ class WidgetHeroPresentationTest {
         )
 
         val changed = model(usd(changeToman = 3_500.0, changePct = 1.22), prefs = PREFS_FA)
-        assertEquals("+۱.۲%", changed.statusLine)
+        assertEquals("+۱٫۲٪", changed.statusLine)
 
         val stale = model(usd(freshness = DataFreshness.DELAYED), prefs = PREFS_FA)
         assertTrue("the stale marker must be Persian: ${stale.statusLine}", stale.statusLine.contains("کهنه"))

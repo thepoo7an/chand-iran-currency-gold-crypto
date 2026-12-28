@@ -252,7 +252,7 @@ class LiveConfigAndBugfixTest {
         assertEquals("1,234,567,890,123,456", formatRawInput("1234567890123456"))
         assertEquals("1,234,567,890,123,456.78", formatRawInput("1234567890123456.78"))
         assertEquals("0.00001425", NumberFormatters.formatConverterAmount(0.00001425, usePersianDigits = false))
-        assertEquals("۰.۰۰۰۰۱۴۲۵", NumberFormatters.formatConverterAmount(0.00001425, usePersianDigits = true))
+        assertEquals("۰٫۰۰۰۰۱۴۲۵", NumberFormatters.formatConverterAmount(0.00001425, usePersianDigits = true))
         assertEquals("0", NumberFormatters.formatConverterAmount(0.0, usePersianDigits = false))
     }
 }

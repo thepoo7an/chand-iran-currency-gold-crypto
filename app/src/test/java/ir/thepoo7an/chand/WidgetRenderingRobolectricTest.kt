@@ -356,7 +356,7 @@ class WidgetRenderingRobolectricTest {
                     val textViews = collectTextViews(inflated)
                     val allTexts = textViews.map { it.text.toString() }
                     val priceTv = textViews.firstOrNull { it.text.toString() == expectedPrice }
-                    val deltaTv = textViews.firstOrNull { it.text.toString().contains("%") }
+                    val deltaTv = textViews.firstOrNull { it.text.toString().contains("%") || it.text.toString().contains("٪") }
                     val labelTv = textViews.firstOrNull { it.text.toString() == "USD" }
 
                     assertNotNull("Expected price TextView '$expectedPrice', got $allTexts", priceTv)

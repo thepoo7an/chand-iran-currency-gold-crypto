@@ -210,7 +210,7 @@ class WidgetRedesignLogicTest {
     fun `rising row carries an arrow a sign and a spoken direction`() {
         val row = WidgetRowPresenter.build(asset("USD", changePct = 1.2), faPrefs, DataFreshness.LIVE, NOW - 2 * MINUTE, NOW)
         assertEquals(WidgetTrend.UP, row.trend)
-        assertEquals("▲ +۱.۲%", row.changeText)
+        assertEquals("▲ +۱٫۲٪", row.changeText)
         assertEquals("دلار", row.label)
         assertEquals("تومان", row.unitText)
         assertEquals("۱۰۵٬۰۰۰", row.priceText)
