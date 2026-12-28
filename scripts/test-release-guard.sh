@@ -68,11 +68,21 @@ FAKE
 
 cat > "$WORK/tools/apksigner" <<'FAKE'
 #!/usr/bin/env bash
+# Digests are padded to a full 64 hex characters, because the guard now refuses anything shorter.
+pad() { printf '%-64s' "$1" | tr ' ' '0'; }
 case "$3" in
-  dist/*|*/dist/*) sha="${FAKE_NEW_SHA:-aaaa}" ;;
-  *)               sha="${FAKE_PREV_SHA:-aaaa}" ;;
+  # The APK this run built also carries a v3 signer with an SDK range, so `--print-certs` prints it as a
+  # block with the digest on its own line. That shape is exactly what broke the v1.9.0 release run.
+  dist/*|*/dist/*)
+    echo "Verified using v3 scheme (APK Signature Scheme v3): true"
+    echo "Signer (minSdkVersion=24, maxSdkVersion=32) (APK Signature Scheme v3):"
+    echo "  certificate DN: CN=Chand"
+    echo "  certificate SHA-256 digest: $(pad "${FAKE_NEW_SHA:-aaaa}")"
+    ;;
+  *)
+    echo "Signer #1 certificate SHA-256 digest: $(pad "${FAKE_PREV_SHA:-aaaa}")"
+    ;;
 esac
-echo "Signer #1 certificate SHA-256 digest: $sha"
 FAKE
 
 cat > "$WORK/bin/curl" <<'FAKE'
@@ -130,6 +140,9 @@ CASE_DIR=""
 setup_case() { # setup_case <name>
   CASE_DIR="$WORK/case-$1"
   mkdir -p "$CASE_DIR/dist"
+  # The step runs from the repository root and reads `scripts/apk-signer-digest.sh` relatively, so each
+  # case gets the same layout instead of a copy of the script.
+  ln -sfn "$ROOT/scripts" "$CASE_DIR/scripts"
   printf 'dummy-apk-bytes' > "$CASE_DIR/dist/Nerkhnama-universal-release.apk"
 }
 
