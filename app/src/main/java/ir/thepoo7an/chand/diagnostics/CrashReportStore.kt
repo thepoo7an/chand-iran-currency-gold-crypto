@@ -108,7 +108,7 @@ object CrashReportStore {
 
     /** Masks whole URLs and e-mail addresses; everything else in the platform text is left as it is. */
     internal fun redact(text: String): String =
-        EMAIL_PATTERN.replaceAll(URL_PATTERN.replaceAll(text, "<url>"), "<email>")
+        EMAIL_PATTERN.replace(URL_PATTERN.replace(text, "<url>"), "<email>")
 
     /**
      * Cuts a too-long report in the middle, keeping [HEAD_SHARE] of the budget for the start and the
