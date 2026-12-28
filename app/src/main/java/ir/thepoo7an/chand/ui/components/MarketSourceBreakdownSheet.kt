@@ -256,7 +256,7 @@ internal fun MarketSourceBreakdownContent(
                         verticalAlignment = Alignment.Bottom,
                         horizontalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
-                        NumberDirection(prefs.usePersianDigits) {
+                        NumberDirection(usePersianDigits) {
                             Text(
                                 text = model.mainPriceText,
                                 style = MaterialTheme.typography.headlineMedium,
@@ -273,7 +273,7 @@ internal fun MarketSourceBreakdownContent(
                                 modifier = Modifier.padding(bottom = 4.dp)
                             )
                             if (model.mainCardPriceText != model.mainPriceText) {
-                                NumberDirection(prefs.usePersianDigits) {
+                                NumberDirection(usePersianDigits) {
                                     Text(
                                         text = "(${model.mainCardPriceText})",
                                         style = MaterialTheme.typography.labelMedium,
@@ -551,7 +551,7 @@ private fun SourceCandidateBreakdownCard(
                     verticalAlignment = Alignment.Bottom,
                     horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
-                    NumberDirection(prefs.usePersianDigits) {
+                    NumberDirection(usePersianDigits) {
                         Text(
                             text = row.reportedPriceText,
                             style = MaterialTheme.typography.titleMedium,
