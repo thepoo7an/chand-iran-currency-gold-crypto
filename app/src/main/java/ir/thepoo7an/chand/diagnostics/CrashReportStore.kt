@@ -24,7 +24,13 @@ import java.util.TimeZone
  *   restoring an old crash onto a new phone would be noise (see `data_extraction_rules.xml`).
  * - **One file, overwritten**: the newest crash is the one worth reading; a growing pile of them would
  *   be a privacy and storage problem with no upside.
- * - **[MAX_CHARS]**: a pathological stack trace cannot fill the disk.
+ * - **[MAX_CHARS]**: a pathological stack trace cannot fill the disk. The cut removes the *middle* and
+ *   keeps both ends, because the end of a Java stack trace is where `Caused by:` - the actual reason -
+ *   lives, and a cause chain that got truncated away is the one thing a report cannot survive.
+ * - **URLs and e-mail addresses are masked** in the platform's text ([redact]): an exception message
+ *   from a network layer routinely quotes the request it failed on. Values the failing code was working
+ *   with (a rate, a piece of JSON) cannot be told apart from ordinary text, so they are documented as
+ *   possibly present rather than silently "filtered" - see `docs/crash-reports.md`.
  * - **Every operation is best-effort and never throws**: it runs inside an uncaught-exception handler,
  *   where throwing would replace the user's crash with ours.
  */
@@ -33,8 +39,17 @@ object CrashReportStore {
     private const val DIRECTORY_NAME = "crash-reports"
     private const val FILE_NAME = "last-crash.txt"
 
-    /** Hard ceiling for the stored text; longer traces are cut, not rejected. */
+    /** Hard ceiling for the stored text; longer traces are cut in the middle, not rejected. */
     internal const val MAX_CHARS = 12_000
+
+    /** Share of [MAX_CHARS] kept from the start; the rest of the budget goes to the end. */
+    private const val HEAD_SHARE = 0.4
+
+    private const val OMITTED_MARKER = "\n\n… [middle omitted: see the end of the trace for the cause] …\n\n"
+
+    private val URL_PATTERN = Regex("""\bhttps?://\S+""", RegexOption.IGNORE_CASE)
+
+    private val EMAIL_PATTERN = Regex("""\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}\b""")
 
     internal fun reportFile(context: Context): File =
         File(File(context.noBackupFilesDir, DIRECTORY_NAME), FILE_NAME)
@@ -86,9 +101,26 @@ object CrashReportStore {
             appendLine("time: ${utcTimestamp(nowMillis)}")
             appendLine("thread: $threadName")
             appendLine()
-            append(throwable.stackTraceToString())
+            append(redact(throwable.stackTraceToString()))
         }
-        return if (text.length <= MAX_CHARS) text else text.take(MAX_CHARS)
+        return truncate(text)
+    }
+
+    /** Masks whole URLs and e-mail addresses; everything else in the platform text is left as it is. */
+    internal fun redact(text: String): String =
+        EMAIL_PATTERN.replace(URL_PATTERN.replace(text, "<url>"), "<email>")
+
+    /**
+     * Cuts a too-long report in the middle, keeping [HEAD_SHARE] of the budget for the start and the
+     * rest for the end. `take(n)` alone was wrong: `Caused by:` lines are appended *after* the frames,
+     * so a long trace lost exactly the part that says why it crashed.
+     */
+    internal fun truncate(text: String): String {
+        if (text.length <= MAX_CHARS) return text
+        val headRoom = (MAX_CHARS * HEAD_SHARE).toInt()
+        val tailRoom = MAX_CHARS - headRoom - OMITTED_MARKER.length
+        if (tailRoom <= 0) return text.take(MAX_CHARS)
+        return text.take(headRoom) + OMITTED_MARKER + text.takeLast(tailRoom)
     }
 
     private fun appVersion(context: Context): String = runCatching {

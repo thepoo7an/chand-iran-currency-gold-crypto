@@ -30,7 +30,7 @@
 
 ### امنیت، دسترسی‌ها و متن‌باز
 - **بدون تبلیغات و کاملاً رایگان**
-- **دسترسی‌های حداقلی:** `INTERNET` و `ACCESS_NETWORK_STATE`، به‌علاوهٔ `POST_NOTIFICATIONS` فقط برای هشدار قیمت در اندروید ۱۳ به بالا (بدون دسترسی به موقعیت مکانی، مخاطبین یا فایل‌ها)
+- **دسترسی‌های حداقلی:** `INTERNET` و `ACCESS_NETWORK_STATE`، به‌علاوهٔ `POST_NOTIFICATIONS` فقط برای هشدار قیمت در اندروید ۱۳ به بالا. سه مجوز `WAKE_LOCK`، `RECEIVE_BOOT_COMPLETED` و `FOREGROUND_SERVICE` از کتابخانهٔ زمان‌بندی اندروید (WorkManager) می‌آید تا بررسی هشدارها بعد از ری‌استارت هم انجام شود و جزو مجوزهای حساس نیست. بدون دسترسی به موقعیت مکانی، مخاطبین یا فایل‌ها
 - **کد منبع باز (MIT License):**
   `https://github.com/thepoo7an/chand-iran-currency-gold-crypto`
 

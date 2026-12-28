@@ -244,6 +244,11 @@ Nerkhnama has zero access to location, camera, contacts, shared storage or telep
 | `ACCESS_NETWORK_STATE` | ✅ | ✅ | Connectivity restoration widget syncs, metered detection (Data Saver) and offline guard |
 | `POST_NOTIFICATIONS` *(Android 13+)* | ✅ | ✅ | Price alert notifications (user-requested at runtime) |
 | `REQUEST_INSTALL_PACKAGES` | ✅ | — | Installing verified update APKs from Settings |
+| `WAKE_LOCK` | ✅ | ✅ | Keeping the CPU awake only while the scheduled price-alert check runs |
+| `RECEIVE_BOOT_COMPLETED` | ✅ | ✅ | Re-scheduling those checks after the phone boots |
+| `FOREGROUND_SERVICE` | ✅ | ✅ | Running the same check as a foreground service when the system requires it |
+
+The last three are not declared by the app: **WorkManager** (`androidx.work`) merges them into the manifest so price-alert checks survive a reboot. None of them is a dangerous permission and none reaches personal data.
 
 In the `store` flavor, `REQUEST_INSTALL_PACKAGES` and the updater's `FileProvider` are stripped in [`app/src/store/AndroidManifest.xml`](app/src/store/AndroidManifest.xml), and CI verifies every build against this rule. Both flavors share two unexported, zero-permission `FileProvider`s: `ShareImageFileProvider` (`cache/share/` only) and `TrafficReportFileProvider` (`cache/traffic-reports/` only).
 

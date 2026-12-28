@@ -1,6 +1,6 @@
 # Nerkhnama Privacy Policy
 
-**Last updated:** 27 November 2026 (6 Azar 1405) • **Applies to:** version 1.8.0 and later
+**Last updated:** 27 December 2026 (6 Dey 1405) • **Applies to:** version 1.9.0 and later
 **فارسی:** [`PRIVACY.md`](PRIVACY.md)
 
 ---
@@ -50,8 +50,13 @@ All of the following lives in the app's own local storage (Jetpack DataStore and
 - **The last crash report** (only if the app has actually crashed): app version, distribution flavor,
   Android API level, UTC time, thread name and the exception text — in
   `noBackupFilesDir/crash-reports/last-crash.txt`. It carries no device model or manufacturer, no
-  `FINGERPRINT`, no install ID, no URL, header, price or setting, it is excluded from Android backup, and
-  it only goes anywhere if you copy it yourself. Details: [`docs/crash-reports.md`](docs/crash-reports.md).
+  `FINGERPRINT`, no install ID, no header, cookie or token, no portfolio, no settings and no user file;
+  URLs and e-mail addresses inside the exception text are masked as `<url>` and `<email>`. It is
+  excluded from Android backup and it only goes anywhere if you copy it yourself. One caveat, stated
+  plainly: the exception text is written by the code or library that failed, so a value it was working
+  with (a rate, a fragment of a server response) can appear in that message — which is why the report is
+  shown to you in Settings before anything happens to it.
+  Details: [`docs/crash-reports.md`](docs/crash-reports.md).
 - **Signed live configuration** and the ID of the last dismissed notice, so the same notice is not
   shown twice.
 
@@ -103,8 +108,14 @@ notifications.
 | `ACCESS_NETWORK_STATE` | detect connectivity for widget refresh and data saving |
 | `POST_NOTIFICATIONS` | price alerts (optional, with your consent) |
 | `REQUEST_INSTALL_PACKAGES` | install the downloaded update — **`github` flavour only**; the store flavour does not request it |
+| `WAKE_LOCK` | keep the CPU awake only while the scheduled price-alert check runs |
+| `RECEIVE_BOOT_COMPLETED` | re-schedule those checks after the phone boots |
+| `FOREGROUND_SERVICE` | run the same check as a foreground service when the system decides it must |
 
-Nothing else. Details in [`SECURITY.md`](SECURITY.md).
+The last three are not declared by the app: **WorkManager** (`androidx.work`) merges them into the
+manifest so price-alert checks and widget refreshes survive a reboot. None of them is a "dangerous"
+permission, none of them reaches location, contacts, storage, camera or telephony, and the app uses
+them for nothing else. Nothing else is requested. Details in [`SECURITY.md`](SECURITY.md).
 
 ## 7) Sharing an image or a file
 
