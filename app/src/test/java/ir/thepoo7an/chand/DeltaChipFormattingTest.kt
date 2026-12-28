@@ -57,10 +57,15 @@ class DeltaChipFormattingTest {
     }
 
     @Test
-    fun `Persian digits apply to the numbers but keep the separator`() {
+    fun `Persian digits bring Persian scale words and a Persian percent sign`() {
+        // One chip cannot mix `٫` in the magnitude with `.` and `%` in the percentage.
         assertEquals(
-            "↑۳۲۲.۳K • +۱.۲%",
+            "↑۳۲۲٫۳ هزار • +۱٫۲٪",
             NumberFormatters.formatDeltaWithArrow(322_300.0, 1.2, usePersianDigits = true)
+        )
+        assertEquals(
+            "↓۹٫۶۲ میلیون • -۰٫۶٪",
+            NumberFormatters.formatDeltaWithArrow(-9_620_000.0, -0.6, usePersianDigits = true)
         )
     }
 

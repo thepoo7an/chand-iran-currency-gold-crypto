@@ -320,7 +320,7 @@ class WidgetRenderingRobolectricTest {
         for ((language, locale) in locales) {
             repo.setLanguage(language)
             repo.setUsePersianDigits(language == AppLanguage.FA)
-            val expectedPrice = if (language == AppLanguage.FA) "۲۹۸,۰۰۵" else "298,005"
+            val expectedPrice = if (language == AppLanguage.FA) "۲۹۸٬۰۰۵" else "298,005"
 
             for (fontScale in fontScales) {
                 for (nightMode in nightModes) {
@@ -356,7 +356,7 @@ class WidgetRenderingRobolectricTest {
                     val textViews = collectTextViews(inflated)
                     val allTexts = textViews.map { it.text.toString() }
                     val priceTv = textViews.firstOrNull { it.text.toString() == expectedPrice }
-                    val deltaTv = textViews.firstOrNull { it.text.toString().contains("%") }
+                    val deltaTv = textViews.firstOrNull { it.text.toString().contains("%") || it.text.toString().contains("٪") }
                     val labelTv = textViews.firstOrNull { it.text.toString() == "USD" }
 
                     assertNotNull("Expected price TextView '$expectedPrice', got $allTexts", priceTv)

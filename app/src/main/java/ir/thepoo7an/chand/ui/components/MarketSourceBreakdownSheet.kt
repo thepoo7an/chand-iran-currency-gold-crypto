@@ -59,6 +59,7 @@ import ir.thepoo7an.chand.network.ProviderHealthRecord
 import ir.thepoo7an.chand.ui.strings.ChandStrings
 import ir.thepoo7an.chand.ui.strings.NumberFormatters
 import ir.thepoo7an.chand.ui.theme.LocalMarketColors
+import ir.thepoo7an.chand.ui.components.NumberDirection
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -255,7 +256,7 @@ internal fun MarketSourceBreakdownContent(
                         verticalAlignment = Alignment.Bottom,
                         horizontalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
-                        CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+                        NumberDirection(usePersianDigits) {
                             Text(
                                 text = model.mainPriceText,
                                 style = MaterialTheme.typography.headlineMedium,
@@ -272,7 +273,7 @@ internal fun MarketSourceBreakdownContent(
                                 modifier = Modifier.padding(bottom = 4.dp)
                             )
                             if (model.mainCardPriceText != model.mainPriceText) {
-                                CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+                                NumberDirection(usePersianDigits) {
                                     Text(
                                         text = "(${model.mainCardPriceText})",
                                         style = MaterialTheme.typography.labelMedium,
@@ -413,7 +414,8 @@ internal fun MarketSourceBreakdownContent(
                     model.rows.forEach { row ->
                         SourceCandidateBreakdownCard(
                             row = row,
-                            strings = strings
+                            strings = strings,
+                            usePersianDigits = usePersianDigits
                         )
                     }
                 }
@@ -425,7 +427,8 @@ internal fun MarketSourceBreakdownContent(
 @Composable
 private fun SourceCandidateBreakdownCard(
     row: SourceBreakdownRow,
-    strings: ChandStrings
+    strings: ChandStrings,
+    usePersianDigits: Boolean
 ) {
     val marketColors = LocalMarketColors.current
 
@@ -550,7 +553,7 @@ private fun SourceCandidateBreakdownCard(
                     verticalAlignment = Alignment.Bottom,
                     horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
-                    CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+                    NumberDirection(usePersianDigits) {
                         Text(
                             text = row.reportedPriceText,
                             style = MaterialTheme.typography.titleMedium,

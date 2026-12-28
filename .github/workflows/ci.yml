@@ -119,9 +119,6 @@ jobs:
           distribution: temurin
           java-version: '21'
 
-      # Caches the Gradle 9.3.1 distribution + dependency caches; the build itself runs through
-      # the checked-in wrapper so CI and local builds use the exact same Gradle version.
-
       # Caches the Gradle 9.9.4 distribution and dependency caches; the build itself runs through the
       # checked-in wrapper, so CI and a local build use the exact same Gradle version.
       - name: Set up Gradle (wrapper version cache)
@@ -383,9 +380,6 @@ jobs:
           distribution: temurin
           java-version: '21'
 
-      # Caches the Gradle 9.3.1 distribution + dependency caches; the build itself runs through
-      # the checked-in wrapper so CI and local builds use the exact same Gradle version.
-
       # Caches the Gradle 9.9.4 distribution and dependency caches; the build itself runs through the
       # checked-in wrapper, so CI and a local build use the exact same Gradle version.
       - name: Set up Gradle (wrapper version cache)
@@ -440,9 +434,6 @@ jobs:
         with:
           distribution: temurin
           java-version: '21'
-
-      # Caches the Gradle 9.3.1 distribution + dependency caches; the build itself runs through
-      # the checked-in wrapper so CI and local builds use the exact same Gradle version.
 
       # Caches the Gradle 9.9.4 distribution and dependency caches; the build itself runs through the
       # checked-in wrapper, so CI and a local build use the exact same Gradle version.

@@ -84,6 +84,7 @@ import ir.thepoo7an.chand.ui.strings.PortfolioStrings
 import ir.thepoo7an.chand.ui.strings.ProviderLabels
 import ir.thepoo7an.chand.ui.theme.LocalMarketColors
 import ir.thepoo7an.chand.ui.theme.resolvePriceTrend
+import ir.thepoo7an.chand.ui.components.NumberDirection
 
 @Composable
 fun AssetDetailContent(
@@ -237,7 +238,7 @@ fun AssetDetailContent(
                 Row(verticalAlignment = Alignment.Bottom) {
                     val isUnavailablePrice = activePoint == null &&
                         (asset.freshness == DataFreshness.UNAVAILABLE || displayPrimaryPrice <= 0.0)
-                    CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+                    NumberDirection(prefs.usePersianDigits) {
                         Text(
                             text = when {
                                 isUnavailablePrice -> "—"

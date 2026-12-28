@@ -13,10 +13,43 @@ import kotlin.math.abs
 
 object NumberFormatters {
     private val usSymbols = DecimalFormatSymbols(Locale.US)
-    private val integerFmt = DecimalFormat("#,##0", usSymbols)
-    private val twoDecimalFmt = DecimalFormat("#,##0.##", usSymbols)
-    private val fourDecimalFmt = DecimalFormat("#,##0.####", usSymbols)
-    private val eightDecimalFmt = DecimalFormat("#,##0.########", usSymbols)
+
+    /**
+     * Persian digits with the separators Persian typography actually uses: `٬` (U+066C) between
+     * thousands and `٫` (U+066B) before the decimals. `۲۹۲,۸۹۰` mixes Persian digits with a Latin
+     * comma, which is the same inconsistency as writing `M` after Persian digits.
+     */
+    private val faSymbols = DecimalFormatSymbols(Locale.US).apply {
+        zeroDigit = '۰'
+        groupingSeparator = '٬'
+        decimalSeparator = '٫'
+    }
+
+    private class Formats(symbols: DecimalFormatSymbols) {
+        val integer = DecimalFormat("#,##0", symbols)
+        val two = DecimalFormat("#,##0.##", symbols)
+        val four = DecimalFormat("#,##0.####", symbols)
+        val eight = DecimalFormat("#,##0.########", symbols)
+    }
+
+    private val usFormats = Formats(usSymbols)
+    private val faFormats = Formats(faSymbols)
+
+    private fun formats(usePersianDigits: Boolean): Formats =
+        if (usePersianDigits) faFormats else usFormats
+
+    private fun zero(usePersianDigits: Boolean): String = if (usePersianDigits) "۰" else "0"
+
+    /** Longest price text the widget hero renders before it starts rounding the decimals away. */
+    private const val WIDGET_MAX_PRICE_CHARS = 9
+
+    /**
+     * The compact scale marker: a letter in English (`K`, `M`, `B`) and the word itself in Persian
+     * (`هزار`, `میلیون`, `میلیارد`). A Latin letter after Persian digits reads as a half-converted
+     * number, so the persianised formatting never emits one.
+     */
+    private fun scaleSuffix(usePersianDigits: Boolean, letter: String, word: String): String =
+        if (usePersianDigits) " $word" else letter
 
     fun toPersianDigits(input: String): String {
         val sb = StringBuilder(input.length)
@@ -44,13 +77,13 @@ object NumberFormatters {
         if (usePersianDigits) toPersianDigits(text) else text
 
     fun formatToman(amount: Double, usePersianDigits: Boolean): String {
-        val formatted = when {
-            !amount.isFinite() -> "0"
-            abs(amount) >= 100.0 -> integerFmt.format(amount)
-            abs(amount) >= 1.0 -> twoDecimalFmt.format(amount)
-            else -> fourDecimalFmt.format(amount)
+        if (!amount.isFinite()) return zero(usePersianDigits)
+        val f = formats(usePersianDigits)
+        return when {
+            abs(amount) >= 100.0 -> f.integer.format(amount)
+            abs(amount) >= 1.0 -> f.two.format(amount)
+            else -> f.four.format(amount)
         }
-        return applyDigits(formatted, usePersianDigits)
     }
 
     /**
@@ -62,14 +95,15 @@ object NumberFormatters {
         // At 1M and above the converter obeys the shared price policy; below it keeps the extra
         // precision the converter really needs (0.00001425 BTC is not a rounding error).
         if (amount.isFinite() && absAmt >= 1_000_000.0) return formatPrice(amount, usePersianDigits)
-        val formatted = when {
-            !amount.isFinite() || absAmt == 0.0 -> "0"
-            absAmt >= 100.0 -> integerFmt.format(amount)
-            absAmt >= 1.0 -> twoDecimalFmt.format(amount)
-            absAmt >= 0.01 -> fourDecimalFmt.format(amount)
-            else -> eightDecimalFmt.format(amount)
+        if (!amount.isFinite()) return zero(usePersianDigits)
+        val f = formats(usePersianDigits)
+        return when {
+            absAmt == 0.0 -> zero(usePersianDigits)
+            absAmt >= 100.0 -> f.integer.format(amount)
+            absAmt >= 1.0 -> f.two.format(amount)
+            absAmt >= 0.01 -> f.four.format(amount)
+            else -> f.eight.format(amount)
         }
-        return applyDigits(formatted, usePersianDigits)
     }
 
     /**
@@ -83,16 +117,18 @@ object NumberFormatters {
      * next to each other on the same screen.
      */
     fun formatPrice(amount: Double, usePersianDigits: Boolean): String {
-        if (!amount.isFinite()) return applyDigits("0", usePersianDigits)
+        if (!amount.isFinite()) return zero(usePersianDigits)
+        val f = formats(usePersianDigits)
         val absAmt = abs(amount)
-        val raw = when {
-            absAmt >= 1_000_000_000.0 -> "${twoDecimalFmt.format(amount / 1_000_000_000.0)}B"
-            absAmt >= 1_000_000.0 -> "${twoDecimalFmt.format(amount / 1_000_000.0)}M"
-            absAmt >= 100.0 -> integerFmt.format(amount)
-            absAmt >= 1.0 -> twoDecimalFmt.format(amount)
-            else -> fourDecimalFmt.format(amount)
+        return when {
+            absAmt >= 1_000_000_000.0 ->
+                f.two.format(amount / 1_000_000_000.0) + scaleSuffix(usePersianDigits, "B", "میلیارد")
+            absAmt >= 1_000_000.0 ->
+                f.two.format(amount / 1_000_000.0) + scaleSuffix(usePersianDigits, "M", "میلیون")
+            absAmt >= 100.0 -> f.integer.format(amount)
+            absAmt >= 1.0 -> f.two.format(amount)
+            else -> f.four.format(amount)
         }
-        return applyDigits(raw, usePersianDigits)
     }
 
     /** Backwards-compatible alias: cards and axis labels share [formatPrice] by definition. */
@@ -100,20 +136,44 @@ object NumberFormatters {
         formatPrice(amount, usePersianDigits)
 
     /**
+     * The widget hero: `۶۱٫۲۵ میلیارد` is roughly twice the characters of `61.25B`, and a 1x1 cell
+     * cannot show it at a readable size - the price auto-sizes down to the status line's size. Past
+     * [WIDGET_MAX_PRICE_CHARS] the decimals are dropped instead, so the *word* is what survives:
+     * `۶۱ میلیارد` rather than a 6sp `۶۱٫۲۵ میلیارد`. English is unaffected (`61.25B` is short).
+     */
+    fun formatWidgetPrice(amount: Double, usePersianDigits: Boolean): String {
+        val full = formatPrice(amount, usePersianDigits)
+        if (full.length <= WIDGET_MAX_PRICE_CHARS) return full
+        val absAmt = abs(amount)
+        val f = formats(usePersianDigits)
+        return when {
+            absAmt >= 1_000_000_000.0 ->
+                f.integer.format(amount / 1_000_000_000.0) + scaleSuffix(usePersianDigits, "B", "میلیارد")
+            absAmt >= 1_000_000.0 ->
+                f.integer.format(amount / 1_000_000.0) + scaleSuffix(usePersianDigits, "M", "میلیون")
+            else -> full
+        }
+    }
+
+    /**
      * Compact magnitude without digit conversion, for deltas and axis ticks: `950`, `322.3K`,
      * `12.9M`. Shares the >=1M compaction rule with [formatPrice] so a delta and a price can never
      * disagree about scale.
      */
-    fun formatCompactMagnitude(amount: Double): String {
-        if (!amount.isFinite()) return "0"
+    fun formatCompactMagnitude(amount: Double, usePersianDigits: Boolean = false): String {
+        if (!amount.isFinite()) return zero(usePersianDigits)
+        val f = formats(usePersianDigits)
         val absAmt = abs(amount)
         return when {
-            absAmt >= 1_000_000_000.0 -> "${twoDecimalFmt.format(amount / 1_000_000_000.0)}B"
-            absAmt >= 1_000_000.0 -> "${twoDecimalFmt.format(amount / 1_000_000.0)}M"
-            absAmt >= 1_000.0 -> "${twoDecimalFmt.format(amount / 1_000.0)}K"
-            absAmt >= 1.0 -> integerFmt.format(amount)
-            absAmt > 0.0 -> fourDecimalFmt.format(amount)
-            else -> "0"
+            absAmt >= 1_000_000_000.0 ->
+                f.two.format(amount / 1_000_000_000.0) + scaleSuffix(usePersianDigits, "B", "میلیارد")
+            absAmt >= 1_000_000.0 ->
+                f.two.format(amount / 1_000_000.0) + scaleSuffix(usePersianDigits, "M", "میلیون")
+            absAmt >= 1_000.0 ->
+                f.two.format(amount / 1_000.0) + scaleSuffix(usePersianDigits, "K", "هزار")
+            absAmt >= 1.0 -> f.integer.format(amount)
+            absAmt > 0.0 -> f.four.format(amount)
+            else -> zero(usePersianDigits)
         }
     }
 
@@ -134,32 +194,47 @@ object NumberFormatters {
             else -> "• "
         }
         val magnitude = if (abs(changeToman) >= 1.0 && changeToman.isFinite()) {
-            formatCompactMagnitude(abs(changeToman))
+            formatCompactMagnitude(abs(changeToman), usePersianDigits)
         } else {
             ""
         }
-        val percent = formatSignedPercent(changePct)
+        val percent = formatSignedPercent(changePct, usePersianDigits = usePersianDigits)
         val body = when {
             magnitude.isNotEmpty() -> "$magnitude • $percent"
             else -> percent
         }
-        return applyDigits("$arrow$body", usePersianDigits)
+        return "$arrow$body"
     }
 
-    /** Signed percentage with one decimal by default: `+1.2%`, `-0.7%`, `0.0%`. */
-    fun formatSignedPercent(change: Double, decimals: Int = 1): String {
-        if (!change.isFinite()) return "0.0%"
-        val sign = if (change > 0.005) "+" else if (change < -0.005) "-" else ""
-        return "$sign${String.format(Locale.US, "%.${decimals}f", abs(change))}%"
+    /**
+     * Signed percentage with one decimal by default: `+1.2%`, `-0.7%`, `0.0%` - and `+۱٫۲٪` when the
+     * digits are Persian, because a Latin `%` and a Latin decimal point inside a Persian line are the
+     * same inconsistency as a Latin `M` after Persian digits.
+     */
+    fun formatSignedPercent(change: Double, decimals: Int = 1, usePersianDigits: Boolean = false): String {
+        val body = String.format(Locale.US, "%.${decimals}f", if (change.isFinite()) abs(change) else 0.0)
+        val sign = when {
+            !change.isFinite() -> ""
+            change > 0.005 -> "+"
+            change < -0.005 -> "-"
+            else -> ""
+        }
+        return if (usePersianDigits) {
+            "$sign${toPersianDigits(body).replace('.', '٫')}٪"
+        } else {
+            "$sign$body%"
+        }
     }
 
     fun formatUsd(amount: Double, usePersianDigits: Boolean): String {
+        val f = formats(usePersianDigits)
         val formatted = when {
-            abs(amount) >= 100.0 -> integerFmt.format(amount)
-            abs(amount) >= 1.0 -> twoDecimalFmt.format(amount)
-            else -> fourDecimalFmt.format(amount)
+            !amount.isFinite() -> zero(usePersianDigits)
+            abs(amount) >= 100.0 -> f.integer.format(amount)
+            abs(amount) >= 1.0 -> f.two.format(amount)
+            else -> f.four.format(amount)
         }
-        return "$" + applyDigits(formatted, usePersianDigits)
+        return "$$formatted"
     }
 
     fun formatUsdDeltaWithArrow(
@@ -175,17 +250,17 @@ object NumberFormatters {
         // Oil is quoted in USD per barrel, so its absolute part stays in dollars — but it carries the
         // percentage too, exactly like the Toman chips.
         val magnitude = if (changeUsd != null && changeUsd.isFinite() && abs(changeUsd) >= 0.01) {
-            "$${twoDecimalFmt.format(abs(changeUsd))}"
+            "$" + formats(usePersianDigits).two.format(abs(changeUsd))
         } else {
             ""
         }
-        val percent = formatSignedPercent(changePct)
+        val percent = formatSignedPercent(changePct, usePersianDigits = usePersianDigits)
         val body = if (magnitude.isNotEmpty()) "$magnitude • $percent" else percent
-        return applyDigits("$arrow$body", usePersianDigits)
+        return "$arrow$body"
     }
 
     fun formatPercent(change: Double, usePersianDigits: Boolean): String =
-        applyDigits(formatSignedPercent(change, decimals = 2), usePersianDigits)
+        formatSignedPercent(change, decimals = 2, usePersianDigits = usePersianDigits)
 
     fun formatTime(millis: Long, usePersianDigits: Boolean): String {
         if (millis <= 0L) return ""
@@ -399,21 +474,15 @@ object NumberFormatters {
         usePersianDigits: Boolean
     ): String {
         val value = rawPreset.toDoubleOrNull() ?: return applyDigits(rawPreset, usePersianDigits)
-        val raw = if (language == AppLanguage.FA) {
-            when {
-                value >= 1_000_000_000.0 -> "${twoDecimalFmt.format(value / 1_000_000_000.0)} میلیارد"
-                value >= 1_000_000.0 -> "${twoDecimalFmt.format(value / 1_000_000.0)} میلیون"
-                value >= 10_000.0 -> "${twoDecimalFmt.format(value / 1_000.0)} هزار"
-                else -> integerFmt.format(value)
-            }
-        } else {
-            when {
-                value >= 1_000_000_000.0 -> "${twoDecimalFmt.format(value / 1_000_000_000.0)}B"
-                value >= 1_000_000.0 -> "${twoDecimalFmt.format(value / 1_000_000.0)}M"
-                value >= 10_000.0 -> "${twoDecimalFmt.format(value / 1_000.0)}K"
-                else -> integerFmt.format(value)
-            }
+        // The preset chips are Persian text by definition, so the separators follow the digits: a
+        // Persian label with a Latin comma (`۲۵,۰۰۰`) is the same half-converted look as `۲۵M`.
+        val fa = language == AppLanguage.FA
+        val f = formats(fa || usePersianDigits)
+        return when {
+            value >= 1_000_000_000.0 -> f.two.format(value / 1_000_000_000.0) + if (fa) " میلیارد" else "B"
+            value >= 1_000_000.0 -> f.two.format(value / 1_000_000.0) + if (fa) " میلیون" else "M"
+            value >= 10_000.0 -> f.two.format(value / 1_000.0) + if (fa) " هزار" else "K"
+            else -> f.integer.format(value)
         }
-        return applyDigits(raw, usePersianDigits)
     }
 }

@@ -2,6 +2,7 @@ package ir.thepoo7an.chand
 
 import ir.thepoo7an.chand.ui.strings.NumberFormatters
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Test
 
 /**
@@ -52,8 +53,36 @@ class NumberFormattingPolicyTest {
 
     @Test
     fun `Persian digits follow the same policy instead of a separate one`() {
-        assertEquals("۲۹۲,۸۹۰", NumberFormatters.formatPrice(292_890.0, usePersianDigits = true))
-        assertEquals("۲۵.۸M", NumberFormatters.formatPrice(25_797_800.0, usePersianDigits = true))
+        // Persian digits come with Persian separators: `٬` between thousands and `٫` before decimals.
+        // A Latin comma or a Latin `M` inside a Persian number is the half-converted look this avoids.
+        assertEquals("۲۹۲٬۸۹۰", NumberFormatters.formatPrice(292_890.0, usePersianDigits = true))
+        assertEquals("۲۵٫۸ میلیون", NumberFormatters.formatPrice(25_797_800.0, usePersianDigits = true))
+        assertEquals("۶۱٫۲۵ میلیارد", NumberFormatters.formatPrice(61_250_000_000.0, usePersianDigits = true))
+        assertEquals("۳۲۲٫۳ هزار", NumberFormatters.formatCompactMagnitude(322_300.0, usePersianDigits = true))
+    }
+
+    @Test
+    fun `the persianised forms never mix in a Latin letter, comma or decimal point`() {
+        val samples = listOf(0.0, 950.0, 292_890.0, 1_000_000.0, 25_797_800.0, 61_250_000_000.0)
+        samples.map { NumberFormatters.formatPrice(it, usePersianDigits = true) }.forEach { text ->
+            assertFalse("Latin letter in a Persian price: $text", text.any { it in "KMB" })
+            assertFalse("Latin comma in a Persian price: $text", text.contains(','))
+            assertFalse("Latin decimal point in a Persian price: $text", text.contains('.'))
+        }
+        assertFalse(
+            "Latin percent in a Persian delta",
+            NumberFormatters.formatDeltaWithArrow(322_300.0, 1.2, usePersianDigits = true).contains('%')
+        )
+    }
+
+    @Test
+    fun `the widget hero shortens the Persian word form instead of shrinking below the delta`() {
+        // `61.25B` fits a 1x1 cell; `۶۱٫۲۵ میلیارد` does not, so the decimals go and the word stays.
+        assertEquals("61.25B", NumberFormatters.formatWidgetPrice(61_250_000_000.0, usePersianDigits = false))
+        assertEquals("۶۱ میلیارد", NumberFormatters.formatWidgetPrice(61_250_000_000.0, usePersianDigits = true))
+        // Anything that already fits is untouched.
+        assertEquals("۲۹۸٬۰۰۵", NumberFormatters.formatWidgetPrice(298_005.0, usePersianDigits = true))
+        assertEquals("298,005", NumberFormatters.formatWidgetPrice(298_005.0, usePersianDigits = false))
     }
 
     @Test

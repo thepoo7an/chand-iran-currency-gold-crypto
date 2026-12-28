@@ -125,7 +125,7 @@ class ShareCardModelTest {
         val row = buildFa(usd).rows.single()
         assertEquals("USD", row.assetId)
         assertEquals("دلار آمریکا", row.name)
-        assertEquals("۱۰۴,۲۵۰", row.priceText)
+        assertEquals("۱۰۴٬۲۵۰", row.priceText)
         assertEquals(FaStrings.tomanUnit, row.unitText)
         assertNotNull(row.changeText)
         assertTrue(row.changeText!!.startsWith("↑"))

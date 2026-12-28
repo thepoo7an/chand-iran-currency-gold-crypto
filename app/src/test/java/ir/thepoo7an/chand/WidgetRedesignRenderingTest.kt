@@ -51,7 +51,7 @@ class WidgetRedesignRenderingTest {
 
     private companion object {
         val PERSIAN_LABELS = setOf("دلار", "تتر", "طلای ۱۸", "سکه امامی", "بیت‌کوین", "اتریوم")
-        val PERSIAN_PRICES = setOf("۱۰۴,۸۵۰", "۱۰۵,۱۲۰", "۹.۶۲M", "۹۸.۴M", "۹.۸۵B", "۳۷۸.۶M")
+        val PERSIAN_PRICES = setOf("۱۰۴٬۸۵۰", "۱۰۵٬۱۲۰", "۹٫۶۲ میلیون", "۹۸٫۴ میلیون", "۹٫۸۵ میلیارد", "۳۷۸٫۶ میلیون")
     }
 
     @After

@@ -19,7 +19,6 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -32,10 +31,8 @@ import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import ir.thepoo7an.chand.model.AssetHistoryPoint
 import ir.thepoo7an.chand.model.MarketAsset
@@ -44,6 +41,7 @@ import ir.thepoo7an.chand.ui.strings.ChartDateFormat
 import ir.thepoo7an.chand.ui.strings.NumberFormatters
 import ir.thepoo7an.chand.ui.strings.UpgradeFeatureStrings
 import ir.thepoo7an.chand.ui.theme.LocalMarketColors
+import ir.thepoo7an.chand.ui.components.NumberDirection
 import kotlin.math.max
 import kotlin.math.min
 
@@ -268,23 +266,20 @@ internal fun ChartComparisonCard(
                         val displaySecondaryPct = scrubbedSecondary?.second ?: summary.secondary.latestChangePct
                         val displayGap = displayPrimaryPct - displaySecondaryPct
 
-                        CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+                        NumberDirection(usePersianDigits) {
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
                                 horizontalArrangement = Arrangement.SpaceBetween,
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
-                                val pPct = NumberFormatters.applyDigits(
-                                    NumberFormatters.formatSignedPercent(displayPrimaryPct, 2),
-                                    usePersianDigits
+                                val pPct = NumberFormatters.formatSignedPercent(
+                                    displayPrimaryPct, 2, usePersianDigits = usePersianDigits
                                 )
-                                val sPct = NumberFormatters.applyDigits(
-                                    NumberFormatters.formatSignedPercent(displaySecondaryPct, 2),
-                                    usePersianDigits
+                                val sPct = NumberFormatters.formatSignedPercent(
+                                    displaySecondaryPct, 2, usePersianDigits = usePersianDigits
                                 )
-                                val gap = NumberFormatters.applyDigits(
-                                    NumberFormatters.formatSignedPercent(displayGap, 2),
-                                    usePersianDigits
+                                val gap = NumberFormatters.formatSignedPercent(
+                                    displayGap, 2, usePersianDigits = usePersianDigits
                                 )
                                 Text(
                                     text = "${primaryAsset.symbol}: $pPct",

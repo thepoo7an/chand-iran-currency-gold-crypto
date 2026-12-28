@@ -2,7 +2,7 @@
 # Security → Code scanning and as annotations on pull requests.
 #
 # - java-kotlin is analysed with build-mode `manual`: the app is compiled with the same JDK 21 + Gradle
-#   9.3.1 wrapper setup as ci.yml, so CodeQL sees the real Kotlin/Java compilation of the github flavor.
+#   9.9.4 wrapper setup as ci.yml, so CodeQL sees the real Kotlin/Java compilation of the github flavor.
 # - actions analyses the workflow files themselves (script injection, over-broad tokens, untrusted
 #   checkouts) and needs no build.
 #

@@ -58,6 +58,7 @@ import ir.thepoo7an.chand.ui.strings.ChandStrings
 import ir.thepoo7an.chand.ui.strings.NumberFormatters
 import ir.thepoo7an.chand.ui.strings.SmartAlertStrings
 import ir.thepoo7an.chand.ui.theme.LocalMarketColors
+import ir.thepoo7an.chand.ui.components.NumberDirection
 import java.util.Locale
 
 @Composable
@@ -129,7 +130,7 @@ internal fun PriceAlertCard(
                         color = MaterialTheme.colorScheme.onSurface
                     )
                     if (alert.ruleType != AlertRuleType.USDT_USD_SPREAD && asset != null && asset.priceToman > 0.0) {
-                        CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+                        NumberDirection(usePersianDigits) {
                             Text(
                                 text = "${asset.symbol} · ${NumberFormatters.formatToman(asset.priceToman, usePersianDigits)} ${strings.tomanUnit}",
                                 style = MaterialTheme.typography.labelSmall,
