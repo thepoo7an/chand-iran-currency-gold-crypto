@@ -29,7 +29,7 @@ out of scope.
 | Live configuration (`chand-live-config.json`) | HTTPS-only, DNS-host validation (no credentials in URL, no IP literals, no loopback/private/link-local hosts), numeric range clamping, `USD` cannot be disabled, and a mandatory **ECDSA P-256 signature** over a canonical payload verified against a pinned public key before anything is applied. Signatures reject tampered configs, unknown key ids and (once a trust store is configured) unsigned documents. |
 | Market data providers | No credentials are sent; prices are cross-checked across sources with divergence flagging, and stale/implausible quotes are excluded from consensus. |
 | FileProvider | Exposes only `cache/updates/`, `exported="false"`, per-URI read grants for the installer intent. |
-| Permissions | `INTERNET`, `ACCESS_NETWORK_STATE`, `POST_NOTIFICATIONS`, `REQUEST_INSTALL_PACKAGES`. No analytics, ads, location, camera or storage access. |
+| Permissions | `INTERNET`, `ACCESS_NETWORK_STATE`, `POST_NOTIFICATIONS`, `REQUEST_INSTALL_PACKAGES` (github flavor only), plus `WAKE_LOCK`, `RECEIVE_BOOT_COMPLETED` and `FOREGROUND_SERVICE` merged in by WorkManager for the scheduled alert checks. No analytics, ads, location, camera or storage access. |
 
 ## Automated scanning
 

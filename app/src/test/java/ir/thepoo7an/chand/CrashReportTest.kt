@@ -91,6 +91,42 @@ class CrashReportTest {
     }
 
     @Test
+    fun `a long trace keeps its beginning and its end, because the cause is at the end`() {
+        // The middle is filler; the last line is the only part that explains the crash. A `take(n)` cut
+        // kept the header and the outermost frames and threw the explanation away.
+        val text = "HEAD-MARKER\n" + "f".repeat(50_000) + "\nCaused by: java.lang.IllegalStateException: TAIL-MARKER"
+
+        val cut = CrashReportStore.truncate(text)
+
+        assertTrue("ceiling exceeded", cut.length <= CrashReportStore.MAX_CHARS)
+        assertTrue("head dropped", cut.startsWith("HEAD-MARKER"))
+        assertTrue("cause dropped", cut.endsWith("TAIL-MARKER"))
+        assertTrue("nothing says it was cut", cut.contains("middle omitted"))
+    }
+
+    @Test
+    fun `a report that fits is not marked as cut`() {
+        val text = "short enough"
+        assertEquals(text, CrashReportStore.truncate(text))
+    }
+
+    @Test
+    fun `URLs and e-mail addresses in the exception text are masked`() {
+        val boom = IllegalStateException(
+            "GET https://api.wallex.ir/v1/markets?symbol=USDTTMN failed, report to ops@example.com"
+        )
+        CrashReportStore.write(context, "main", boom, nowMillis = 1_764_000_000_000L)
+
+        val report = CrashReportStore.read(context)!!
+        assertTrue(report.contains("<url>"))
+        assertTrue(report.contains("<email>"))
+        assertFalse("the request URL survived", report.contains("api.wallex.ir"))
+        assertFalse("the address survived", report.contains("ops@example.com"))
+        // The rest of the message is diagnostic and must survive the mask.
+        assertTrue(report.contains("failed"))
+    }
+
+    @Test
     fun `writing over a previous report keeps only the newest one`() {
         CrashReportStore.write(context, "first", IllegalStateException("first"), 1_764_000_000_000L)
         CrashReportStore.write(context, "second", IllegalStateException("second"), 1_764_000_000_000L)
