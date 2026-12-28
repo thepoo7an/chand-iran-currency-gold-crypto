@@ -87,6 +87,9 @@ jobs:
       - name: Run release notes self-tests
         run: bash scripts/test-release-notes.sh
 
+      - name: Self-test the signer digest parser
+        run: bash scripts/test-apk-signer-digest.sh
+
       - name: Resolve publish policy
         id: policy
         env:
@@ -446,10 +449,12 @@ jobs:
               fi
             done
             echo "Signature schemes v2 and v3: present"
-            RAW_SHA="$(printf '%s\n' "$CERT_OUTPUT" | sed -nE 's/^[[:space:]]*(V[0-9]+[[:space:]]+)?Signer([[:space:]]+#?[0-9]+|[[:space:]]*\([^)]*\))?:?[[:space:]]+certificate SHA-256 digest:[[:space:]]*//Ip' | head -n 1)"
-            ACTUAL_SHA="$(printf '%s' "$RAW_SHA" | tr '[:upper:]' '[:lower:]' | tr -d ':[:space:]')"
-            if [ -z "$ACTUAL_SHA" ]; then
-              echo "::error::Failed to extract signer SHA-256 digest from $apk"
+            # `--print-certs` has two shapes (one line per signer, or a block per signer once a v3
+            # signer with an SDK range exists). The extraction lives in a script with its own fixtures,
+            # because the first version of this step only knew one shape and failed the release run.
+            if ! ACTUAL_SHA="$(printf '%s\n' "$CERT_OUTPUT" | bash scripts/apk-signer-digest.sh)"; then
+              echo "::error::Failed to extract a full signer SHA-256 digest from $apk."
+              printf '%s\n' "$CERT_OUTPUT"
               exit 1
             fi
             if [ "${RELEASE_SIGNING_READY:-false}" = "true" ] && [ "$EXPECTED_VALID" = "true" ]; then
@@ -496,7 +501,11 @@ jobs:
             exit 1
           fi
           CERT_OUTPUT="$("$BUILD_TOOLS_DIR/apksigner" verify --print-certs "$STORE_APK")"
-          ACTUAL_SHA="$(printf '%s\n' "$CERT_OUTPUT" | sed -n 's/.*certificate SHA-256 digest: //p' | head -n 1 | tr '[:upper:]' '[:lower:]' | tr -d ':[:space:]')"
+          if ! ACTUAL_SHA="$(printf '%s\n' "$CERT_OUTPUT" | bash scripts/apk-signer-digest.sh)"; then
+            echo "::error::Failed to extract a full signer SHA-256 digest from the store APK."
+            printf '%s\n' "$CERT_OUTPUT"
+            exit 1
+          fi
           EXPECTED_SHA="$(printf '%s' "${CERT_SHA256:-}" | tr '[:upper:]' '[:lower:]' | tr -d ':[:space:]')"
           echo "store APK signer: ${ACTUAL_SHA:-unknown}"
           # Same rule as the release APKs: v2 is required by the platform, v3 keeps key rotation possible.
