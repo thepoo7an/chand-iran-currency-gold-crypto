@@ -15,7 +15,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -29,10 +28,8 @@ import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import ir.thepoo7an.chand.data.PortfolioHistoryCalculator
 import ir.thepoo7an.chand.data.PortfolioHistoryPoint
@@ -41,6 +38,7 @@ import ir.thepoo7an.chand.ui.strings.NumberFormatters
 import ir.thepoo7an.chand.ui.strings.UpgradeFeatureStrings
 import ir.thepoo7an.chand.ui.theme.LocalMarketColors
 import ir.thepoo7an.chand.ui.theme.resolvePriceTrend
+import ir.thepoo7an.chand.ui.components.NumberDirection
 import kotlin.math.max
 
 @Composable
@@ -174,7 +172,7 @@ internal fun PortfolioHistoryCard(
                     )
                 }
                 Column(horizontalAlignment = Alignment.End) {
-                    CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+                    NumberDirection(usePersianDigits) {
                         Text(
                             text = if (hideBalances) "••••••"
                             else NumberFormatters.formatDeltaWithArrow(deltaToman, deltaPct, usePersianDigits),
@@ -185,7 +183,7 @@ internal fun PortfolioHistoryCard(
                         )
                     }
                     if (activePoint != null) {
-                        CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+                        NumberDirection(usePersianDigits) {
                             val unit = if (isFa) "تومان" else "TMN"
                             val formattedVal = if (hideBalances) "••••••"
                             else "${NumberFormatters.formatToman(activePoint.totalToman, usePersianDigits)} $unit"

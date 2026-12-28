@@ -46,6 +46,7 @@ import ir.thepoo7an.chand.ui.strings.NumberFormatters
 import ir.thepoo7an.chand.ui.strings.ShareCardStrings
 import ir.thepoo7an.chand.ui.strings.SpreadStrings
 import ir.thepoo7an.chand.ui.theme.LocalMarketColors
+import ir.thepoo7an.chand.ui.components.NumberDirection
 
 @Composable
 internal fun AssetDetailHeader(
@@ -303,7 +304,7 @@ internal fun SpreadSection(
                     color = MaterialTheme.colorScheme.onSurface
                 )
                 spread.latest?.let { latest ->
-                    CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+                    NumberDirection(usePersianDigits) {
                         Text(
                             text = NumberFormatters.formatPercent(latest.spreadPercent, usePersianDigits),
                             style = MaterialTheme.typography.labelLarge,

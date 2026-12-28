@@ -24,19 +24,16 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
-import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import ir.thepoo7an.chand.model.AssetCategory
@@ -53,6 +50,7 @@ import ir.thepoo7an.chand.ui.strings.NumberFormatters
 import ir.thepoo7an.chand.ui.strings.ProviderLabels
 import ir.thepoo7an.chand.ui.theme.LocalMarketColors
 import ir.thepoo7an.chand.ui.theme.resolvePriceTrend
+import ir.thepoo7an.chand.ui.components.NumberDirection
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
@@ -216,7 +214,7 @@ internal fun ChandBentoCard(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         if (deltaLabel != null) {
-                            CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+                            NumberDirection(usePersianDigits) {
                                 Surface(
                                     shape = RoundedCornerShape(7.dp),
                                     color = trendBg,
@@ -273,7 +271,7 @@ internal fun ChandBentoCard(
                                 )
                             }
                         } else if (asset.category == AssetCategory.CRYPTO && asset.priceUsd != null) {
-                            CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+                            NumberDirection(usePersianDigits) {
                                 Text(
                                     text = NumberFormatters.formatUsd(asset.priceUsd, usePersianDigits),
                                     style = MaterialTheme.typography.labelSmall,
@@ -283,7 +281,7 @@ internal fun ChandBentoCard(
                         }
                     }
 
-                    CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+                    NumberDirection(usePersianDigits) {
                         Row(
                             verticalAlignment = Alignment.Bottom,
                             horizontalArrangement = Arrangement.spacedBy(4.dp)

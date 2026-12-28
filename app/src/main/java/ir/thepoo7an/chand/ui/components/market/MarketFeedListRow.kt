@@ -22,18 +22,15 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
-import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import ir.thepoo7an.chand.model.AssetCategory
 import ir.thepoo7an.chand.model.DataFreshness
@@ -49,6 +46,7 @@ import ir.thepoo7an.chand.ui.strings.NumberFormatters
 import ir.thepoo7an.chand.ui.strings.ProviderLabels
 import ir.thepoo7an.chand.ui.theme.LocalMarketColors
 import ir.thepoo7an.chand.ui.theme.resolvePriceTrend
+import ir.thepoo7an.chand.ui.components.NumberDirection
 
 @Composable
 internal fun MarketAssetListRow(
@@ -152,7 +150,7 @@ internal fun MarketAssetListRow(
                             )
                         }
                     } else if (asset.category == AssetCategory.CRYPTO && asset.priceUsd != null) {
-                        CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+                        NumberDirection(usePersianDigits) {
                             Text(
                                 text = NumberFormatters.formatUsd(asset.priceUsd, usePersianDigits),
                                 style = MaterialTheme.typography.labelSmall,
@@ -284,7 +282,7 @@ internal fun MarketAssetListRow(
                     .padding(horizontal = 6.dp, vertical = 2.dp)
                     .testTag("asset_price_${asset.id}")
             ) {
-                CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+                NumberDirection(usePersianDigits) {
                     Row(
                         verticalAlignment = Alignment.Bottom,
                         horizontalArrangement = Arrangement.spacedBy(4.dp)
@@ -318,7 +316,7 @@ internal fun MarketAssetListRow(
                         color = trendBg,
                         modifier = Modifier.testTag("delta_chip_${asset.id}")
                     ) {
-                        CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+                        NumberDirection(usePersianDigits) {
                             Text(
                                 text = rowDeltaLabel,
                                 style = MaterialTheme.typography.labelSmall,

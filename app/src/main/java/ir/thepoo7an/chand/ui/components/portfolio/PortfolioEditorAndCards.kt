@@ -66,6 +66,7 @@ import ir.thepoo7an.chand.ui.strings.NumberFormatters
 import ir.thepoo7an.chand.ui.strings.PortfolioStrings
 import ir.thepoo7an.chand.ui.theme.LocalMarketColors
 import ir.thepoo7an.chand.ui.theme.resolvePriceTrend
+import ir.thepoo7an.chand.ui.components.NumberDirection
 import java.util.Locale
 
 @Composable
@@ -129,7 +130,7 @@ internal fun PortfolioSummaryCard(
             }
 
             Row(verticalAlignment = Alignment.Bottom) {
-                CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+                NumberDirection(usePersianDigits) {
                     Text(
                         text = if (hideBalances) maskText else NumberFormatters.formatToman(summary.totalToman, usePersianDigits),
                         style = MaterialTheme.typography.headlineLarge,
@@ -229,7 +230,7 @@ internal fun PortfolioSummaryCard(
                             fontWeight = FontWeight.SemiBold,
                             color = MaterialTheme.colorScheme.onSurface
                         )
-                        CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+                        NumberDirection(usePersianDigits) {
                             val deltaStr = if (hideBalances) {
                                 maskText
                             } else {
@@ -293,7 +294,7 @@ internal fun PortfolioAllocationCard(
                             style = MaterialTheme.typography.labelMedium,
                             color = MaterialTheme.colorScheme.onSurface
                         )
-                        CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+                        NumberDirection(usePersianDigits) {
                             val pct = String.format(Locale.US, "%.1f%%", item.sharePercent)
                             Text(
                                 text = NumberFormatters.applyDigits(pct, usePersianDigits),
@@ -394,7 +395,7 @@ internal fun PortfolioHoldingCard(
                 }
                 Column(horizontalAlignment = Alignment.End) {
                     if (item.isPriced) {
-                        CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+                        NumberDirection(usePersianDigits) {
                             Text(
                                 text = "${NumberFormatters.formatToman(item.totalValueToman, usePersianDigits)} ${strings.tomanUnit}",
                                 style = MaterialTheme.typography.titleSmall,
@@ -403,7 +404,7 @@ internal fun PortfolioHoldingCard(
                             )
                         }
                         item.totalValueUsd?.let { usd ->
-                            CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+                            NumberDirection(usePersianDigits) {
                                 Text(
                                     text = "${pStrings.approxUsdPrefix} ${NumberFormatters.formatUsd(usd, usePersianDigits)}",
                                     style = MaterialTheme.typography.labelSmall,
@@ -428,7 +429,7 @@ internal fun PortfolioHoldingCard(
             ) {
                 if (item.isPriced) {
                     Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                        CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+                        NumberDirection(usePersianDigits) {
                             Text(
                                 text = "${pStrings.unitPricePrefix} ${NumberFormatters.formatToman(item.unitPriceToman, usePersianDigits)}",
                                 style = MaterialTheme.typography.labelSmall,
@@ -441,7 +442,7 @@ internal fun PortfolioHoldingCard(
                         if (pnl != null && pnlPct != null && avgBuy != null) {
                             val uStrings = ir.thepoo7an.chand.ui.strings.UpgradeFeatureStrings.forLanguage(isFa)
                             val itemTrend = resolvePriceTrend(pnl, pnlPct, hasChangeData = true)
-                            CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+                            NumberDirection(usePersianDigits) {
                                 Text(
                                     text = "${uStrings.boughtAtPrefix} ${NumberFormatters.formatToman(avgBuy, usePersianDigits)} · ${NumberFormatters.formatDeltaWithArrow(pnl, pnlPct, usePersianDigits)}",
                                     style = MaterialTheme.typography.labelSmall,

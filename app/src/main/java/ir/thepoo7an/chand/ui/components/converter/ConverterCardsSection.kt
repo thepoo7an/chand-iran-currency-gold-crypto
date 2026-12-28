@@ -61,6 +61,7 @@ import ir.thepoo7an.chand.ui.strings.NumberFormatters
 import ir.thepoo7an.chand.ui.strings.UpgradeFeatureStrings
 import ir.thepoo7an.chand.ui.theme.LocalMarketColors
 import ir.thepoo7an.chand.ui.viewmodel.MarketViewModel
+import ir.thepoo7an.chand.ui.components.NumberDirection
 import kotlinx.coroutines.delay
 
 internal enum class PickerTarget { FROM, TO }
@@ -286,7 +287,7 @@ internal fun ConverterCardsColumn(
                                 style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
-                            CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+                            NumberDirection(prefs.usePersianDigits) {
                                 Text(
                                     text = NumberFormatters.formatConverterAmount(eqVal, prefs.usePersianDigits),
                                     style = MaterialTheme.typography.labelLarge.copy(
