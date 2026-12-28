@@ -3,6 +3,7 @@ package ir.thepoo7an.chand
 import ir.thepoo7an.chand.data.GoldKarat
 import ir.thepoo7an.chand.data.GoldPurchaseCalculator
 import ir.thepoo7an.chand.data.GoldPurchaseInput
+import ir.thepoo7an.chand.ui.strings.GoldCalculatorStrings
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
@@ -96,5 +97,17 @@ class GoldPurchaseCalculatorTest {
         assertNull(GoldPurchaseCalculator.parseDecimalInput("abc"))
         assertNull(GoldPurchaseCalculator.parseDecimalInput("1.2.3"))
         assertNull(GoldPurchaseCalculator.parseDecimalInput("-5"))
+    }
+
+    @Test
+    fun `Persian strings use Persian digits only`() {
+        val fa = GoldCalculatorStrings.FA
+        val visible = listOf(
+            fa.enterWeight, fa.noPrice, fa.invalidPercent, fa.staleBasis,
+            fa.karat18, fa.karat24, fa.disclaimer, fa.perGramLabel
+        )
+        visible.forEach { text ->
+            assertEquals("no Latin digit in: $text", false, text.any { it in '0'..'9' })
+        }
     }
 }

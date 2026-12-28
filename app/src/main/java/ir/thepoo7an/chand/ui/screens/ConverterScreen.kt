@@ -34,6 +34,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -81,7 +82,7 @@ fun ConverterScreen(
     val isFa = prefs.language == AppLanguage.FA
     var pickerTarget by remember { mutableStateOf<PickerTarget?>(null) }
     var swapSpins by remember { mutableIntStateOf(0) }
-    var showGoldCalculator by remember { mutableStateOf(false) }
+    var showGoldCalculator by rememberSaveable { mutableStateOf(false) }
     val goldCalculatorStrings = GoldCalculatorStrings.forLanguage(isFa)
     val swapRotation by animateFloatAsState(
         targetValue = swapSpins * 180f,
@@ -120,14 +121,13 @@ fun ConverterScreen(
         0.0
     }
 
-    if (showGoldCalculator) {
-        GoldPurchaseCalculatorSheet(
-            assets = assets,
-            isFa = isFa,
-            usePersianDigits = prefs.usePersianDigits,
-            onDismiss = { showGoldCalculator = false }
-        )
-    }
+    GoldPurchaseCalculatorSheet(
+        assets = assets,
+        isFa = isFa,
+        usePersianDigits = prefs.usePersianDigits,
+        visible = showGoldCalculator,
+        onDismiss = { showGoldCalculator = false }
+    )
 
     BoxWithConstraints(
         modifier = modifier
