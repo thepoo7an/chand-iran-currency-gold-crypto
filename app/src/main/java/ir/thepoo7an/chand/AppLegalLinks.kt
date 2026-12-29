@@ -18,6 +18,13 @@ object AppLegalLinks {
     fun privacyPolicyFile(language: AppLanguage): String =
         if (language == AppLanguage.FA) "PRIVACY.md" else "PRIVACY.en.md"
 
+    /** Browser URL of the repository home page; the same slug rules as [privacyPolicyUrl]. */
+    fun repositoryUrl(repoSlug: String): String {
+        val candidate = repoSlug.trim()
+        val slug = if (REPO_SLUG_PATTERN.matches(candidate)) candidate else DEFAULT_REPOSITORY_SLUG
+        return "https://github.com/$slug"
+    }
+
     /**
      * Browser URL of the policy. A blank or malformed [repoSlug] falls back to the canonical
      * repository, and a valid fork slug gets a link to *its own* policy rather than to ours.

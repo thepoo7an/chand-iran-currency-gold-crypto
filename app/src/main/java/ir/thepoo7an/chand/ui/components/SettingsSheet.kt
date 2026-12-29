@@ -101,6 +101,8 @@ fun SettingsSheet(
     // Opens the privacy policy that ships with the source. Defaulted to a no-op only so previews and
     // older call sites keep compiling; ChandApp always passes the real browser intent.
     onOpenPrivacyPolicy: () -> Unit = {},
+    // Opens the public repository page. Defaulted to a no-op for previews and older call sites.
+    onOpenRepository: () -> Unit = {},
     /** Text of the last crash stored on this device, or `null` when the app never crashed here. */
     crashReportText: String? = null,
     onCopyCrashReport: (String) -> Unit = {},
@@ -248,6 +250,7 @@ fun SettingsSheet(
             SettingsAboutSection(
                 strings = PrivacyStrings.forLanguage(isFa),
                 onOpenPrivacyPolicy = onOpenPrivacyPolicy,
+                onOpenRepository = onOpenRepository,
                 showSupportCard = prefs.showSupportCard,
                 supportCardToggleLabel = strings.supportCardToggleLabel,
                 onSetShowSupportCard = onSetShowSupportCard

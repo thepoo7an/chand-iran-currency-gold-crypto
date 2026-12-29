@@ -196,7 +196,12 @@ data class PrivacyStrings(
         "No ads, no trackers.",
     /** Content description / action label of the row that opens the policy in a browser. */
     val policyOpen: String = "Open the privacy policy in your browser",
-    val openFailed: String = "No browser found to open the privacy policy"
+    val openFailed: String = "No browser found to open the privacy policy",
+    val repoTitle: String = "Source code",
+    val repoSubtitle: String = "Source, releases and changelog on GitHub.",
+    /** Content description / action label of the row that opens the repository in a browser. */
+    val repoOpen: String = "Open the repository in your browser",
+    val repoOpenFailed: String = "No browser found to open the repository"
 ) {
     companion object {
         val EN = PrivacyStrings()
@@ -206,7 +211,11 @@ data class PrivacyStrings(
             policySubtitle = "چه چیزی روی گوشی می‌ماند، چه چیزی خارج می‌شود و چطور همه را پاک کنید. " +
                 "بدون تبلیغ، بدون ردیاب.",
             policyOpen = "باز کردن سیاست حریم خصوصی در مرورگر",
-            openFailed = "مرورگری برای باز کردن سیاست حریم خصوصی پیدا نشد"
+            openFailed = "مرورگری برای باز کردن سیاست حریم خصوصی پیدا نشد",
+            repoTitle = "کد منبع پروژه",
+            repoSubtitle = "کد، ریلیزها و چنج‌لاگ در گیت‌هاب.",
+            repoOpen = "باز کردن مخزن پروژه در مرورگر",
+            repoOpenFailed = "مرورگری برای باز کردن مخزن پیدا نشد"
         )
 
         fun forLanguage(isFa: Boolean): PrivacyStrings = if (isFa) FA else EN

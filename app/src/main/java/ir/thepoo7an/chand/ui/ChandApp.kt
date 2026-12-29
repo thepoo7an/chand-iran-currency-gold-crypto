@@ -768,6 +768,19 @@ fun ChandApp(
                         ).show()
                     }
                 },
+                onOpenRepository = {
+                    val url = AppLegalLinks.repositoryUrl(prefs.githubRepoSlug)
+                    val opened = runCatching {
+                        context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
+                    }.isSuccess
+                    if (!opened) {
+                        Toast.makeText(
+                            context,
+                            PrivacyStrings.forLanguage(prefs.language == AppLanguage.FA).repoOpenFailed,
+                            Toast.LENGTH_SHORT
+                        ).show()
+                    }
+                },
                 crashReportText = crashReportText,
                 onCopyCrashReport = { text ->
                     // Copy, not share and not upload: the user decides where the text goes, and the app
