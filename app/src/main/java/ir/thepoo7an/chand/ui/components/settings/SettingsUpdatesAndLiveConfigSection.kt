@@ -2,6 +2,7 @@ package ir.thepoo7an.chand.ui.components.settings
 
 import android.content.Intent
 import android.net.Uri
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -49,8 +50,10 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import ir.thepoo7an.chand.ui.components.NumberDirection
 import ir.thepoo7an.chand.BuildConfig
 import ir.thepoo7an.chand.DistributionChannel
 import ir.thepoo7an.chand.model.AppLanguage
@@ -92,40 +95,23 @@ internal fun SettingsUpdatesAndLiveConfigSection(
     val context = LocalContext.current
     val marketColors = LocalMarketColors.current
     val isFa = prefs.language == AppLanguage.FA
+    val groupStrings = SettingsGroupStrings.forLanguage(isFa)
     var repoInput by remember(prefs.githubRepoSlug) { mutableStateOf(prefs.githubRepoSlug) }
     var liveUrlInput by remember(prefs.liveConfigUrl) { mutableStateOf(prefs.liveConfigUrl) }
+    var liveConfigExpanded by remember(liveConfig.isBuiltInDefault, liveConfigSyncState) {
+        mutableStateOf(!liveConfig.isBuiltInDefault || liveConfigSyncState != RemoteConfigUiState.Idle)
+    }
 
-    // Online Live Patch & Rules Section
-    SettingsLiveConfigCardSection(
-        prefs = prefs,
-        strings = strings,
-        liveConfig = liveConfig,
-        liveConfigSyncState = liveConfigSyncState,
-        liveUrlInput = liveUrlInput,
-        onLiveUrlChange = { liveUrlInput = it },
-        onSetLiveConfigUrl = onSetLiveConfigUrl,
-        onSyncLiveConfig = { onSyncLiveConfig(liveUrlInput, repoInput) },
-        onResetLiveConfig = onResetLiveConfig
-    )
-
-    // App Updates Section
+    // App Updates & optional Live Rules Section (Updates prioritized first)
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        Text(
-            text = strings.updateSection,
-            style = MaterialTheme.typography.labelLarge,
-            color = MaterialTheme.colorScheme.onSurfaceVariant
+        SettingsSectionHeader(
+            icon = Icons.Outlined.SystemUpdate,
+            title = groupStrings.updatesGroupTitle
         )
 
-        Surface(
-            shape = RoundedCornerShape(18.dp),
-            color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
-            border = BorderStroke(1.dp, marketColors.hairline),
-            modifier = Modifier.fillMaxWidth()
-        ) {
+        SettingsCardGroup {
             Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(14.dp),
+                modifier = Modifier.fillMaxWidth(),
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 Row(
@@ -134,26 +120,24 @@ internal fun SettingsUpdatesAndLiveConfigSection(
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {
                     Row(
+                        modifier = Modifier.weight(1f),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        Icon(
-                            imageVector = Icons.Outlined.SystemUpdate,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.primary
-                        )
                         Column {
                             Text(
                                 text = strings.currentVersionLabel,
                                 style = MaterialTheme.typography.labelMedium,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
-                            Text(
-                                text = "v${BuildConfig.VERSION_NAME} (Build ${BuildConfig.VERSION_CODE})",
-                                style = MaterialTheme.typography.titleSmall,
-                                fontWeight = FontWeight.Bold,
-                                color = MaterialTheme.colorScheme.onSurface
-                            )
+                            NumberDirection(prefs.usePersianDigits) {
+                                Text(
+                                    text = "v${NumberFormatters.applyDigits(BuildConfig.VERSION_NAME, prefs.usePersianDigits)} (${NumberFormatters.applyDigits(BuildConfig.VERSION_CODE.toString(), prefs.usePersianDigits)})",
+                                    style = MaterialTheme.typography.titleSmall,
+                                    fontWeight = FontWeight.Bold,
+                                    color = MaterialTheme.colorScheme.onSurface
+                                )
+                            }
                         }
                     }
                     if (DistributionChannel.selfUpdateEnabled) {
@@ -161,7 +145,9 @@ internal fun SettingsUpdatesAndLiveConfigSection(
                             onClick = { onCheckForUpdates(repoInput) },
                             enabled = updateState !is AppUpdateState.Checking,
                             contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
-                            modifier = Modifier.testTag("check_updates_button")
+                            modifier = Modifier
+                                .minimumInteractiveComponentSize()
+                                .testTag("check_updates_button")
                         ) {
                             if (updateState is AppUpdateState.Checking) {
                                 CircularProgressIndicator(
@@ -310,7 +296,10 @@ internal fun SettingsUpdatesAndLiveConfigSection(
                                         fontWeight = FontWeight.SemiBold,
                                         color = MaterialTheme.colorScheme.primary
                                     )
-                                    TextButton(onClick = onCancelUpdateDownload) {
+                                    TextButton(
+                                        onClick = onCancelUpdateDownload,
+                                        modifier = Modifier.minimumInteractiveComponentSize()
+                                    ) {
                                         Text(strings.cancelDownloadButton, fontSize = 12.sp)
                                     }
                                 }
@@ -391,14 +380,20 @@ internal fun SettingsUpdatesAndLiveConfigSection(
                                                 else -> strings.openInBrowserFallback
                                             },
                                             fontSize = 12.sp,
-                                            maxLines = 1
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
                                         )
                                     }
                                     OutlinedButton(
                                         onClick = onOpenUpdateCatalog,
                                         modifier = Modifier.minimumInteractiveComponentSize()
                                     ) {
-                                        Text(strings.updateCatalogTitle, fontSize = 12.sp, maxLines = 1)
+                                        Text(
+                                            text = strings.updateCatalogTitle,
+                                            fontSize = 12.sp,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
                                     }
                                 }
                             }
@@ -437,6 +432,36 @@ internal fun SettingsUpdatesAndLiveConfigSection(
                         AppUpdateState.Idle, AppUpdateState.Checking -> Unit
                     }
                 }
+            }
+
+            SettingsDivider()
+
+            SettingsCollapsibleHeader(
+                icon = Icons.Outlined.CloudSync,
+                title = strings.liveConfigSection,
+                subtitle = if (liveConfig.isBuiltInDefault) {
+                    groupStrings.liveConfigExpandHint
+                } else {
+                    "${strings.liveConfigVersionPrefix}${NumberFormatters.applyDigits(liveConfig.configVersion.toString(), prefs.usePersianDigits)}"
+                },
+                expanded = liveConfigExpanded,
+                onToggle = { liveConfigExpanded = !liveConfigExpanded },
+                testTag = "live_config_expand_toggle"
+            )
+
+            AnimatedVisibility(visible = liveConfigExpanded) {
+                SettingsLiveConfigCardSection(
+                    prefs = prefs,
+                    strings = strings,
+                    liveConfig = liveConfig,
+                    liveConfigSyncState = liveConfigSyncState,
+                    liveUrlInput = liveUrlInput,
+                    onLiveUrlChange = { liveUrlInput = it },
+                    onSetLiveConfigUrl = onSetLiveConfigUrl,
+                    onSyncLiveConfig = { onSyncLiveConfig(liveUrlInput, repoInput) },
+                    onResetLiveConfig = onResetLiveConfig,
+                    embedded = true
+                )
             }
         }
     }

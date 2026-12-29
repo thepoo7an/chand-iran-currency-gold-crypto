@@ -195,7 +195,8 @@ data class PrivacyStrings(
     val policySubtitle: String = "What stays on your device, what leaves it, and how to delete all of it. " +
         "No ads, no trackers.",
     /** Content description / action label of the row that opens the policy in a browser. */
-    val policyOpen: String = "Open the privacy policy in your browser"
+    val policyOpen: String = "Open the privacy policy in your browser",
+    val openFailed: String = "No browser found to open the privacy policy"
 ) {
     companion object {
         val EN = PrivacyStrings()
@@ -204,7 +205,8 @@ data class PrivacyStrings(
             policyTitle = "سیاست حریم خصوصی",
             policySubtitle = "چه چیزی روی گوشی می‌ماند، چه چیزی خارج می‌شود و چطور همه را پاک کنید. " +
                 "بدون تبلیغ، بدون ردیاب.",
-            policyOpen = "باز کردن سیاست حریم خصوصی در مرورگر"
+            policyOpen = "باز کردن سیاست حریم خصوصی در مرورگر",
+            openFailed = "مرورگری برای باز کردن سیاست حریم خصوصی پیدا نشد"
         )
 
         fun forLanguage(isFa: Boolean): PrivacyStrings = if (isFa) FA else EN
@@ -221,7 +223,9 @@ data class CrashReportStrings(
         "the bug.",
     val copyAction: String = "Copy crash text",
     val clearAction: String = "Delete",
-    val copied: String = "Crash text copied"
+    val copied: String = "Crash text copied",
+    val showPreviewAction: String = "View text",
+    val hidePreviewAction: String = "Hide text"
 ) {
     companion object {
         val EN = CrashReportStrings()
@@ -231,7 +235,9 @@ data class CrashReportStrings(
                 "متنش را کپی کنید.",
             copyAction = "کپی متن خطا",
             clearAction = "پاک کردن",
-            copied = "متن خطا کپی شد"
+            copied = "متن خطا کپی شد",
+            showPreviewAction = "مشاهده متن",
+            hidePreviewAction = "بستن متن"
         )
 
         fun forLanguage(isFa: Boolean): CrashReportStrings = if (isFa) FA else EN

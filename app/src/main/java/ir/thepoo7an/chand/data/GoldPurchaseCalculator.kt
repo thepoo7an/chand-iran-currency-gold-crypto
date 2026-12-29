@@ -40,6 +40,9 @@ object GoldPurchaseCalculator {
     /** Upper bound for the weight, so a fat-fingered entry is rejected instead of rendered. */
     const val MAX_WEIGHT_GRAMS: Double = 100_000.0
 
+    /** Upper bound for wage per gram, preventing Double overflow on extreme input. */
+    const val MAX_WAGE_PER_GRAM_TOMAN: Double = 1_000_000_000_000.0
+
     fun calculate(
         input: GoldPurchaseInput,
         gram18Toman: Double?,
@@ -55,19 +58,26 @@ object GoldPurchaseCalculator {
         val wage = input.weightGrams * input.wagePerGramToman
         val profit = (goldValue + wage) * input.profitPercent / 100.0
         val tax = (wage + profit) * input.taxPercent / 100.0
+        val total = goldValue + wage + profit + tax
+        if (!goldValue.isFinite() || !wage.isFinite() || !profit.isFinite() ||
+            !tax.isFinite() || !total.isFinite()
+        ) {
+            return null
+        }
         return GoldPurchaseQuote(
             goldValueToman = goldValue,
             wageToman = wage,
             profitToman = profit,
             taxToman = tax,
-            totalToman = goldValue + wage + profit + tax
+            totalToman = total
         )
     }
 
     private fun isValid(input: GoldPurchaseInput): Boolean {
         val weightOk = input.weightGrams.isFinite() &&
             input.weightGrams > 0.0 && input.weightGrams <= MAX_WEIGHT_GRAMS
-        val wageOk = input.wagePerGramToman.isFinite() && input.wagePerGramToman >= 0.0
+        val wageOk = input.wagePerGramToman.isFinite() &&
+            input.wagePerGramToman >= 0.0 && input.wagePerGramToman <= MAX_WAGE_PER_GRAM_TOMAN
         val profitOk = input.profitPercent.isFinite() && input.profitPercent >= 0.0 &&
             input.profitPercent <= 100.0
         val taxOk = input.taxPercent.isFinite() && input.taxPercent >= 0.0 && input.taxPercent <= 100.0

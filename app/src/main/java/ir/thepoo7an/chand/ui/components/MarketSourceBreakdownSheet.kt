@@ -48,6 +48,7 @@ import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
@@ -56,10 +57,10 @@ import ir.thepoo7an.chand.model.AppPreferences
 import ir.thepoo7an.chand.model.DataFreshness
 import ir.thepoo7an.chand.model.MarketAsset
 import ir.thepoo7an.chand.network.ProviderHealthRecord
+import ir.thepoo7an.chand.ui.components.settings.SettingsGroupStrings
 import ir.thepoo7an.chand.ui.strings.ChandStrings
 import ir.thepoo7an.chand.ui.strings.NumberFormatters
 import ir.thepoo7an.chand.ui.theme.LocalMarketColors
-import ir.thepoo7an.chand.ui.components.NumberDirection
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -178,7 +179,9 @@ internal fun MarketSourceBreakdownContent(
                 ) {
                     Icon(
                         imageVector = Icons.Outlined.Close,
-                        contentDescription = strings.laterButton,
+                        contentDescription = SettingsGroupStrings.forLanguage(
+                            LocalLayoutDirection.current == LayoutDirection.Rtl
+                        ).closeAction,
                         tint = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
@@ -289,13 +292,14 @@ internal fun MarketSourceBreakdownContent(
 
                     Row(
                         modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        verticalAlignment = Alignment.Top
                     ) {
                         Text(
                             text = strings.sourceLabel,
                             style = MaterialTheme.typography.labelMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.weight(0.85f, fill = false)
                         )
                         CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
                             Text(
@@ -303,32 +307,38 @@ internal fun MarketSourceBreakdownContent(
                                 style = MaterialTheme.typography.labelMedium,
                                 fontWeight = FontWeight.SemiBold,
                                 color = MaterialTheme.colorScheme.onSurface,
+                                textAlign = TextAlign.End,
                                 maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1.15f)
                             )
                         }
                     }
 
                     Row(
                         modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        verticalAlignment = Alignment.Top
                     ) {
                         Text(
                             text = strings.lastSuccessfulUpdateLabel,
                             style = MaterialTheme.typography.labelMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.weight(0.85f, fill = false)
                         )
                         CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
                             Text(
                                 text = model.lastSuccessfulUpdateText,
                                 style = MaterialTheme.typography.labelMedium,
+                                textAlign = TextAlign.End,
                                 color = if (model.hasLastSuccessfulUpdate) {
                                     MaterialTheme.colorScheme.onSurface
                                 } else {
                                     MaterialTheme.colorScheme.onSurfaceVariant
                                 },
-                                modifier = Modifier.testTag("source_breakdown_last_updated")
+                                modifier = Modifier
+                                    .weight(1.15f)
+                                    .testTag("source_breakdown_last_updated")
                             )
                         }
                     }
@@ -339,20 +349,24 @@ internal fun MarketSourceBreakdownContent(
                     model.servedFromCacheAtText?.let { servedAt ->
                         Row(
                             modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                            verticalAlignment = Alignment.Top
                         ) {
                             Text(
                                 text = strings.sourceServedFromSnapshotLabel,
                                 style = MaterialTheme.typography.labelMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.weight(0.85f, fill = false)
                             )
                             CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
                                 Text(
                                     text = servedAt,
                                     style = MaterialTheme.typography.labelMedium,
+                                    textAlign = TextAlign.End,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    modifier = Modifier.testTag("source_breakdown_served_from_cache")
+                                    modifier = Modifier
+                                        .weight(1.15f)
+                                        .testTag("source_breakdown_served_from_cache")
                                 )
                             }
                         }
@@ -587,13 +601,14 @@ private fun SourceCandidateBreakdownCard(
             // Row 3: Source Timestamp & Fetch Timestamp
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                verticalAlignment = Alignment.Top
             ) {
                 Text(
                     text = strings.sourceTimestampLabel,
                     style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.weight(0.85f, fill = false)
                 )
                 CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
                     Text(
@@ -602,32 +617,39 @@ private fun SourceCandidateBreakdownCard(
                         text = listOfNotNull(row.timestampText, row.rawSourceTimestampText)
                             .joinToString(" · "),
                         style = MaterialTheme.typography.labelSmall,
+                        textAlign = TextAlign.End,
                         color = if (row.hasValidTimestamp) {
                             MaterialTheme.colorScheme.onSurfaceVariant
                         } else {
                             marketColors.gold
                         },
-                        modifier = Modifier.testTag("source_timestamp_${row.sourceName}")
+                        modifier = Modifier
+                            .weight(1.15f)
+                            .testTag("source_timestamp_${row.sourceName}")
                     )
                 }
             }
             if (row.hasValidFetchedAt) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    verticalAlignment = Alignment.Top
                 ) {
                     Text(
                         text = strings.fetchedAtTimestampLabel,
                         style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.weight(0.85f, fill = false)
                     )
                     CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
                         Text(
                             text = row.fetchedAtText,
                             style = MaterialTheme.typography.labelSmall,
+                            textAlign = TextAlign.End,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.testTag("source_fetched_at_${row.sourceName}")
+                            modifier = Modifier
+                                .weight(1.15f)
+                                .testTag("source_fetched_at_${row.sourceName}")
                         )
                     }
                 }

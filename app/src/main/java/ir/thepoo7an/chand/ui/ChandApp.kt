@@ -45,6 +45,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -92,7 +93,9 @@ import ir.thepoo7an.chand.ui.screens.MarketFeedScreen
 import ir.thepoo7an.chand.ui.screens.PortfolioScreen
 import ir.thepoo7an.chand.ui.strings.MarketBehaviorStrings
 import ir.thepoo7an.chand.ui.strings.PortfolioStrings
+import ir.thepoo7an.chand.ui.strings.PrivacyStrings
 import ir.thepoo7an.chand.ui.strings.ShareCardStrings
+import kotlinx.coroutines.launch
 import ir.thepoo7an.chand.ui.strings.stringsFor
 import ir.thepoo7an.chand.ui.theme.ChandTheme
 import ir.thepoo7an.chand.ui.theme.LocalMarketColors
@@ -520,7 +523,8 @@ fun ChandApp(
                                             onSwapAssets = viewModel::swapConverterAssets,
                                             onPresetClick = viewModel::setConverterPreset,
                                             onKeypadPress = viewModel::onKeypadPress,
-                                            onOpenSettings = { showSettingsSheet = true }
+                                            onOpenSettings = { showSettingsSheet = true },
+                                            onSaveGoldCalcDefaults = viewModel::setGoldCalcDefaults
                                         )
                                     }
                                 }
@@ -698,6 +702,7 @@ fun ChandApp(
             // Read once when the sheet opens, off the main thread: a crash report only changes when the
             // user deletes it here, and that path updates this state directly.
             var crashReportText by remember { mutableStateOf<String?>(null) }
+            val settingsScope = rememberCoroutineScope()
             LaunchedEffect(Unit) {
                 crashReportText = withContext(Dispatchers.IO) { CrashReportStore.read(context) }
             }
@@ -752,11 +757,16 @@ fun ChandApp(
                     // served by the same repository the APK is built from, and a WebView would add a
                     // component that can render arbitrary remote content.
                     val url = AppLegalLinks.privacyPolicyUrl(prefs.githubRepoSlug, prefs.language)
-                    runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) }
-                },
-                onOpenUrl = { url ->
-                    // Same browser-only rule as the privacy policy: no WebView for repository pages.
-                    runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) }
+                    val opened = runCatching {
+                        context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
+                    }.isSuccess
+                    if (!opened) {
+                        Toast.makeText(
+                            context,
+                            PrivacyStrings.forLanguage(prefs.language == AppLanguage.FA).openFailed,
+                            Toast.LENGTH_SHORT
+                        ).show()
+                    }
                 },
                 crashReportText = crashReportText,
                 onCopyCrashReport = { text ->
@@ -773,8 +783,10 @@ fun ChandApp(
                     ).show()
                 },
                 onClearCrashReport = {
-                    CrashReportStore.delete(context)
-                    crashReportText = null
+                    settingsScope.launch {
+                        withContext(Dispatchers.IO) { CrashReportStore.delete(context) }
+                        crashReportText = null
+                    }
                 },
                 onDismiss = { showSettingsSheet = false }
             )

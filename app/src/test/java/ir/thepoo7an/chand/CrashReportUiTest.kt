@@ -93,4 +93,19 @@ class CrashReportUiTest {
         composeRule.waitForIdle()
         assertEquals(1, cleared)
     }
+
+    @Test
+    fun `preview toggle reveals and hides the crash report text`() {
+        val sample = "Nerkhnama crash report\nthread: main\nboom"
+        setSheet(crashReportText = sample)
+
+        composeRule.onNodeWithTag("crash_report_preview_text").assertDoesNotExist()
+        composeRule.onNodeWithTag("crash_report_preview_toggle").performScrollTo().performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("crash_report_preview_text").assertExists()
+
+        composeRule.onNodeWithTag("crash_report_preview_toggle").performScrollTo().performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("crash_report_preview_text").assertDoesNotExist()
+    }
 }

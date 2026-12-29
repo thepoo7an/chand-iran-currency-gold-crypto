@@ -54,30 +54,19 @@ internal fun SettingsLiveConfigCardSection(
     onLiveUrlChange: (String) -> Unit,
     onSetLiveConfigUrl: (String) -> Unit,
     onSyncLiveConfig: () -> Unit,
-    onResetLiveConfig: () -> Unit
+    onResetLiveConfig: () -> Unit,
+    embedded: Boolean = false
 ) {
     val marketColors = LocalMarketColors.current
     val isFa = prefs.language == AppLanguage.FA
 
-    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        Text(
-            text = strings.liveConfigSection,
-            style = MaterialTheme.typography.labelLarge,
-            color = MaterialTheme.colorScheme.onSurfaceVariant
-        )
-
-        Surface(
-            shape = RoundedCornerShape(18.dp),
-            color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
-            border = BorderStroke(1.dp, marketColors.hairline),
-            modifier = Modifier.fillMaxWidth()
+    val innerContent: @Composable () -> Unit = {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .then(if (embedded) Modifier else Modifier.padding(14.dp)),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(14.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,
@@ -256,6 +245,25 @@ internal fun SettingsLiveConfigCardSection(
                         }
                     }
                 }
+            }
+    }
+
+    if (embedded) {
+        innerContent()
+    } else {
+        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Text(
+                text = strings.liveConfigSection,
+                style = MaterialTheme.typography.labelLarge,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            Surface(
+                shape = RoundedCornerShape(20.dp),
+                color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.36f),
+                border = BorderStroke(1.dp, marketColors.hairline),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                innerContent()
             }
         }
     }

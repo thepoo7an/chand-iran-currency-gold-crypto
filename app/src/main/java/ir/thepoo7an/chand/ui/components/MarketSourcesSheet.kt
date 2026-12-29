@@ -1,7 +1,12 @@
 package ir.thepoo7an.chand.ui.components
 
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -14,17 +19,22 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -36,9 +46,11 @@ import ir.thepoo7an.chand.model.AppPreferences
 import ir.thepoo7an.chand.model.MarketAsset
 import ir.thepoo7an.chand.network.ProviderFailureKind
 import ir.thepoo7an.chand.network.ProviderHealthRecord
+import ir.thepoo7an.chand.ui.components.settings.SettingsGroupStrings
 import ir.thepoo7an.chand.ui.strings.ChandStrings
 import ir.thepoo7an.chand.ui.strings.NumberFormatters
 import ir.thepoo7an.chand.ui.strings.ProviderLabels
+import ir.thepoo7an.chand.ui.theme.LocalMarketColors
 
 /**
  * One provider that contributed to the feed.
@@ -215,11 +227,13 @@ fun MarketSourcesSheet(
             nowMillis = System.currentTimeMillis(),
             isFa = isFa,
             usePersianDigits = prefs.usePersianDigits,
-            strings = strings
+            strings = strings,
+            onDismiss = onDismiss
         )
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun MarketSourcesContent(
     groups: List<ProviderSourceGroup>,
@@ -228,8 +242,11 @@ internal fun MarketSourcesContent(
     strings: ChandStrings,
     outages: List<ProviderOutage>,
     nowMillis: Long,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    onDismiss: (() -> Unit)? = null
 ) {
+    val marketColors = LocalMarketColors.current
+    val groupStrings = SettingsGroupStrings.forLanguage(isFa)
     val textAlign = if (isFa) TextAlign.End else TextAlign.Start
     val fetchedAt = remember(groups, usePersianDigits) {
         groups.associate { group ->
@@ -251,13 +268,28 @@ internal fun MarketSourcesContent(
                 .fillMaxWidth()
                 .padding(horizontal = 20.dp)
         ) {
-            Icon(imageVector = Icons.Outlined.Info, contentDescription = null)
+            Box(
+                modifier = Modifier
+                    .size(36.dp)
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.12f)),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = Icons.Outlined.Info,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.size(20.dp)
+                )
+            }
             Column(modifier = Modifier.weight(1f)) {
                 Text(
                     text = strings.sourcesSheetTitle,
                     style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.SemiBold,
+                    fontWeight = FontWeight.Bold,
                     textAlign = textAlign,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
                     modifier = Modifier
                         .fillMaxWidth()
                         .testTag("sources_sheet_title")
@@ -269,6 +301,68 @@ internal fun MarketSourcesContent(
                     textAlign = textAlign,
                     modifier = Modifier.fillMaxWidth()
                 )
+            }
+            if (onDismiss != null) {
+                IconButton(
+                    onClick = onDismiss,
+                    modifier = Modifier
+                        .minimumInteractiveComponentSize()
+                        .testTag("sources_sheet_close_button")
+                ) {
+                    Icon(
+                        imageVector = Icons.Outlined.Close,
+                        contentDescription = groupStrings.closeAction,
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(22.dp)
+                    )
+                }
+            }
+        }
+
+        if (groups.isNotEmpty() || outages.isNotEmpty()) {
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 20.dp, vertical = 6.dp)
+            ) {
+                if (groups.isNotEmpty()) {
+                    val countText = NumberFormatters.applyDigits(groups.size.toString(), usePersianDigits)
+                    Surface(
+                        shape = RoundedCornerShape(99.dp),
+                        color = marketColors.gainContainer.copy(alpha = 0.55f),
+                        border = BorderStroke(1.dp, marketColors.gain.copy(alpha = 0.35f))
+                    ) {
+                        NumberDirection(usePersianDigits) {
+                            Text(
+                                text = "${strings.sourcesLabel}: $countText",
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.SemiBold,
+                                color = marketColors.gain,
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                            )
+                        }
+                    }
+                }
+                if (outages.isNotEmpty()) {
+                    val outCount = NumberFormatters.applyDigits(outages.size.toString(), usePersianDigits)
+                    Surface(
+                        shape = RoundedCornerShape(99.dp),
+                        color = MaterialTheme.colorScheme.error.copy(alpha = 0.12f),
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.error.copy(alpha = 0.32f))
+                    ) {
+                        NumberDirection(usePersianDigits) {
+                            Text(
+                                text = "${strings.outage.title}: $outCount",
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.SemiBold,
+                                color = MaterialTheme.colorScheme.error,
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                            )
+                        }
+                    }
+                }
             }
         }
 
@@ -299,44 +393,55 @@ internal fun MarketSourcesContent(
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             items(groups, key = { it.key }) { group ->
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                Surface(
+                    shape = RoundedCornerShape(16.dp),
+                    color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.36f),
+                    border = BorderStroke(1.dp, marketColors.hairline),
                     modifier = Modifier
                         .fillMaxWidth()
                         .testTag("provider_row_${group.key}")
                 ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            // Short deterministic label: never truncated, in either language.
-                            text = group.label,
-                            style = MaterialTheme.typography.bodyLarge,
-                            fontWeight = FontWeight.SemiBold,
-                            textAlign = textAlign,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .testTag("provider_label_${group.key}")
-                        )
-                        Text(
-                            text = "${strings.sourcesAssetsLabel}: ${group.assetsLabel}",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            textAlign = textAlign,
-                            maxLines = 2,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.fillMaxWidth()
-                        )
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 14.dp, vertical = 12.dp)
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                // Short deterministic label: never truncated, in either language.
+                                text = group.label,
+                                style = MaterialTheme.typography.bodyLarge,
+                                fontWeight = FontWeight.SemiBold,
+                                textAlign = textAlign,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .testTag("provider_label_${group.key}")
+                            )
+                            Text(
+                                text = "${strings.sourcesAssetsLabel}: ${group.assetsLabel}",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                textAlign = textAlign,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                        }
+                        Spacer(modifier = Modifier.size(4.dp))
+                        NumberDirection(usePersianDigits) {
+                            Text(
+                                text = fetchedAt[group.key].orEmpty(),
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                                modifier = Modifier.testTag("provider_fetched_${group.key}")
+                            )
+                        }
                     }
-                    Spacer(modifier = Modifier.size(4.dp))
-                    Text(
-                        text = fetchedAt[group.key].orEmpty(),
-                        style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 1,
-                        modifier = Modifier.testTag("provider_fetched_${group.key}")
-                    )
                 }
             }
             if (outages.isNotEmpty()) {
@@ -370,46 +475,58 @@ internal fun MarketSourcesContent(
                         .ifEmpty { strings.outage.neverSucceeded }
                     val pausedUntil = ProviderOutageSummary
                         .formatMoment(outage.pausedUntilMillis, nowMillis, usePersianDigits)
-                    Column(
+                    Surface(
+                        shape = RoundedCornerShape(16.dp),
+                        color = MaterialTheme.colorScheme.error.copy(alpha = 0.08f),
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.error.copy(alpha = 0.28f)),
                         modifier = Modifier
                             .fillMaxWidth()
                             .testTag("provider_${outage.key}")
                     ) {
-                        Text(
-                            text = outage.label,
-                            style = MaterialTheme.typography.bodyLarge,
-                            fontWeight = FontWeight.SemiBold,
-                            textAlign = textAlign,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.fillMaxWidth()
-                        )
-                        Text(
-                            text = strings.outageReason(outage.reason),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.error,
-                            textAlign = textAlign,
+                        Column(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .testTag("${outage.key}_reason")
-                        )
-                        Text(
-                            text = buildString {
-                                append(strings.outage.lastSuccessLabel).append(": ").append(lastSuccess)
-                                if (pausedUntil.isNotEmpty()) {
-                                    append(strings.sourcesListSeparator)
-                                    append(strings.outage.pausedUntilLabel).append(": ").append(pausedUntil)
-                                }
-                            },
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            textAlign = textAlign,
-                            maxLines = 2,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .testTag("${outage.key}_last_success")
-                        )
+                                .padding(horizontal = 14.dp, vertical = 12.dp),
+                            verticalArrangement = Arrangement.spacedBy(2.dp)
+                        ) {
+                            Text(
+                                text = outage.label,
+                                style = MaterialTheme.typography.bodyLarge,
+                                fontWeight = FontWeight.SemiBold,
+                                textAlign = textAlign,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                            Text(
+                                text = strings.outageReason(outage.reason),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.error,
+                                textAlign = textAlign,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .testTag("${outage.key}_reason")
+                            )
+                            NumberDirection(usePersianDigits) {
+                                Text(
+                                    text = buildString {
+                                        append(strings.outage.lastSuccessLabel).append(": ").append(lastSuccess)
+                                        if (pausedUntil.isNotEmpty()) {
+                                            append(strings.sourcesListSeparator)
+                                            append(strings.outage.pausedUntilLabel).append(": ").append(pausedUntil)
+                                        }
+                                    },
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    textAlign = textAlign,
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .testTag("${outage.key}_last_success")
+                                )
+                            }
+                        }
                     }
                 }
             }

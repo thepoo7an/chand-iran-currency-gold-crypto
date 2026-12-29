@@ -66,6 +66,9 @@ class PrivacyPolicyLinkTest {
             "https://github.com/someone/fork/blob/main/PRIVACY.md",
             AppLegalLinks.privacyPolicyUrl("  someone/fork  ", AppLanguage.FA)
         )
+        assertEquals(expected, AppLegalLinks.privacyPolicyUrl("bad/slug/extra", AppLanguage.FA))
+        assertEquals(expected, AppLegalLinks.privacyPolicyUrl("not-a-slug", AppLanguage.FA))
+        assertEquals(expected, AppLegalLinks.privacyPolicyUrl("owner/repo?x=1", AppLanguage.FA))
     }
 
     @Test
@@ -84,17 +87,18 @@ class PrivacyPolicyLinkTest {
         // Every field non-blank, and no field silently left as the English default in the Persian set:
         // a half-translated settings row is worse than an untranslated one.
         val fields = listOf(
-            fa.sectionTitle, fa.policyTitle, fa.policySubtitle, fa.policyOpen,
-            en.sectionTitle, en.policyTitle, en.policySubtitle, en.policyOpen
+            fa.sectionTitle, fa.policyTitle, fa.policySubtitle, fa.policyOpen, fa.openFailed,
+            en.sectionTitle, en.policyTitle, en.policySubtitle, en.policyOpen, en.openFailed
         )
         assertTrue(fields.none { it.isBlank() })
         assertTrue(fa.sectionTitle != en.sectionTitle)
         assertTrue(fa.policyTitle != en.policyTitle)
         assertTrue(fa.policySubtitle != en.policySubtitle)
         assertTrue(fa.policyOpen != en.policyOpen)
+        assertTrue(fa.openFailed != en.openFailed)
         // Persian strings must not be the English defaults.
-        val english = listOf(en.sectionTitle, en.policyTitle, en.policySubtitle, en.policyOpen)
-        val persian = listOf(fa.sectionTitle, fa.policyTitle, fa.policySubtitle, fa.policyOpen)
+        val english = listOf(en.sectionTitle, en.policyTitle, en.policySubtitle, en.policyOpen, en.openFailed)
+        val persian = listOf(fa.sectionTitle, fa.policyTitle, fa.policySubtitle, fa.policyOpen, fa.openFailed)
         assertTrue(persian.none { it in english })
     }
 

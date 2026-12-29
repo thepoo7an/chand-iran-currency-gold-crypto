@@ -56,6 +56,7 @@ import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
 import kotlinx.coroutines.delay
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -235,19 +236,35 @@ fun AssetDetailContent(
                     .minimumInteractiveComponentSize()
                     .testTag("detail_hero_price_trigger")
             ) {
-                Row(verticalAlignment = Alignment.Bottom) {
+                Row(
+                    verticalAlignment = Alignment.Bottom,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
                     val isUnavailablePrice = activePoint == null &&
                         (asset.freshness == DataFreshness.UNAVAILABLE || displayPrimaryPrice <= 0.0)
-                    NumberDirection(prefs.usePersianDigits) {
-                        Text(
-                            text = when {
-                                isUnavailablePrice -> "—"
-                                isOilUsd -> NumberFormatters.formatUsd(displayPrimaryPrice, prefs.usePersianDigits)
-                                else -> NumberFormatters.formatToman(displayPrimaryPrice, prefs.usePersianDigits)
-                            },
-                            style = MaterialTheme.typography.displaySmall,
-                            color = MaterialTheme.colorScheme.onSurface
-                        )
+                    val formattedPrimaryPrice = when {
+                        isUnavailablePrice -> "—"
+                        isOilUsd -> NumberFormatters.formatUsd(displayPrimaryPrice, prefs.usePersianDigits)
+                        else -> NumberFormatters.formatToman(displayPrimaryPrice, prefs.usePersianDigits)
+                    }
+                    val heroFontSize = when {
+                        formattedPrimaryPrice.length <= 10 -> MaterialTheme.typography.displaySmall.fontSize
+                        formattedPrimaryPrice.length <= 14 -> 28.sp
+                        else -> 22.sp
+                    }
+                    Box(modifier = Modifier.weight(1f, fill = false)) {
+                        NumberDirection(usePersianDigits = prefs.usePersianDigits) {
+                            Text(
+                                text = formattedPrimaryPrice,
+                                style = MaterialTheme.typography.displaySmall.copy(
+                                    fontSize = heroFontSize,
+                                    lineHeight = heroFontSize * 1.15f
+                                ),
+                                color = MaterialTheme.colorScheme.onSurface,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
                     }
                     if (!isUnavailablePrice) {
                         Spacer(modifier = Modifier.width(6.dp))
@@ -255,6 +272,8 @@ fun AssetDetailContent(
                             text = if (isOilUsd) strings.usdPerBarrelUnit else strings.tomanUnit,
                             style = MaterialTheme.typography.titleSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
                             modifier = Modifier.padding(bottom = 5.dp)
                         )
                         val context = LocalContext.current

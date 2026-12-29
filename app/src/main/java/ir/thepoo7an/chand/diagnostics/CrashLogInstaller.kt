@@ -2,6 +2,7 @@ package ir.thepoo7an.chand.diagnostics
 
 import android.content.Context
 import android.os.Process
+import java.util.concurrent.atomic.AtomicBoolean
 
 /**
  * Installs the handler that keeps the last crash on the device (see [CrashReportStore]).
@@ -18,16 +19,14 @@ import android.os.Process
  */
 object CrashLogInstaller {
 
-    @Volatile
-    private var installed = false
+    private val installed = AtomicBoolean(false)
 
     /** Call from [android.app.Application.onCreate]; idempotent. */
     fun install(context: Context) {
-        if (installed) return
+        if (!installed.compareAndSet(false, true)) return
         val appContext = context.applicationContext
         val previous = Thread.getDefaultUncaughtExceptionHandler()
         Thread.setDefaultUncaughtExceptionHandler(handlerFor(appContext, previous))
-        installed = true
     }
 
     /**

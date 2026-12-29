@@ -13,10 +13,11 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Widgets
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
@@ -26,6 +27,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import ir.thepoo7an.chand.model.AppLanguage
@@ -53,64 +55,47 @@ internal fun SettingsWidgetSection(
     val widgetConfigStrings = WidgetConfigStrings.forLanguage(isFa)
 
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        Text(
-            text = strings.widgetSection,
-            style = MaterialTheme.typography.labelLarge,
-            color = MaterialTheme.colorScheme.onSurfaceVariant
+        SettingsSectionHeader(
+            icon = Icons.Outlined.Widgets,
+            title = strings.widgetSection
         )
 
-        Surface(
-            shape = RoundedCornerShape(16.dp),
-            color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
-            border = BorderStroke(1.dp, marketColors.hairline),
-            modifier = Modifier.fillMaxWidth()
-        ) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 10.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
-            ) {
-                Text(
-                    text = strings.widgetTranslucentLabel,
-                    style = MaterialTheme.typography.bodyLarge,
-                    color = MaterialTheme.colorScheme.onSurface,
-                    modifier = Modifier.weight(1f)
-                )
-                Switch(
-                    checked = prefs.widgetTranslucent,
-                    onCheckedChange = onSetWidgetTranslucent,
-                    modifier = Modifier.testTag("widget_translucent_switch")
-                )
-            }
-        }
+        SettingsCardGroup {
+            SettingsSwitchRow(
+                title = strings.widgetTranslucentLabel,
+                checked = prefs.widgetTranslucent,
+                onCheckedChange = onSetWidgetTranslucent,
+                switchTestTag = "widget_translucent_switch"
+            )
 
-        AnimatedVisibility(visible = prefs.widgetTranslucent) {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text(
-                    text = strings.widgetOpacityLabel,
-                    style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    listOf(50, 70, 85).forEach { pct ->
-                        SelectableOptionTile(
-                            label = "${NumberFormatters.applyDigits(pct.toString(), prefs.usePersianDigits)}%",
-                            selected = prefs.widgetOpacityPercent == pct,
-                            hairline = marketColors.hairline,
-                            onClick = { onSetWidgetOpacityPercent(pct) },
-                            modifier = Modifier
-                                .weight(1f)
-                                .testTag("widget_opacity_$pct")
-                        )
+            AnimatedVisibility(visible = prefs.widgetTranslucent) {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        text = strings.widgetOpacityLabel,
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        val pctSign = if (prefs.usePersianDigits) "٪" else "%"
+                        listOf(50, 70, 85).forEach { pct ->
+                            SelectableOptionTile(
+                                label = "${NumberFormatters.applyDigits(pct.toString(), prefs.usePersianDigits)}$pctSign",
+                                selected = prefs.widgetOpacityPercent == pct,
+                                hairline = marketColors.hairline,
+                                onClick = { onSetWidgetOpacityPercent(pct) },
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .testTag("widget_opacity_$pct")
+                            )
+                        }
                     }
                 }
             }
-        }
+
+            SettingsDivider()
 
         val heroCandidates = remember(availableAssets, prefs.pinnedIds) {
             val defaultOrder = listOf(
@@ -154,6 +139,7 @@ internal fun SettingsWidgetSection(
                             if (selected) MaterialTheme.colorScheme.primary else marketColors.hairline
                         ),
                         modifier = Modifier
+                            .minimumInteractiveComponentSize()
                             .height(40.dp)
                             .clip(RoundedCornerShape(14.dp))
                             .clickable { onSetWidgetHeroAsset(assetId) }
@@ -216,7 +202,9 @@ internal fun SettingsWidgetSection(
                                 Text(
                                     text = subtitle,
                                     style = MaterialTheme.typography.labelSmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
                                 )
                             }
                             OutlinedButton(
@@ -273,6 +261,7 @@ internal fun SettingsWidgetSection(
                     modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp)
                 )
             }
+        }
         }
     }
 }

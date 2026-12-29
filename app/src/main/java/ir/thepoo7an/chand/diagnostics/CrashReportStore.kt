@@ -47,7 +47,7 @@ object CrashReportStore {
 
     private const val OMITTED_MARKER = "\n\n… [middle omitted: see the end of the trace for the cause] …\n\n"
 
-    private val URL_PATTERN = Regex("""\bhttps?://\S+""", RegexOption.IGNORE_CASE)
+    private val URL_PATTERN = Regex("""\bhttps?://[^\s)\]"',;]+""", RegexOption.IGNORE_CASE)
 
     private val EMAIL_PATTERN = Regex("""\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}\b""")
 
