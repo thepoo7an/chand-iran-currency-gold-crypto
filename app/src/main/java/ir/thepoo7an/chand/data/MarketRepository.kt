@@ -481,6 +481,15 @@ class MarketRepository(
         prefsRepo.setPortfolioHideBalances(hidden)
     }
 
+    suspend fun setGoldCalcDefaults(
+        wage: String,
+        profit: String,
+        tax: String,
+        is24K: Boolean
+    ) {
+        prefsRepo.setGoldCalcDefaults(wage, profit, tax, is24K)
+    }
+
     suspend fun setWidgetInstanceAssets(appWidgetId: Int, assetIds: List<String>) {
         prefsRepo.setWidgetInstanceAssets(appWidgetId, assetIds)
         updateAllWidgets()

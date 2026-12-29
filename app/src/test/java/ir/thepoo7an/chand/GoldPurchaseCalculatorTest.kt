@@ -76,6 +76,12 @@ class GoldPurchaseCalculatorTest {
         assertNull(quoteOf(GoldPurchaseInput(Double.NaN, GoldKarat.K18)))
         assertNull(quoteOf(GoldPurchaseInput(GoldPurchaseCalculator.MAX_WEIGHT_GRAMS + 1, GoldKarat.K18)))
         assertNull(quoteOf(GoldPurchaseInput(1.0, GoldKarat.K18, wagePerGramToman = -1.0)))
+        assertNull(quoteOf(GoldPurchaseInput(1.0, GoldKarat.K18, wagePerGramToman = GoldPurchaseCalculator.MAX_WAGE_PER_GRAM_TOMAN + 1.0)))
+        assertNull(GoldPurchaseCalculator.calculate(
+            GoldPurchaseInput(GoldPurchaseCalculator.MAX_WEIGHT_GRAMS, GoldKarat.K18),
+            gram18Toman = Double.MAX_VALUE,
+            gram24Toman = gram24
+        ))
         assertNull(quoteOf(GoldPurchaseInput(1.0, GoldKarat.K18, profitPercent = -1.0)))
         assertNull(quoteOf(GoldPurchaseInput(1.0, GoldKarat.K18, profitPercent = 101.0)))
         assertNull(quoteOf(GoldPurchaseInput(1.0, GoldKarat.K18, taxPercent = Double.POSITIVE_INFINITY)))

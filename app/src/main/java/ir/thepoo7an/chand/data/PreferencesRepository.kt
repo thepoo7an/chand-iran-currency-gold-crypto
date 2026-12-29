@@ -102,6 +102,10 @@ class PreferencesRepository(
         val ALERTS_SNOOZED_UNTIL = longPreferencesKey("alerts_snoozed_until_millis")
         val ALERT_LAST_CHECK_AT = longPreferencesKey("alert_last_check_at_millis")
         val PORTFOLIO_HIDE_BALANCES = booleanPreferencesKey("portfolio_hide_balances")
+        val GOLD_CALC_WAGE = stringPreferencesKey("gold_calc_wage_input")
+        val GOLD_CALC_PROFIT = stringPreferencesKey("gold_calc_profit_input")
+        val GOLD_CALC_TAX = stringPreferencesKey("gold_calc_tax_input")
+        val GOLD_CALC_IS_24K = booleanPreferencesKey("gold_calc_is_24k")
     }
 
     /**
@@ -151,6 +155,10 @@ class PreferencesRepository(
         val alertsSnoozedUntilMillis = prefs[Keys.ALERTS_SNOOZED_UNTIL] ?: 0L
         val alertLastCheckAtMillis = prefs[Keys.ALERT_LAST_CHECK_AT] ?: 0L
         val portfolioHideBalances = prefs[Keys.PORTFOLIO_HIDE_BALANCES] ?: false
+        val goldCalcWageInput = prefs[Keys.GOLD_CALC_WAGE].orEmpty()
+        val goldCalcProfitInput = prefs[Keys.GOLD_CALC_PROFIT].orEmpty()
+        val goldCalcTaxInput = prefs[Keys.GOLD_CALC_TAX].orEmpty()
+        val goldCalcIs24K = prefs[Keys.GOLD_CALC_IS_24K] ?: false
 
         AppPreferences(
             themeMode = theme,
@@ -177,7 +185,11 @@ class PreferencesRepository(
             alertQuietEndHour = alertQuietEndHour,
             alertsSnoozedUntilMillis = alertsSnoozedUntilMillis,
             alertLastCheckAtMillis = alertLastCheckAtMillis,
-            portfolioHideBalances = portfolioHideBalances
+            portfolioHideBalances = portfolioHideBalances,
+            goldCalcWageInput = goldCalcWageInput,
+            goldCalcProfitInput = goldCalcProfitInput,
+            goldCalcTaxInput = goldCalcTaxInput,
+            goldCalcIs24K = goldCalcIs24K
         )
     }
 
@@ -319,6 +331,20 @@ class PreferencesRepository(
 
     suspend fun setPortfolioHideBalances(hidden: Boolean) {
         dataStore.edit { it[Keys.PORTFOLIO_HIDE_BALANCES] = hidden }
+    }
+
+    suspend fun setGoldCalcDefaults(
+        wage: String,
+        profit: String,
+        tax: String,
+        is24K: Boolean
+    ) {
+        dataStore.edit { prefs ->
+            prefs[Keys.GOLD_CALC_WAGE] = wage.trim()
+            prefs[Keys.GOLD_CALC_PROFIT] = profit.trim()
+            prefs[Keys.GOLD_CALC_TAX] = tax.trim()
+            prefs[Keys.GOLD_CALC_IS_24K] = is24K
+        }
     }
 
     suspend fun setWidgetInstanceAssets(appWidgetId: Int, assetIds: List<String>) {

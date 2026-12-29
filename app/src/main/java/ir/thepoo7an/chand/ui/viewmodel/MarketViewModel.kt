@@ -684,6 +684,17 @@ class MarketViewModel(
         }
     }
 
+    fun setGoldCalcDefaults(
+        wage: String,
+        profit: String,
+        tax: String,
+        is24K: Boolean
+    ) {
+        viewModelScope.launch {
+            repository.setGoldCalcDefaults(wage, profit, tax, is24K)
+        }
+    }
+
     fun clearWidgetInstanceAssets(appWidgetId: Int) {
         viewModelScope.launch {
             repository.clearWidgetInstanceAssets(appWidgetId)

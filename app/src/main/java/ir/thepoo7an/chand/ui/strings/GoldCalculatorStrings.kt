@@ -32,7 +32,8 @@ data class GoldCalculatorStrings(
     val invalidPercent: String = "Wage cannot be negative and profit and tax must be between 0 and 100.",
     val copyAction: String = "Copy total",
     val copiedMessage: String = "Copied",
-    val closeAction: String = "Close"
+    val closeAction: String = "Close",
+    val clearAction: String = "Clear"
 ) {
     companion object {
         val EN = GoldCalculatorStrings()
@@ -64,7 +65,8 @@ data class GoldCalculatorStrings(
             invalidPercent = "اجرت نمی‌تواند منفی باشد و سود و مالیات باید بین ۰ و ۱۰۰ باشند.",
             copyAction = "کپی قیمت نهایی",
             copiedMessage = "کپی شد",
-            closeAction = "بستن"
+            closeAction = "بستن",
+            clearAction = "پاک کردن"
         )
 
         fun forLanguage(isFa: Boolean): GoldCalculatorStrings = if (isFa) FA else EN

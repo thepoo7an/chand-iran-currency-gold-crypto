@@ -127,6 +127,12 @@ class CrashReportTest {
     }
 
     @Test
+    fun `URL redaction keeps surrounding closing punctuation intact`() {
+        val redacted = CrashReportStore.redact("fetch failed (https://api.example.com/v1/rates).")
+        assertEquals("fetch failed (<url>).", redacted)
+    }
+
+    @Test
     fun `writing over a previous report keeps only the newest one`() {
         CrashReportStore.write(context, "first", IllegalStateException("first"), 1_764_000_000_000L)
         CrashReportStore.write(context, "second", IllegalStateException("second"), 1_764_000_000_000L)
@@ -203,8 +209,14 @@ class CrashReportTest {
         assertEquals(CrashReportStrings.FA, fa)
         assertEquals(CrashReportStrings.EN, en)
 
-        val persian = listOf(fa.sectionTitle, fa.hint, fa.copyAction, fa.clearAction, fa.copied)
-        val english = listOf(en.sectionTitle, en.hint, en.copyAction, en.clearAction, en.copied)
+        val persian = listOf(
+            fa.sectionTitle, fa.hint, fa.copyAction, fa.clearAction, fa.copied,
+            fa.showPreviewAction, fa.hidePreviewAction
+        )
+        val english = listOf(
+            en.sectionTitle, en.hint, en.copyAction, en.clearAction, en.copied,
+            en.showPreviewAction, en.hidePreviewAction
+        )
         assertTrue((persian + english).none { it.isBlank() })
         assertTrue(persian.none { it in english })
     }

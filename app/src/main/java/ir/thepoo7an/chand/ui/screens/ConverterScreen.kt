@@ -75,6 +75,7 @@ fun ConverterScreen(
     onPresetClick: (String) -> Unit,
     onKeypadPress: (String) -> Unit,
     onOpenSettings: () -> Unit,
+    onSaveGoldCalcDefaults: (wage: String, profit: String, tax: String, is24K: Boolean) -> Unit = { _, _, _, _ -> },
     modifier: Modifier = Modifier
 ) {
     val marketColors = LocalMarketColors.current
@@ -126,7 +127,12 @@ fun ConverterScreen(
         isFa = isFa,
         usePersianDigits = prefs.usePersianDigits,
         visible = showGoldCalculator,
-        onDismiss = { showGoldCalculator = false }
+        onDismiss = { showGoldCalculator = false },
+        initialWageText = prefs.goldCalcWageInput,
+        initialProfitText = prefs.goldCalcProfitInput,
+        initialTaxText = prefs.goldCalcTaxInput,
+        initialIs24K = prefs.goldCalcIs24K,
+        onSaveDefaults = onSaveGoldCalcDefaults
     )
 
     BoxWithConstraints(

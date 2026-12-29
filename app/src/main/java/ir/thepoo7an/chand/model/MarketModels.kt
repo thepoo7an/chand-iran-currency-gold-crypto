@@ -244,7 +244,12 @@ data class AppPreferences(
      */
     val alertLastCheckAtMillis: Long = 0L,
     /** Persists the Portfolio screen privacy eye toggle across tabs and restarts. */
-    val portfolioHideBalances: Boolean = false
+    val portfolioHideBalances: Boolean = false,
+    /** Persisted defaults for the gold purchase calculator (wage/profit/tax/karat). */
+    val goldCalcWageInput: String = "",
+    val goldCalcProfitInput: String = "",
+    val goldCalcTaxInput: String = "",
+    val goldCalcIs24K: Boolean = false
 ) {
     companion object {
         val DEFAULT_PINNED_IDS = setOf("USD", "EUR", "AED", "GBP", "GOLD_18K", "COIN_QUARTER", "COIN_HALF", "USDT", "BTC", "ETH")

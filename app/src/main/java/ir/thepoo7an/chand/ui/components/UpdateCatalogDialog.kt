@@ -44,6 +44,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
@@ -51,9 +52,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
@@ -64,6 +67,7 @@ import ir.thepoo7an.chand.network.AppUpdateInfo
 import ir.thepoo7an.chand.network.AppUpdateInstaller
 import ir.thepoo7an.chand.network.AppUpdateService
 import ir.thepoo7an.chand.network.UpdateSecurityValidator
+import ir.thepoo7an.chand.ui.components.settings.SettingsGroupStrings
 import ir.thepoo7an.chand.ui.strings.ChandStrings
 import ir.thepoo7an.chand.ui.strings.NumberFormatters
 import ir.thepoo7an.chand.ui.theme.LocalMarketColors
@@ -181,7 +185,9 @@ fun UpdateCatalogDialog(
                     ) {
                         Icon(
                             imageVector = Icons.Outlined.Close,
-                            contentDescription = strings.laterButton,
+                            contentDescription = SettingsGroupStrings.forLanguage(
+                                LocalLayoutDirection.current == LayoutDirection.Rtl
+                            ).closeAction,
                             tint = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
@@ -209,15 +215,17 @@ fun UpdateCatalogDialog(
                                     style = MaterialTheme.typography.labelSmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
-                                Text(
-                                    text = NumberFormatters.applyDigits(
-                                        "v${info.currentVersionName}",
-                                        prefs.usePersianDigits
-                                    ),
-                                    style = MaterialTheme.typography.titleSmall,
-                                    fontWeight = FontWeight.SemiBold,
-                                    color = MaterialTheme.colorScheme.onSurface
-                                )
+                                CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+                                    Text(
+                                        text = NumberFormatters.applyDigits(
+                                            "v${info.currentVersionName}",
+                                            prefs.usePersianDigits
+                                        ),
+                                        style = MaterialTheme.typography.titleSmall,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = MaterialTheme.colorScheme.onSurface
+                                    )
+                                }
                             }
                             Surface(
                                 shape = RoundedCornerShape(10.dp),
@@ -228,13 +236,15 @@ fun UpdateCatalogDialog(
                                     append(info.latestVersionName)
                                     info.latestVersionCode?.let { append(" • #$it") }
                                 }
-                                Text(
-                                    text = NumberFormatters.applyDigits(latestTag, prefs.usePersianDigits),
-                                    style = MaterialTheme.typography.labelLarge,
-                                    fontWeight = FontWeight.Bold,
-                                    color = marketColors.gain,
-                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
-                                )
+                                CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+                                    Text(
+                                        text = NumberFormatters.applyDigits(latestTag, prefs.usePersianDigits),
+                                        style = MaterialTheme.typography.labelLarge,
+                                        fontWeight = FontWeight.Bold,
+                                        color = marketColors.gain,
+                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
+                                    )
+                                }
                             }
                         }
 
@@ -413,15 +423,19 @@ fun UpdateCatalogDialog(
                                     horizontalArrangement = Arrangement.SpaceBetween,
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
-                                    Text(
-                                        text = byteCaption,
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                                    )
+                                    NumberDirection(prefs.usePersianDigits) {
+                                        Text(
+                                            text = byteCaption,
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    }
                                     TextButton(
                                         onClick = onCancelDownload,
                                         contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
-                                        modifier = Modifier.testTag("cancel_download_button")
+                                        modifier = Modifier
+                                            .minimumInteractiveComponentSize()
+                                            .testTag("cancel_download_button")
                                     ) {
                                         Text(strings.cancelDownloadButton, fontSize = 12.sp)
                                     }
@@ -536,7 +550,12 @@ fun UpdateCatalogDialog(
                                                 .minimumInteractiveComponentSize()
                                                 .testTag("retry_download_button")
                                         ) {
-                                            Text(strings.retryDownloadButton, fontSize = 12.sp, maxLines = 1)
+                                            Text(
+                                                text = strings.retryDownloadButton,
+                                                fontSize = 12.sp,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
                                         }
                                     }
                                     if (!fallbackUrl.isNullOrBlank()) {
@@ -552,7 +571,12 @@ fun UpdateCatalogDialog(
                                                 .weight(1f)
                                                 .minimumInteractiveComponentSize()
                                         ) {
-                                            Text(strings.openInBrowserFallback, fontSize = 12.sp, maxLines = 1)
+                                            Text(
+                                                text = strings.openInBrowserFallback,
+                                                fontSize = 12.sp,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
                                         }
                                     }
                                 }
@@ -629,7 +653,8 @@ fun UpdateCatalogDialog(
                                         Intent(Intent.ACTION_VIEW, Uri.parse(safeReleasePage))
                                     )
                                 }
-                            }
+                            },
+                            modifier = Modifier.minimumInteractiveComponentSize()
                         ) {
                             Icon(
                                 imageVector = Icons.AutoMirrored.Outlined.OpenInNew,
@@ -645,7 +670,9 @@ fun UpdateCatalogDialog(
 
                     TextButton(
                         onClick = onDismiss,
-                        modifier = Modifier.testTag("update_later_button")
+                        modifier = Modifier
+                            .minimumInteractiveComponentSize()
+                            .testTag("update_later_button")
                     ) {
                         Text(strings.laterButton)
                     }

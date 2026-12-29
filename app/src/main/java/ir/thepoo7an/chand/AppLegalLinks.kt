@@ -12,18 +12,19 @@ import ir.thepoo7an.chand.model.AppLanguage
  */
 object AppLegalLinks {
     const val DEFAULT_REPOSITORY_SLUG = "thepoo7an/chand-iran-currency-gold-crypto"
+    private val REPO_SLUG_PATTERN = Regex("""^[A-Za-z0-9._-]+/[A-Za-z0-9._-]+$""")
 
     /** File name of the policy in the repository root for the given UI language. */
     fun privacyPolicyFile(language: AppLanguage): String =
         if (language == AppLanguage.FA) "PRIVACY.md" else "PRIVACY.en.md"
 
     /**
-     * Browser URL of the policy. A blank [repoSlug] (the default before the user ever touches the
-     * repository setting) falls back to the canonical repository, and a fork that changes the slug
-     * gets a link to *its own* policy rather than to ours.
+     * Browser URL of the policy. A blank or malformed [repoSlug] falls back to the canonical
+     * repository, and a valid fork slug gets a link to *its own* policy rather than to ours.
      */
     fun privacyPolicyUrl(repoSlug: String, language: AppLanguage): String {
-        val slug = repoSlug.trim().ifBlank { DEFAULT_REPOSITORY_SLUG }
+        val candidate = repoSlug.trim()
+        val slug = if (REPO_SLUG_PATTERN.matches(candidate)) candidate else DEFAULT_REPOSITORY_SLUG
         return "https://github.com/$slug/blob/main/${privacyPolicyFile(language)}"
     }
 }

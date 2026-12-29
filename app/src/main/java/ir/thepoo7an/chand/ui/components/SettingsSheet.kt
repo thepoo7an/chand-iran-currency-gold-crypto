@@ -1,23 +1,39 @@
 package ir.thepoo7an.chand.ui.components
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
+import ir.thepoo7an.chand.BuildConfig
 import ir.thepoo7an.chand.model.AppLanguage
 import ir.thepoo7an.chand.model.AppPreferences
 import ir.thepoo7an.chand.model.MarketAsset
@@ -31,12 +47,16 @@ import ir.thepoo7an.chand.network.RemoteConfigUiState
 import ir.thepoo7an.chand.ui.components.settings.SettingsAboutSection
 import ir.thepoo7an.chand.ui.components.settings.SettingsAppearanceSection
 import ir.thepoo7an.chand.ui.components.settings.SettingsCrashReportSection
+import ir.thepoo7an.chand.ui.components.settings.SettingsGroupStrings
 import ir.thepoo7an.chand.ui.components.settings.SettingsMarketBehaviorSection
 import ir.thepoo7an.chand.ui.components.settings.SettingsUpdatesAndLiveConfigSection
 import ir.thepoo7an.chand.ui.components.settings.SettingsWidgetSection
 import ir.thepoo7an.chand.ui.strings.ChandStrings
 import ir.thepoo7an.chand.ui.strings.CrashReportStrings
+import ir.thepoo7an.chand.ui.strings.NumberFormatters
 import ir.thepoo7an.chand.ui.strings.PrivacyStrings
+import ir.thepoo7an.chand.ui.strings.TrafficDiagnosticsStrings
+import ir.thepoo7an.chand.ui.theme.LocalMarketColors
 import java.io.File
 
 data class ActiveWidgetItem(
@@ -89,6 +109,9 @@ fun SettingsSheet(
     onDismiss: () -> Unit
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val marketColors = LocalMarketColors.current
+    val isFa = prefs.language == AppLanguage.FA
+    val groupStrings = SettingsGroupStrings.forLanguage(isFa)
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
@@ -104,13 +127,61 @@ fun SettingsSheet(
                 .navigationBarsPadding()
                 .padding(horizontal = 20.dp)
                 .padding(bottom = 28.dp),
-            verticalArrangement = Arrangement.spacedBy(16.dp)
+            verticalArrangement = Arrangement.spacedBy(18.dp)
         ) {
-            Text(
-                text = strings.settingsTitle,
-                style = MaterialTheme.typography.titleLarge,
-                color = MaterialTheme.colorScheme.onSurface
-            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Row(
+                    modifier = Modifier.weight(1f),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Text(
+                        text = strings.settingsTitle,
+                        style = MaterialTheme.typography.titleLarge,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Surface(
+                        shape = RoundedCornerShape(99.dp),
+                        color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.65f),
+                        border = BorderStroke(1.dp, marketColors.hairline)
+                    ) {
+                        val versionDigits = NumberFormatters.applyDigits(
+                            BuildConfig.VERSION_NAME,
+                            prefs.usePersianDigits
+                        )
+                        val versionLabel = if (isFa) "نسخه $versionDigits" else "v$versionDigits"
+                        CompositionLocalProvider(
+                            LocalLayoutDirection provides if (isFa) LayoutDirection.Rtl else LayoutDirection.Ltr
+                        ) {
+                            Text(
+                                text = versionLabel,
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.SemiBold,
+                                color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                modifier = Modifier.padding(horizontal = 9.dp, vertical = 3.dp)
+                            )
+                        }
+                    }
+                }
+                IconButton(
+                    onClick = onDismiss,
+                    modifier = Modifier.testTag("settings_close_button")
+                ) {
+                    Icon(
+                        imageVector = Icons.Outlined.Close,
+                        contentDescription = groupStrings.closeAction,
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(22.dp)
+                    )
+                }
+            }
 
             SettingsAppearanceSection(
                 prefs = prefs,
@@ -127,7 +198,6 @@ fun SettingsSheet(
                 onSetRefreshInterval = onSetRefreshInterval,
                 onSetDataSaverMode = onSetDataSaverMode,
                 onToggleComparisonAsset = onToggleComparisonAsset,
-                onSetShowSupportCard = onSetShowSupportCard,
                 onSetHideUnpricedCategories = onSetHideUnpricedCategories
             )
 
@@ -160,18 +230,27 @@ fun SettingsSheet(
                 onOpenUpdateCatalog = onOpenUpdateCatalog
             )
 
+            TrafficDiagnosticsSection(
+                strings = TrafficDiagnosticsStrings.forLanguage(isFa),
+                usePersianDigits = prefs.usePersianDigits
+            )
+
             val trimmedCrashReport = crashReportText?.takeIf { it.isNotBlank() }
             if (trimmedCrashReport != null) {
                 SettingsCrashReportSection(
-                    strings = CrashReportStrings.forLanguage(prefs.language == AppLanguage.FA),
+                    strings = CrashReportStrings.forLanguage(isFa),
+                    reportText = trimmedCrashReport,
                     onCopy = { onCopyCrashReport(trimmedCrashReport) },
                     onClear = onClearCrashReport
                 )
             }
 
             SettingsAboutSection(
-                strings = PrivacyStrings.forLanguage(prefs.language == AppLanguage.FA),
-                onOpenPrivacyPolicy = onOpenPrivacyPolicy
+                strings = PrivacyStrings.forLanguage(isFa),
+                onOpenPrivacyPolicy = onOpenPrivacyPolicy,
+                showSupportCard = prefs.showSupportCard,
+                supportCardToggleLabel = strings.supportCardToggleLabel,
+                onSetShowSupportCard = onSetShowSupportCard
             )
 
             Spacer(modifier = Modifier.height(4.dp))

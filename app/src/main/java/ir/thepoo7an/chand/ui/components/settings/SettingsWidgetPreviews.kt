@@ -105,7 +105,8 @@ internal fun WidgetHomePreviewCard(
                         PreviewRow(
                             usdPreview?.badgeText ?: "🇺🇸",
                             if (isFa) "دلار" else "USD",
-                            usdPreview?.priceToman?.takeIf { it > 0.0 }?.let { NumberFormatters.formatToman(it, false) } ?: "100,045",
+                            usdPreview?.priceToman?.takeIf { it > 0.0 }?.let { NumberFormatters.formatToman(it, prefs.usePersianDigits) }
+                                ?: NumberFormatters.formatToman(100_045.0, prefs.usePersianDigits),
                             if (usdPreview != null) {
                                 resolvePriceTrend(usdPreview.change24hToman, usdPreview.change24hPercent, usdPreview.hasUsablePrimaryPrice)
                             } else {
@@ -115,7 +116,8 @@ internal fun WidgetHomePreviewCard(
                         PreviewRow(
                             eurPreview?.badgeText ?: "🇪🇺",
                             if (isFa) "یورو" else "EUR",
-                            eurPreview?.priceToman?.takeIf { it > 0.0 }?.let { NumberFormatters.formatToman(it, false) } ?: "109,755",
+                            eurPreview?.priceToman?.takeIf { it > 0.0 }?.let { NumberFormatters.formatToman(it, prefs.usePersianDigits) }
+                                ?: NumberFormatters.formatToman(109_755.0, prefs.usePersianDigits),
                             if (eurPreview != null) {
                                 resolvePriceTrend(eurPreview.change24hToman, eurPreview.change24hPercent, eurPreview.hasUsablePrimaryPrice)
                             } else {
@@ -125,7 +127,8 @@ internal fun WidgetHomePreviewCard(
                         PreviewRow(
                             goldPreview?.badgeText ?: "✨",
                             if (isFa) "طلا" else "GOLD",
-                            goldPreview?.priceToman?.takeIf { it > 0.0 }?.let { NumberFormatters.formatToman(it, false) } ?: "7,403,000",
+                            goldPreview?.priceToman?.takeIf { it > 0.0 }?.let { NumberFormatters.formatToman(it, prefs.usePersianDigits) }
+                                ?: NumberFormatters.formatToman(7_403_000.0, prefs.usePersianDigits),
                             if (goldPreview != null) {
                                 resolvePriceTrend(goldPreview.change24hToman, goldPreview.change24hPercent, goldPreview.hasUsablePrimaryPrice)
                             } else {
@@ -167,7 +170,7 @@ internal fun WidgetHomePreviewCard(
                                         color = marketColors.trendColor(row.trend)
                                     )
                                     Text(
-                                        text = NumberFormatters.applyDigits(row.price, prefs.usePersianDigits),
+                                        text = row.price,
                                         fontSize = 11.sp,
                                         fontWeight = FontWeight.Bold,
                                         color = if (isLightTheme) Color(0xFF111317) else Color.White
@@ -213,17 +216,17 @@ internal fun LockScreenWidgetPreview(
     }
     val lockHeroPrice = lockHero?.priceToman?.takeIf { it > 0.0 }
         ?.let { NumberFormatters.formatToman(it, prefs.usePersianDigits) }
-        ?: NumberFormatters.applyDigits("269,970", prefs.usePersianDigits)
+        ?: NumberFormatters.formatToman(269_970.0, prefs.usePersianDigits)
     val lockHeroDelta = lockHero?.takeIf { it.priceToman > 0.0 }
         ?.let { NumberFormatters.formatPercent(it.change24hPercent, prefs.usePersianDigits) }
-        ?: NumberFormatters.applyDigits("↑1.43%", prefs.usePersianDigits)
+        ?: NumberFormatters.formatPercent(1.43, prefs.usePersianDigits)
     val lockPair = listOfNotNull(
         eurPreview?.let {
             it.symbol to (it.priceToman.takeIf { p -> p > 0.0 }?.let { p -> NumberFormatters.formatToman(p, prefs.usePersianDigits) } ?: "—")
-        } ?: ("EUR" to NumberFormatters.applyDigits("297,320", prefs.usePersianDigits)),
+        } ?: ("EUR" to NumberFormatters.formatToman(297_320.0, prefs.usePersianDigits)),
         goldPreview?.let {
             it.symbol to (it.priceToman.takeIf { p -> p > 0.0 }?.let { p -> NumberFormatters.formatToman(p, prefs.usePersianDigits) } ?: "—")
-        } ?: ("18K" to NumberFormatters.applyDigits("7,403,000", prefs.usePersianDigits))
+        } ?: ("18K" to NumberFormatters.formatToman(7_403_000.0, prefs.usePersianDigits))
     )
 
     Box(
