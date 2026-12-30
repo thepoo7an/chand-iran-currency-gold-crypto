@@ -27,7 +27,7 @@ jobs:
       contents: read
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       # Dependency review needs the repository's dependency graph (Settings → Code security →
       # Dependency graph). While the owner has it switched off, the API refuses the comparison; report
@@ -63,6 +63,6 @@ jobs:
 
       - name: Review dependency changes
         if: steps.graph.outputs.enabled == 'true'
-        uses: actions/dependency-review-action@v5
+        uses: actions/dependency-review-action@bbc44d14a204704ccc493733616cd1e93a0321ec # v5.0.1
         with:
           fail-on-severity: high
