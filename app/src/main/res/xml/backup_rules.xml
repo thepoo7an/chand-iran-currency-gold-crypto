@@ -1,10 +1,14 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!--
-   Auto-backup rules for Android 11 and below (API < 31). Kept in sync with
-   `data_extraction_rules.xml`, which governs Android 12+. Only user preferences are
-   backed up; the regenerable `files/history_cache/`, `price_samples.json`, `spread_samples.json`,
-   and APK update cache stay local.
-   See https://developer.android.com/guide/topics/data/autobackup
+   Auto-backup rules for Android 7.0 - 8.1 (API 24-27). Android 9-11 use `res/xml-v28/backup_rules.xml`
+   and Android 12+ uses `data_extraction_rules.xml`.
+
+   On these versions one rule set covers both cloud backup and device-to-device transfer, and the
+   `requireFlags` attribute that tells them apart does not exist yet (it would be ignored, so the file
+   would go to the cloud). The portfolio (`datastore/chand_portfolio.preferences_pb`) is therefore left out
+   entirely here; only the settings file is backed up. The regenerable caches, samples and APK update
+   cache stay local. `BackupRulesTest` pins these rules.
+   See https://developer.android.com/identity/data/autobackup
 -->
 <full-backup-content>
     <include domain="sharedpref" path="." />

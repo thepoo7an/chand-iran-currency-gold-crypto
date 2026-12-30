@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+   Auto-backup rules for Android 9 - 11 (API 28-30). Android 12+ uses `data_extraction_rules.xml`;
+   Android 7.0 - 8.1 use `res/xml/backup_rules.xml`.
+
+   The settings file is backed up as before. The portfolio (`datastore/chand_portfolio.preferences_pb`,
+   sensitive financial data) is included only with `requireFlags="deviceToDeviceTransfer"`, i.e. only in
+   a direct phone-to-phone transfer and never in a cloud backup. `BackupRulesTest` pins these rules.
+   See https://developer.android.com/identity/data/autobackup
+-->
+<full-backup-content>
+    <include domain="sharedpref" path="." />
+    <include domain="file" path="datastore/chand_prefs.preferences_pb" />
+    <include
+        domain="file"
+        path="datastore/chand_portfolio.preferences_pb"
+        requireFlags="deviceToDeviceTransfer" />
+</full-backup-content>
