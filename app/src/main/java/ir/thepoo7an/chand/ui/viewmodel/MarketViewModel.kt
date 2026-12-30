@@ -128,7 +128,7 @@ class MarketViewModel(
         initialValue = LiveConfigRegistry.currentConfig()
     )
 
-    private val userActions = MarketUserActionsDelegate(
+    private val userActions: MarketUserActionsDelegate = MarketUserActionsDelegate(
         scope = viewModelScope,
         repository = repository,
         preferencesFlow = preferences,
@@ -160,7 +160,7 @@ class MarketViewModel(
     val isHistoryDeferred: StateFlow<Boolean> get() = historyDelegate.isHistoryDeferred
 
     // The list state and everything that refreshes it (see MarketRefreshController).
-    private val refresh = MarketRefreshController(
+    private val refresh: MarketRefreshController = MarketRefreshController(
         scope = viewModelScope,
         repository = repository,
         storedPreferences = prefsRepo.preferencesFlow,
@@ -178,7 +178,7 @@ class MarketViewModel(
     )
     val uiState: StateFlow<MarketUiState> get() = refresh.uiState
 
-    private val settings = MarketSettingsActions(viewModelScope, repository)
+    private val settings: MarketSettingsActions = MarketSettingsActions(viewModelScope, repository)
 
     private val _selectedCategory = MutableStateFlow(AssetCategory.ALL)
     val selectedCategory: StateFlow<AssetCategory> = _selectedCategory.asStateFlow()
@@ -232,7 +232,7 @@ class MarketViewModel(
     val installApkRequests: SharedFlow<String> get() = updates.installApkRequests
 
     // Converter state and actions (see MarketConverterController).
-    private val converter = MarketConverterController(scope = viewModelScope, uiState = refresh.uiState)
+    private val converter: MarketConverterController = MarketConverterController(scope = viewModelScope, uiState = refresh.uiState)
 
     val fromAssetId: StateFlow<String> get() = converter.fromAssetId
     val toAssetId: StateFlow<String> get() = converter.toAssetId
@@ -306,13 +306,13 @@ class MarketViewModel(
     private fun checkForUpdatesSilently() = updates.checkSilently()
 
     /** Cache-first start; see [MarketRefreshController.loadInitialData]. */
-    fun loadInitialData() = refresh.loadInitialData()
+    fun loadInitialData(): Unit = refresh.loadInitialData()
 
-    fun startAutoRefresh() = refresh.startAutoRefresh()
+    fun startAutoRefresh(): Unit = refresh.startAutoRefresh()
 
-    fun stopAutoRefresh() = refresh.stopAutoRefresh()
+    fun stopAutoRefresh(): Unit = refresh.stopAutoRefresh()
 
-    fun refreshNow(silent: Boolean = false) = refresh.refreshNow(silent)
+    fun refreshNow(silent: Boolean = false): Unit = refresh.refreshNow(silent)
 
     /** A refresh brought new prices: the open sheets follow them, and an open chart may reload. */
     private fun followFreshAssets(assets: List<MarketAsset>) {
