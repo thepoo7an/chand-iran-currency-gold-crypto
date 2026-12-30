@@ -2,7 +2,9 @@
 #
 # - Gradle: versions live in gradle/libs.versions.toml (version catalog), which Dependabot reads from the
 #   root project directory.
-# - GitHub Actions: every `uses:` in .github/workflows.
+# - GitHub Actions: every `uses:` in .github/workflows. Each one is pinned to a full commit SHA with the
+#   exact version tag as a trailing comment (`uses: owner/action@<sha> # vX.Y.Z`); Dependabot bumps the SHA
+#   and rewrites the comment in the same PR, so keep that format when adding a new action.
 #
 # Runs weekly on Saturday morning Tehran time so the PRs are waiting at the start of the Iranian work week.
 # Related libraries are grouped so one PR moves them together (e.g. the Kotlin compiler plugins and AGP,
