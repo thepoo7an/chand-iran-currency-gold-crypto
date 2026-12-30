@@ -8,27 +8,19 @@ import androidx.lifecycle.viewModelScope
 import ir.thepoo7an.chand.data.LocalBackupImportMode
 import ir.thepoo7an.chand.data.LocalBackupImportSummary
 import ir.thepoo7an.chand.data.MarketRepository
-import ir.thepoo7an.chand.data.AutoRefreshPolicy
 import ir.thepoo7an.chand.data.PortfolioHistoryCalculator
 import ir.thepoo7an.chand.data.PortfolioHistoryPoint
 import ir.thepoo7an.chand.data.PortfolioHistoryResult
 import ir.thepoo7an.chand.data.PortfolioSummary
 import ir.thepoo7an.chand.data.PortfolioValuation
-import ir.thepoo7an.chand.data.SnapshotPolicy
+import ir.thepoo7an.chand.data.PreferencesRepository
 import ir.thepoo7an.chand.data.SpreadSamplePolicy
 import ir.thepoo7an.chand.data.SpreadSummary
-import ir.thepoo7an.chand.data.PreferencesRepository
-import ir.thepoo7an.chand.alerts.PriceAlertEvaluator
 import ir.thepoo7an.chand.model.AlertRuleType
 import ir.thepoo7an.chand.model.AppLanguage
 import ir.thepoo7an.chand.model.AppPreferences
 import ir.thepoo7an.chand.model.AssetCategory
 import ir.thepoo7an.chand.model.AssetHistoryPoint
-import ir.thepoo7an.chand.model.AssetHistoryResult
-import ir.thepoo7an.chand.model.DataFreshness
-import ir.thepoo7an.chand.network.ProviderHealthRecord
-import ir.thepoo7an.chand.network.PriceEvidence
-import ir.thepoo7an.chand.network.MarketValidationConfig
 import ir.thepoo7an.chand.model.MarketAsset
 import ir.thepoo7an.chand.model.MarketUiState
 import ir.thepoo7an.chand.model.PortfolioHolding
@@ -36,41 +28,30 @@ import ir.thepoo7an.chand.model.PriceAlert
 import ir.thepoo7an.chand.model.RemoteAppConfig
 import ir.thepoo7an.chand.model.ThemeMode
 import ir.thepoo7an.chand.model.TimeRange
-import java.util.UUID
 import ir.thepoo7an.chand.network.AndroidNetworkCostSource
 import ir.thepoo7an.chand.network.AppUpdateDownloadState
-import ir.thepoo7an.chand.network.DataSaverMode
-import ir.thepoo7an.chand.network.DataSaverPolicy
-import ir.thepoo7an.chand.network.NetworkCostSource
 import ir.thepoo7an.chand.network.AppUpdateInfo
 import ir.thepoo7an.chand.network.AppUpdateState
+import ir.thepoo7an.chand.network.DataSaverMode
+import ir.thepoo7an.chand.network.DataSaverPolicy
 import ir.thepoo7an.chand.network.InstallLaunchResult
 import ir.thepoo7an.chand.network.LiveConfigRegistry
-import ir.thepoo7an.chand.network.RemoteConfigSyncResult
+import ir.thepoo7an.chand.network.NetworkCostSource
+import ir.thepoo7an.chand.network.ProviderHealthRecord
 import ir.thepoo7an.chand.network.RemoteConfigUiState
-import ir.thepoo7an.chand.network.TomanRateBasis
-import ir.thepoo7an.chand.network.traffic.TrafficContext
-import ir.thepoo7an.chand.network.traffic.TrafficOrigin
 import ir.thepoo7an.chand.util.AppLog
-import ir.thepoo7an.chand.widget.WidgetSyncCoordinator
-import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.Job
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
-import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
-import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 
 class MarketViewModel(
@@ -147,7 +128,7 @@ class MarketViewModel(
         initialValue = LiveConfigRegistry.currentConfig()
     )
 
-    private val userActions = MarketUserActionsDelegate(
+    private val userActions: MarketUserActionsDelegate = MarketUserActionsDelegate(
         scope = viewModelScope,
         repository = repository,
         preferencesFlow = preferences,
@@ -178,8 +159,26 @@ class MarketViewModel(
     val isHistoryLoading: StateFlow<Boolean> get() = historyDelegate.isHistoryLoading
     val isHistoryDeferred: StateFlow<Boolean> get() = historyDelegate.isHistoryDeferred
 
-    private val _uiState = MutableStateFlow<MarketUiState>(MarketUiState.Loading)
-    val uiState: StateFlow<MarketUiState> = _uiState.asStateFlow()
+    // The list state and everything that refreshes it (see MarketRefreshController).
+    private val refresh: MarketRefreshController = MarketRefreshController(
+        scope = viewModelScope,
+        repository = repository,
+        storedPreferences = prefsRepo.preferencesFlow,
+        preferences = preferences,
+        liveConfig = liveConfig,
+        clockMillis = clockMillis,
+        onLiveConfigSynced = { configVersion, syncedAtMillis, versionChanged ->
+            userActions.markLiveConfigSynced(
+                configVersion = configVersion,
+                syncedAtMillis = syncedAtMillis,
+                versionChanged = versionChanged
+            )
+        },
+        onFreshAssets = ::followFreshAssets
+    )
+    val uiState: StateFlow<MarketUiState> get() = refresh.uiState
+
+    private val settings: MarketSettingsActions = MarketSettingsActions(viewModelScope, repository)
 
     private val _selectedCategory = MutableStateFlow(AssetCategory.ALL)
     val selectedCategory: StateFlow<AssetCategory> = _selectedCategory.asStateFlow()
@@ -232,37 +231,19 @@ class MarketViewModel(
     val updateDownloadState: StateFlow<AppUpdateDownloadState> get() = updates.updateDownloadState
     val installApkRequests: SharedFlow<String> get() = updates.installApkRequests
 
-    // Converter State
-    private val _fromAssetId = MutableStateFlow("USD")
-    val fromAssetId: StateFlow<String> = _fromAssetId.asStateFlow()
+    // Converter state and actions (see MarketConverterController).
+    private val converter: MarketConverterController = MarketConverterController(scope = viewModelScope, uiState = refresh.uiState)
 
-    private val _toAssetId = MutableStateFlow(TOMAN_ASSET_ID)
-    val toAssetId: StateFlow<String> = _toAssetId.asStateFlow()
+    val fromAssetId: StateFlow<String> get() = converter.fromAssetId
+    val toAssetId: StateFlow<String> get() = converter.toAssetId
+    val converterInput: StateFlow<String> get() = converter.converterInput
 
-    private val _converterInput = MutableStateFlow("100")
-    val converterInput: StateFlow<String> = _converterInput.asStateFlow()
-
-    /**
-     * The pair the converter shows and acts on. A saved id that is no longer usable (asset dropped
-     * from the list or priceless) resolves through [ConverterAssetResolver]; while nothing usable is
-     * loaded the saved ids pass through unchanged. Once the prices settle, [reconcileConverterSelection]
-     * writes the resolved pair back into [fromAssetId]/[toAssetId], so both always agree.
-     */
-    val converterAssetIds: StateFlow<ConverterAssetIds> = combine(
-        _fromAssetId,
-        _toAssetId,
-        _uiState
-    ) { from, to, state ->
-        ConverterAssetResolver.resolve(from, to, usableConverterIds(state)) ?: ConverterAssetIds(from, to)
-    }.stateIn(
-        scope = viewModelScope,
-        started = SharingStarted.Eagerly,
-        initialValue = ConverterAssetIds(_fromAssetId.value, _toAssetId.value)
-    )
+    /** The pair the converter shows and acts on; see [MarketConverterController.converterAssetIds]. */
+    val converterAssetIds: StateFlow<ConverterAssetIds> get() = converter.converterAssetIds
 
     val portfolioSummary: StateFlow<PortfolioSummary> = combine(
         portfolioHoldings,
-        _uiState
+        uiState
     ) { holdings, state ->
         val assets = (state as? MarketUiState.Ready)?.assets.orEmpty()
         PortfolioValuation.evaluate(holdings, assets)
@@ -274,7 +255,7 @@ class MarketViewModel(
 
     val portfolioHistory: StateFlow<PortfolioHistoryResult> = combine(
         portfolioHoldings,
-        _uiState
+        uiState
     ) { holdings, _ ->
         val nowSec = clockMillis() / 1000L
         val samples = repository.priceSampleStore.cached()
@@ -296,53 +277,24 @@ class MarketViewModel(
         )
 
     val filteredAssets: StateFlow<List<MarketAsset>> = combine(
-        _uiState,
+        uiState,
         preferences,
         _selectedCategory,
         _searchQuery
     ) { state, prefs, category, query ->
-        val ready = state as? MarketUiState.Ready ?: return@combine emptyList()
-        val q = query.trim().lowercase()
-        val hiddenCategories = if (prefs.hideUnpricedCategories && q.isEmpty()) {
-            ready.assets
-                .groupBy { it.category }
-                .filterValues { group ->
-                    group.none { it.hasUsablePrimaryPrice && it.freshness != DataFreshness.UNAVAILABLE }
-                }
-                .keys
-        } else {
-            emptySet()
-        }
-        ready.assets
-            .filter { asset ->
-                val matchesCat = when (category) {
-                    AssetCategory.ALL -> asset.category !in hiddenCategories
-                    AssetCategory.PINNED -> asset.id in prefs.pinnedIds
-                    else -> asset.category == category
-                }
-                val matchesQuery = q.isEmpty() ||
-                    asset.nameFa.lowercase().contains(q) ||
-                    asset.nameEn.lowercase().contains(q) ||
-                    asset.symbol.lowercase().contains(q) ||
-                    asset.id.lowercase().contains(q)
-                matchesCat && matchesQuery
-            }
-            .sortedByDescending { it.id in prefs.pinnedIds }
+        MarketAssetFilter.filter(state, prefs, category, query)
     }.stateIn(
         scope = viewModelScope,
         started = SharingStarted.WhileSubscribed(5_000),
         initialValue = emptyList()
     )
 
-    private var pollingJob: Job? = null
-    private var refreshJob: Job? = null
-
     init {
-        observeConverterSelection()
+        converter.observeSelection()
         if (autoStart) {
             loadInitialData()
-            observeNetworkRestoration()
-            syncLiveConfigSilently()
+            refresh.observeNetworkRestoration()
+            refresh.syncLiveConfigSilently()
             checkForUpdatesSilently()
             viewModelScope.launch {
                 val existingAlerts = runCatching { repository.getPriceAlerts() }.getOrDefault(emptyList())
@@ -351,245 +303,26 @@ class MarketViewModel(
         }
     }
 
-    /**
-     * Persists the resolved converter pair once real prices have settled (a Ready list with priced
-     * assets that is not mid-refresh). Loading, error and empty states never touch the saved ids,
-     * and a cached snapshot that is still being revalidated waits for the fresh list first.
-     * Only [_uiState] is observed and ids are written only when they change, so this cannot loop.
-     */
-    private fun observeConverterSelection() {
-        viewModelScope.launch {
-            _uiState.collect { state ->
-                if (state is MarketUiState.Ready && !state.isRefreshing) {
-                    reconcileConverterSelection(state)
-                }
-            }
-        }
-    }
-
-    private fun usableConverterIds(state: MarketUiState): List<String> =
-        (state as? MarketUiState.Ready)?.assets.orEmpty()
-            .filter { it.priceToman > 0.0 }
-            .map { it.id }
-
-    /** The pair the converter currently shows; actions start from it, never from a hidden saved id. */
-    private fun effectiveConverterIds(): ConverterAssetIds =
-        ConverterAssetResolver.resolve(_fromAssetId.value, _toAssetId.value, usableConverterIds(_uiState.value))
-            ?: ConverterAssetIds(_fromAssetId.value, _toAssetId.value)
-
-    private fun reconcileConverterSelection(state: MarketUiState) {
-        val resolved = ConverterAssetResolver.resolve(
-            _fromAssetId.value,
-            _toAssetId.value,
-            usableConverterIds(state)
-        ) ?: return
-        if (resolved.fromId != _fromAssetId.value) _fromAssetId.value = resolved.fromId
-        if (resolved.toId != _toAssetId.value) _toAssetId.value = resolved.toId
-    }
-
-    private fun observeNetworkRestoration() {
-        viewModelScope.launch {
-            WidgetSyncCoordinator.networkRestoredEvents.collect {
-                refreshNow(silent = true)
-            }
-        }
-    }
-
-    private fun syncLiveConfigSilently() {
-        viewModelScope.launch {
-            try {
-                val prefs = prefsRepo.preferencesFlow.first()
-                val result = repository.syncLiveConfig(
-                    repoSlug = prefs.githubRepoSlug,
-                    customUrl = prefs.liveConfigUrl
-                )
-                if (result is RemoteConfigSyncResult.Applied) {
-                    userActions.markLiveConfigSynced(
-                        configVersion = result.config.configVersion,
-                        syncedAtMillis = result.syncedAtMillis,
-                        versionChanged = result.versionChanged
-                    )
-                    if (result.versionChanged) {
-                        refreshNow(silent = true)
-                    }
-                }
-            } catch (ce: CancellationException) {
-                throw ce
-            } catch (t: Throwable) {
-                // Silent remote config sync must never disrupt startup, but it must be diagnosable.
-                AppLog.w("Background live-config sync failed", t)
-            }
-        }
-    }
-
     private fun checkForUpdatesSilently() = updates.checkSilently()
 
-    /**
-     * Cache-first start: the persisted snapshot is rendered immediately and the network is only
-     * consulted when it is actually stale. A snapshot younger than
-     * [SnapshotPolicy.SOFT_TTL_MS] means the process was just killed and remounted, so firing
-     * another multi-provider fetch would be pure waste — the auto-refresh loop (and the widget
-     * sync) revalidate on their own cadence.
-     */
-    fun loadInitialData() {
-        viewModelScope.launch {
-            var servesFreshCache = false
-            try {
-                repository.hydrateLiveConfig()
-                val cached = repository.loadCached()
-                if (cached != null && cached.assets.isNotEmpty()) {
-                    servesFreshCache = SnapshotPolicy.isFresh(cached.updatedAtMillis, clockMillis())
-                    _uiState.value = MarketUiState.Ready(
-                        // The snapshot is what we are *serving*, so the state keeps saying CACHED; each
-                        // asset keeps the verdict of the quotes it was built from. Rewriting them all to
-                        // CACHED is exactly what made the sheet claim a cached price while its own rows
-                        // reported stale provider observations.
-                        assets = cached.assets.map { asset ->
-                            val evidence = PriceEvidence.derive(
-                                asset = asset,
-                                nowMillis = clockMillis(),
-                                maxAgeMillis = MarketValidationConfig.liveMaxAgeMillisFor(asset.category),
-                                servedFromCacheAtMillis = cached.updatedAtMillis
-                            )
-                            asset.copy(
-                                freshness = evidence.status,
-                                servedFromCacheAtMillis = cached.updatedAtMillis
-                            )
-                        },
-                        lastUpdatedMillis = cached.updatedAtMillis,
-                        isRefreshing = !servesFreshCache,
-                        sourceSummary = cached.sourceSummary,
-                        freshness = DataFreshness.CACHED
-                    )
-                }
-            } catch (ce: CancellationException) {
-                throw ce
-            } catch (_: Throwable) {
-                // Ignore corrupted/missing cache on first launch
-            }
-            if (servesFreshCache) {
-                AppLog.d("Skipping the startup refresh: the cached snapshot is still fresh")
-                return@launch
-            }
-            refreshNow(silent = false)
+    /** Cache-first start; see [MarketRefreshController.loadInitialData]. */
+    fun loadInitialData(): Unit = refresh.loadInitialData()
+
+    fun startAutoRefresh(): Unit = refresh.startAutoRefresh()
+
+    fun stopAutoRefresh(): Unit = refresh.stopAutoRefresh()
+
+    fun refreshNow(silent: Boolean = false): Unit = refresh.refreshNow(silent)
+
+    /** A refresh brought new prices: the open sheets follow them, and an open chart may reload. */
+    private fun followFreshAssets(assets: List<MarketAsset>) {
+        _selectedAssetForDetail.update { openAsset ->
+            openAsset?.let { asset -> assets.firstOrNull { it.id == asset.id } ?: asset }
         }
-    }
-
-    fun startAutoRefresh() {
-        pollingJob?.cancel()
-        pollingJob = viewModelScope.launch {
-            combine(
-                preferences.map { it.refreshIntervalSeconds },
-                liveConfig.map { it.features.minAutoRefreshSeconds }
-            ) { intervalSec, minIntervalSec ->
-                if (intervalSec <= 0) 0 else maxOf(intervalSec, minIntervalSec)
-            }
-                .distinctUntilChanged()
-                .collectLatest { effectiveIntervalSec ->
-                    if (effectiveIntervalSec <= 0) return@collectLatest
-                    val intervalMillis = effectiveIntervalSec * 1000L
-                    // First poll is due one interval after the prices on screen were fetched (at once after a
-                    // long background stay), not one full interval after the resume.
-                    var nextDelayMillis = AutoRefreshPolicy.firstDelayMillis(
-                        intervalMillis = intervalMillis,
-                        lastUpdatedMillis = (_uiState.value as? MarketUiState.Ready)?.lastUpdatedMillis,
-                        nowMillis = clockMillis()
-                    )
-                    while (isActive) {
-                        delay(nextDelayMillis)
-                        refreshNow(silent = true)
-                        nextDelayMillis = intervalMillis
-                    }
-                }
+        _selectedAssetForSourceBreakdown.update { openAsset ->
+            openAsset?.let { asset -> assets.firstOrNull { it.id == asset.id } ?: asset }
         }
-    }
-
-    fun stopAutoRefresh() {
-        pollingJob?.cancel()
-        pollingJob = null
-    }
-
-    fun refreshNow(silent: Boolean = false) {
-        if (!silent) {
-            _uiState.update { state ->
-                when (state) {
-                    is MarketUiState.Ready -> state.copy(isRefreshing = true)
-                    is MarketUiState.Error -> MarketUiState.Loading
-                    MarketUiState.Loading -> state
-                }
-            }
-        }
-
-        if (refreshJob?.isActive == true) {
-            return
-        }
-
-        refreshJob = viewModelScope.launch {
-            try {
-                // Silent means the polling loop asked; a visible refresh is the user pressing refresh.
-                // The origin is the only thing added: the timing and the call itself are untouched.
-                val origin = if (silent) TrafficOrigin.FOREGROUND_REFRESH else TrafficOrigin.USER_MANUAL
-                val sync = try {
-                    // The list shows the new prices as soon as they are saved; widgets redraw in the background.
-                    TrafficContext.withOrigin(origin) {
-                        repository.refreshMarket(manualBypass = !silent, awaitWidgetUpdate = false)
-                    }
-                } catch (ce: CancellationException) {
-                    throw ce
-                } catch (t: Throwable) {
-                    AppLog.e("Market refresh failed", t)
-                    null
-                }
-
-                val existingReady = _uiState.value as? MarketUiState.Ready
-                val existingHasUsableCache = existingReady?.assets?.any { it.hasUsablePrimaryPrice } == true
-                val incomingUsable = sync != null && sync.assets.isNotEmpty() &&
-                    (sync.freshness != DataFreshness.UNAVAILABLE || !existingHasUsableCache)
-
-                if (incomingUsable) {
-                    _uiState.value = MarketUiState.Ready(
-                        // A revalidated payload is no longer "served from the snapshot".
-                        assets = sync.assets.map { it.copy(servedFromCacheAtMillis = 0L) },
-                        lastUpdatedMillis = sync.updatedAtMillis,
-                        isRefreshing = false,
-                        sourceSummary = sync.sourceSummary,
-                        freshness = sync.freshness,
-                        errorBanner = when {
-                            sync.freshness == DataFreshness.LIVE -> null
-                            sync.freshness == DataFreshness.DELAYED -> "delayed"
-                            sync.sourceSummary.contains(TomanRateBasis.OFFLINE_REFERENCE.labelEn) -> "offline_reference"
-                            else -> "offline"
-                        }
-                    )
-                    _selectedAssetForDetail.update { openAsset ->
-                        openAsset?.let { asset -> sync.assets.firstOrNull { it.id == asset.id } ?: asset }
-                    }
-                    _selectedAssetForSourceBreakdown.update { openAsset ->
-                        openAsset?.let { asset -> sync.assets.firstOrNull { it.id == asset.id } ?: asset }
-                    }
-                    reloadOpenHistoryIfStale()
-                } else {
-                    _uiState.update { state ->
-                        when (state) {
-                            is MarketUiState.Ready -> state.copy(
-                                isRefreshing = false,
-                                freshness = DataFreshness.CACHED,
-                                errorBanner = "offline"
-                            )
-                            is MarketUiState.Error, MarketUiState.Loading -> MarketUiState.Error("network_unavailable")
-                        }
-                    }
-                }
-            } finally {
-                _uiState.update { state ->
-                    if (state is MarketUiState.Ready && state.isRefreshing) {
-                        state.copy(isRefreshing = false)
-                    } else {
-                        state
-                    }
-                }
-            }
-        }
+        reloadOpenHistoryIfStale()
     }
 
     fun selectCategory(category: AssetCategory) {
@@ -600,106 +333,42 @@ class MarketViewModel(
         _searchQuery.value = query
     }
 
-    fun togglePin(assetId: String) {
-        viewModelScope.launch {
-            repository.togglePin(assetId)
-        }
-    }
+    fun togglePin(assetId: String) = settings.togglePin(assetId)
 
-    fun setThemeMode(mode: ThemeMode) {
-        viewModelScope.launch {
-            repository.setThemeMode(mode)
-        }
-    }
+    fun setThemeMode(mode: ThemeMode) = settings.setThemeMode(mode)
 
-    fun setLanguage(language: AppLanguage) {
-        viewModelScope.launch {
-            repository.setLanguage(language)
-        }
-    }
+    fun setLanguage(language: AppLanguage) = settings.setLanguage(language)
 
-    fun setUsePersianDigits(enabled: Boolean) {
-        viewModelScope.launch {
-            repository.setUsePersianDigits(enabled)
-        }
-    }
+    fun setUsePersianDigits(enabled: Boolean) = settings.setUsePersianDigits(enabled)
 
-    fun setIsGridView(isGrid: Boolean) {
-        viewModelScope.launch {
-            repository.setIsGridView(isGrid)
-        }
-    }
+    fun setIsGridView(isGrid: Boolean) = settings.setIsGridView(isGrid)
 
-    fun setDataSaverMode(mode: DataSaverMode) {
-        viewModelScope.launch {
-            repository.setDataSaverMode(mode)
-        }
-    }
+    fun setDataSaverMode(mode: DataSaverMode) = settings.setDataSaverMode(mode)
 
-    fun setRefreshInterval(seconds: Int) {
-        viewModelScope.launch {
-            repository.setRefreshInterval(seconds)
-        }
-    }
+    fun setRefreshInterval(seconds: Int) = settings.setRefreshInterval(seconds)
 
-    fun setWidgetTranslucent(enabled: Boolean) {
-        viewModelScope.launch {
-            repository.setWidgetTranslucent(enabled)
-        }
-    }
+    fun setWidgetTranslucent(enabled: Boolean) = settings.setWidgetTranslucent(enabled)
 
-    fun setWidgetOpacityPercent(percent: Int) {
-        viewModelScope.launch {
-            repository.setWidgetOpacityPercent(percent)
-        }
-    }
+    fun setWidgetOpacityPercent(percent: Int) = settings.setWidgetOpacityPercent(percent)
 
-    fun setWidgetHeroAssetId(assetId: String) {
-        viewModelScope.launch {
-            repository.setWidgetHeroAssetId(assetId)
-        }
-    }
+    fun setWidgetHeroAssetId(assetId: String) = settings.setWidgetHeroAssetId(assetId)
 
-    fun setShowSupportCard(enabled: Boolean) {
-        viewModelScope.launch {
-            repository.setShowSupportCard(enabled)
-        }
-    }
+    fun setShowSupportCard(enabled: Boolean) = settings.setShowSupportCard(enabled)
 
-    fun toggleComparisonAsset(assetId: String) {
-        viewModelScope.launch {
-            repository.toggleComparisonAsset(assetId)
-        }
-    }
+    fun toggleComparisonAsset(assetId: String) = settings.toggleComparisonAsset(assetId)
 
-    fun setHideUnpricedCategories(enabled: Boolean) {
-        viewModelScope.launch {
-            repository.setHideUnpricedCategories(enabled)
-        }
-    }
+    fun setHideUnpricedCategories(enabled: Boolean) = settings.setHideUnpricedCategories(enabled)
 
-    fun setPortfolioHideBalances(hidden: Boolean) {
-        viewModelScope.launch {
-            repository.setPortfolioHideBalances(hidden)
-        }
-    }
+    fun setPortfolioHideBalances(hidden: Boolean) = settings.setPortfolioHideBalances(hidden)
 
     fun setGoldCalcDefaults(
         wage: String,
         profit: String,
         tax: String,
         is24K: Boolean
-    ) {
-        viewModelScope.launch {
-            repository.setGoldCalcDefaults(wage, profit, tax, is24K)
-        }
-    }
+    ) = settings.setGoldCalcDefaults(wage, profit, tax, is24K)
 
-    fun clearWidgetInstanceAssets(appWidgetId: Int) {
-        viewModelScope.launch {
-            repository.clearWidgetInstanceAssets(appWidgetId)
-        }
-    }
+    fun clearWidgetInstanceAssets(appWidgetId: Int) = settings.clearWidgetInstanceAssets(appWidgetId)
 
     fun upsertPortfolioHolding(
         existingId: String?,
@@ -768,20 +437,14 @@ class MarketViewModel(
     fun setGithubRepoSlug(slug: String) {
         val trimmed = slug.trim()
         val changed = trimmed != preferences.value.githubRepoSlug
-        viewModelScope.launch {
-            repository.setGithubRepoSlug(trimmed)
-        }
+        settings.setGithubRepoSlug(trimmed)
         if (changed) {
             updates.reset()
             userActions.resetLiveConfigSyncUi()
         }
     }
 
-    fun setLiveConfigUrl(url: String) {
-        viewModelScope.launch {
-            repository.setLiveConfigUrl(url)
-        }
-    }
+    fun setLiveConfigUrl(url: String) = settings.setLiveConfigUrl(url)
 
     fun syncLiveConfigNow(customUrlOverride: String? = null, repoOverride: String? = null) =
         userActions.syncLiveConfigNow(customUrlOverride, repoOverride)
@@ -790,9 +453,7 @@ class MarketViewModel(
 
     fun dismissLiveNotice(noticeId: String) {
         if (noticeId.isBlank()) return
-        viewModelScope.launch {
-            repository.setDismissedLiveNoticeId(noticeId)
-        }
+        settings.setDismissedLiveNoticeId(noticeId)
     }
 
     fun checkForUpdates(repoOverride: String? = null) = updates.check(repoOverride)
@@ -831,7 +492,7 @@ class MarketViewModel(
      * not loaded yet, so the caller can try again once the market state is ready.
      */
     fun openAssetDetailById(assetId: String): Boolean {
-        val asset = (_uiState.value as? MarketUiState.Ready)?.assets?.firstOrNull { it.id == assetId }
+        val asset = (uiState.value as? MarketUiState.Ready)?.assets?.firstOrNull { it.id == assetId }
             ?: return false
         openAssetDetail(asset)
         return true
@@ -860,7 +521,7 @@ class MarketViewModel(
         historyDelegate.loadHistoryFor(asset, range, forceRefresh = false)
         val cmpId = comparisonAssetId.value
         if (cmpId != null) {
-            val cmpAsset = (_uiState.value as? MarketUiState.Ready)?.assets?.firstOrNull { it.id == cmpId }
+            val cmpAsset = (uiState.value as? MarketUiState.Ready)?.assets?.firstOrNull { it.id == cmpId }
             historyDelegate.loadComparisonHistory(cmpAsset, range)
         }
     }
@@ -891,62 +552,17 @@ class MarketViewModel(
     }
 
     // Converter actions
-    fun setFromAsset(assetId: String) {
-        val current = effectiveConverterIds()
-        _toAssetId.value = if (assetId == current.toId) current.fromId else current.toId
-        _fromAssetId.value = assetId
-    }
+    fun setFromAsset(assetId: String) = converter.setFromAsset(assetId)
 
-    fun setToAsset(assetId: String) {
-        val current = effectiveConverterIds()
-        _fromAssetId.value = if (assetId == current.fromId) current.toId else current.fromId
-        _toAssetId.value = assetId
-    }
+    fun setToAsset(assetId: String) = converter.setToAsset(assetId)
 
-    fun prepareConverterForAsset(assetId: String) {
-        _fromAssetId.value = assetId
-        _toAssetId.value = TOMAN_ASSET_ID
-        _converterInput.value = "1"
-    }
+    fun prepareConverterForAsset(assetId: String) = converter.prepareForAsset(assetId)
 
-    fun swapConverterAssets() {
-        val current = effectiveConverterIds()
-        _fromAssetId.value = current.toId
-        _toAssetId.value = current.fromId
-    }
+    fun swapConverterAssets() = converter.swapAssets()
 
-    fun setConverterPreset(value: String) {
-        _converterInput.value = value
-    }
+    fun setConverterPreset(value: String) = converter.setPreset(value)
 
-    fun onKeypadPress(key: String) {
-        val current = _converterInput.value
-        when (key) {
-            "C" -> _converterInput.value = "0"
-            "BACKSPACE" -> {
-                _converterInput.value = if (current.length <= 1) "0" else current.dropLast(1)
-            }
-            "." -> {
-                if (!current.contains(".") && current.length < 15) {
-                    _converterInput.value = if (current.isEmpty()) "0." else "$current."
-                }
-            }
-            "000" -> {
-                if (current.isEmpty() || current == "0") {
-                    _converterInput.value = "0"
-                    return
-                }
-                if (current.length + 3 <= 16) {
-                    _converterInput.value = current + "000"
-                }
-            }
-            else -> {
-                if (key.length != 1 || !key[0].isDigit()) return
-                if (current.length >= 16) return
-                _converterInput.value = if (current.isEmpty() || current == "0") key else current + key
-            }
-        }
-    }
+    fun onKeypadPress(key: String) = converter.onKeypadPress(key)
 }
 
 /** See [MarketViewModel.historyMeta]. */
