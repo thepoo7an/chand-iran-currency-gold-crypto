@@ -356,7 +356,7 @@ fun UpdateCatalogDialog(
                 // In-App Download / Install Section
                 when {
                     isDownloadingThis -> {
-                        val downloading = downloadState as AppUpdateDownloadState.Downloading
+                        val downloading = downloadState
                         val targetProgress = downloading.progressFraction
                         Surface(
                             shape = RoundedCornerShape(16.dp),

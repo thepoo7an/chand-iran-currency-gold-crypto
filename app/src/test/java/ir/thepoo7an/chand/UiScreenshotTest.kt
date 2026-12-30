@@ -11,6 +11,7 @@ import ir.thepoo7an.chand.model.AssetCategory
 import ir.thepoo7an.chand.model.DataFreshness
 import ir.thepoo7an.chand.model.MarketAsset
 import ir.thepoo7an.chand.model.MarketUiState
+import ir.thepoo7an.chand.model.ThemeMode
 import ir.thepoo7an.chand.network.LiveConfigRegistry
 import ir.thepoo7an.chand.ui.screens.MarketFeedScreen
 import ir.thepoo7an.chand.ui.strings.stringsFor
@@ -109,7 +110,7 @@ class UiScreenshotTest {
         )
     }
 
-    private fun render(language: AppLanguage) {
+    private fun render(language: AppLanguage, themeMode: ThemeMode = ThemeMode.AMOLED) {
         Locale.setDefault(if (language == AppLanguage.FA) Locale.forLanguageTag("fa-IR") else Locale.US)
         val assets = sampleAssets()
         val state = MarketUiState.Ready(
@@ -118,11 +119,11 @@ class UiScreenshotTest {
             sourceSummary = "Free Market (USDT 24/7) • Wallex • Bitpin • Nobitex",
             freshness = DataFreshness.LIVE
         )
-        val prefs = AppPreferences(language = language)
+        val prefs = AppPreferences(language = language, themeMode = themeMode)
         val strings = stringsFor(language)
         composeRule.activityRule.scenario.onActivity { activity ->
             activity.setContent {
-                ChandTheme(language = language) {
+                ChandTheme(themeMode = themeMode, language = language) {
                     MarketFeedScreen(
                         uiState = state,
                         filteredAssets = assets,

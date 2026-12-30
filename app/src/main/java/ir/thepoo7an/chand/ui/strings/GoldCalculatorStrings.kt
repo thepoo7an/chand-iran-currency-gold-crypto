@@ -31,6 +31,7 @@ data class GoldCalculatorStrings(
     val staleBasis: String = "The market price for this karat is not live right now; the total may be out of date.",
     val invalidPercent: String = "Wage cannot be negative and profit and tax must be between 0 and 100.",
     val copyAction: String = "Copy total",
+    val copyBreakdownAction: String = "Copy breakdown",
     val copiedMessage: String = "Copied",
     val closeAction: String = "Close",
     val clearAction: String = "Clear"
@@ -64,6 +65,7 @@ data class GoldCalculatorStrings(
             staleBasis = "نرخ بازار این عیار همین حالا زنده نیست؛ جمع کل ممکن است قدیمی باشد.",
             invalidPercent = "اجرت نمی‌تواند منفی باشد و سود و مالیات باید بین ۰ و ۱۰۰ باشند.",
             copyAction = "کپی قیمت نهایی",
+            copyBreakdownAction = "کپی ریز فاکتور",
             copiedMessage = "کپی شد",
             closeAction = "بستن",
             clearAction = "پاک کردن"
