@@ -38,7 +38,7 @@ out of scope.
 | --- | --- | --- |
 | CodeQL (`.github/workflows/codeql.yml`) | `security-extended` queries over the Kotlin/Java app (compiled with `:app:assembleGithubDebug`, same JDK 21 / Gradle 9.9.4 as CI) and over the GitHub Actions workflows. Runs on pushes to `main`, pull requests to `main` and weekly. | Security → Code scanning, and annotations on the PR |
 | Dependency review (`.github/workflows/dependency-review.yml`) | Fails a pull request that introduces a dependency with a known **high or critical** vulnerability. Needs the repository's dependency graph (Settings → Code security); while it is off the job passes with a warning. | PR checks |
-| Dependabot (`.github/dependabot.yml`) | Weekly version updates for Gradle and GitHub Actions. Dependabot **alerts / security updates** are switched on by the owner in Settings → Code security. | Pull requests / Security → Dependabot |
+| Dependabot (`.github/dependabot.yml`) | Weekly version updates for Gradle and GitHub Actions. Every `uses:` in the workflows is pinned to a full commit SHA (version tag in a trailing comment), and Dependabot updates the SHA and comment together. Dependabot **alerts / security updates** are switched on by the owner in Settings → Code security. | Pull requests / Security → Dependabot |
 
 ### Triaged CodeQL alerts
 

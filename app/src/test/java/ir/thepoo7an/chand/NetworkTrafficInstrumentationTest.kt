@@ -12,7 +12,6 @@ import ir.thepoo7an.chand.network.traffic.NetworkTrafficTags
 import ir.thepoo7an.chand.network.traffic.ProviderAttribution
 import ir.thepoo7an.chand.network.traffic.summarizeTraffic
 import java.io.ByteArrayOutputStream
-import java.util.Collections
 import java.util.concurrent.TimeUnit
 import java.util.zip.GZIPOutputStream
 import kotlinx.coroutines.Dispatchers
@@ -60,7 +59,7 @@ class NetworkTrafficInstrumentationTest {
     @get:Rule
     val server = MockWebServer()
 
-    private val samples = Collections.synchronizedList(mutableListOf<NetworkTrafficSample>())
+    private val samples = AwaitableList<NetworkTrafficSample>()
 
     @Before
     fun installRecorder() {
@@ -536,11 +535,7 @@ class NetworkTrafficInstrumentationTest {
      * asserted immediately would be racing the listener, not testing it.
      */
     private fun awaitSample(count: Int): List<NetworkTrafficSample> {
-        val deadline = System.currentTimeMillis() + 5_000L
-        while (samples.size < count && System.currentTimeMillis() < deadline) {
-            Thread.sleep(20L)
-        }
-        val snapshot = synchronized(samples) { samples.toList() }
+        val snapshot = samples.awaitSnapshot { it.size >= count }
         assertEquals("expected $count measured call(s), got ${snapshot.size}", count, snapshot.size)
         return snapshot
     }

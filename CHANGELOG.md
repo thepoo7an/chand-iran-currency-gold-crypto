@@ -17,6 +17,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   قدیمی بازیابی شود، همان انتقال دوباره و با ادغام بر اساس شناسه انجام می‌شود.
   *Portfolio holdings moved out of the cloud-backed settings file into their own DataStore, excluded
   from cloud backup and kept for device-to-device transfer; one-time, idempotent migration.*
+- **CI:** همهٔ GitHub Actionهای `.github/workflows/` حالا به SHA کامل کامیت سنجاق شده‌اند و تگ دقیق نسخه
+  در کامنت کنار هر خط آمده است (همان نسخه‌های اصلی قبلی). Dependabot هم SHA و هم کامنت را به‌روز نگه می‌دارد.
+  هشدارهای CodeQL از نوع `actions/unpinned-tag` با این تغییر بسته می‌شوند. خود برنامه تغییری نکرده است.
 
 ## [1.10.0] - 2026-12-29
 

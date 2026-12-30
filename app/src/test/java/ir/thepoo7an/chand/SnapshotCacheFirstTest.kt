@@ -175,14 +175,21 @@ class SnapshotCacheFirstTest {
         rateBasis = TomanRateBasis.USDT_FREE_MARKET_MEDIAN
     )
 
-    private fun awaitCondition(timeoutMs: Long = 3_000L, predicate: () -> Boolean) {
-        val deadline = System.currentTimeMillis() + timeoutMs
-        while (System.currentTimeMillis() < deadline) {
-            testDispatcher.scheduler.runCurrent()
-            if (predicate()) return
-            Thread.sleep(10L)
-        }
-        testDispatcher.scheduler.runCurrent()
+    /**
+     * Runs the test dispatcher until [predicate] holds. The repository and DataStore finish on their own
+     * background threads, so this is bounded polling (see [TestWaits.awaitUntil]); it fails the test when the
+     * state never arrives instead of returning silently at a deadline.
+     */
+    private fun awaitCondition(
+        timeoutMs: Long = TestWaits.DEFAULT_TIMEOUT_MILLIS,
+        predicate: () -> Boolean
+    ) {
+        TestWaits.awaitUntil(
+            description = "the ViewModel state this step expects",
+            timeoutMillis = timeoutMs,
+            pump = { testDispatcher.scheduler.runCurrent() },
+            condition = predicate
+        )
     }
 
     private fun newViewModel(
