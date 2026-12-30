@@ -64,7 +64,7 @@ jobs:
 
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
 
@@ -111,13 +111,13 @@ jobs:
           } >> "$GITHUB_STEP_SUMMARY"
 
       - name: Set up JDK 21
-        uses: actions/setup-java@v6
+        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
         with:
           distribution: temurin
           java-version: '21'
 
       - name: Set up Gradle (wrapper version cache)
-        uses: gradle/actions/setup-gradle@v6
+        uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6.5.0
         with:
           gradle-version: '9.9.4'
 
@@ -193,7 +193,7 @@ jobs:
 
       - name: Upload test reports (failure only)
         if: steps.unit_tests_retry.outcome == 'failure'
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: release-test-reports
           path: |
@@ -527,7 +527,7 @@ jobs:
 
       - name: Upload the store APK artifact
         if: env.RELEASE_SIGNING_READY == 'true'
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: nerkhnama-store-release
           path: app/build/outputs/apk/store/release/app-store-release.apk
@@ -718,7 +718,7 @@ jobs:
           PYEOF
 
       - name: Upload Release APKs artifact
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: chand-release-apks
           path: |
@@ -727,7 +727,7 @@ jobs:
           retention-days: 30
 
       - name: Upload Debug APK artifact
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: Nerkhnama-debug.apk
           path: dist/Nerkhnama-debug.apk
@@ -735,7 +735,7 @@ jobs:
 
       - name: Upload R8 mapping.txt (if generated)
         if: env.HAS_R8_MAPPING == 'true'
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: chand-release-mapping
           path: dist/mapping.txt
@@ -795,7 +795,7 @@ jobs:
 
       - name: Publish all 3 APKs to GitHub Release (Signed)
         if: env.PUBLISH_OFFICIAL == 'true' && env.RELEASE_SIGNING_READY == 'true' && env.RELEASE_CERT_VERIFIED == 'true'
-        uses: softprops/action-gh-release@v3
+        uses: softprops/action-gh-release@4b16ca36ffa01f3b44351ceb81325d21f48602d5 # v3.1.1
         with:
           tag_name: ${{ startsWith(github.ref, 'refs/tags/v') && github.ref_name || format('build-{0}', github.run_number) }}
           target_commitish: ${{ github.sha }}
@@ -815,7 +815,7 @@ jobs:
       # update manifest is a promise to every installed client, and a candidate must not make one.
       - name: Publish signed pre-release APKs to GitHub Release (Signed, prerelease)
         if: env.PUBLISH_PRERELEASE == 'true' && env.RELEASE_SIGNING_READY == 'true' && env.RELEASE_CERT_VERIFIED == 'true'
-        uses: softprops/action-gh-release@v3
+        uses: softprops/action-gh-release@4b16ca36ffa01f3b44351ceb81325d21f48602d5 # v3.1.1
         with:
           tag_name: rc-build-${{ github.run_number }}
           target_commitish: ${{ github.sha }}
@@ -830,7 +830,7 @@ jobs:
 
       - name: Publish test pre-release APKs to GitHub Release (Ephemeral Signing)
         if: env.PUBLISH_TEST == 'true' && env.RELEASE_SIGNING_READY != 'true'
-        uses: softprops/action-gh-release@v3
+        uses: softprops/action-gh-release@4b16ca36ffa01f3b44351ceb81325d21f48602d5 # v3.1.1
         with:
           tag_name: test-build-${{ github.run_number }}
           target_commitish: ${{ github.sha }}

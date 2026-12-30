@@ -23,6 +23,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material.icons.outlined.ContentCopy
+import androidx.compose.material.icons.outlined.Description
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
@@ -363,10 +364,12 @@ fun GoldPurchaseCalculatorSheet(
                     )
                 }
 
-                if (quote != null && weight != null) {
+                if (quote != null && weight != null && basisAsset != null) {
                     ResultCard(
                         quote = quote,
                         weightGrams = weight,
+                        karat = karat,
+                        gramPriceToman = basisAsset.priceToman,
                         strings = strings,
                         usePersianDigits = usePersianDigits
                     )
@@ -396,6 +399,8 @@ fun GoldPurchaseCalculatorSheet(
 private fun ResultCard(
     quote: GoldPurchaseQuote,
     weightGrams: Double,
+    karat: GoldKarat,
+    gramPriceToman: Double,
     strings: GoldCalculatorStrings,
     usePersianDigits: Boolean
 ) {
@@ -403,10 +408,17 @@ private fun ResultCard(
     val haptic = LocalHapticFeedback.current
     val breakdownColors = rememberGoldBreakdownColors()
     var copied by remember(quote.totalToman) { mutableStateOf(false) }
+    var copiedBreakdown by remember(quote) { mutableStateOf(false) }
     LaunchedEffect(copied) {
         if (copied) {
             delay(1_500L)
             copied = false
+        }
+    }
+    LaunchedEffect(copiedBreakdown) {
+        if (copiedBreakdown) {
+            delay(1_500L)
+            copiedBreakdown = false
         }
     }
     val displayTotal = NumberFormatters.formatPrice(quote.totalToman, usePersianDigits)
@@ -426,7 +438,7 @@ private fun ResultCard(
             modifier = Modifier.padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            // Hero: the number the buyer came for, with its unit underneath and a copy action.
+            // Hero: the number the buyer came for, with its unit underneath and copy actions.
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
@@ -458,23 +470,50 @@ private fun ResultCard(
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
-                IconButton(
-                    onClick = {
-                        val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
-                        val text = "${strings.totalLabel}: $copyTotalText ${strings.tomanUnit}"
-                        cm?.setPrimaryClip(ClipData.newPlainText(strings.totalLabel, text))
-                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                        copied = true
-                    },
-                    modifier = Modifier
-                        .minimumInteractiveComponentSize()
-                        .testTag("gold_calc_copy")
-                ) {
-                    Icon(
-                        imageVector = if (copied) Icons.Outlined.Check else Icons.Outlined.ContentCopy,
-                        contentDescription = if (copied) strings.copiedMessage else strings.copyAction,
-                        tint = if (copied) breakdownColors.profit else MaterialTheme.colorScheme.onSurfaceVariant
-                    )
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    IconButton(
+                        onClick = {
+                            val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+                            val text = formatGoldPurchaseBreakdown(
+                                quote = quote,
+                                weightGrams = weightGrams,
+                                karat = karat,
+                                gramPriceToman = gramPriceToman,
+                                strings = strings,
+                                usePersianDigits = usePersianDigits
+                            )
+                            cm?.setPrimaryClip(ClipData.newPlainText(strings.copyBreakdownAction, text))
+                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            copiedBreakdown = true
+                        },
+                        modifier = Modifier
+                            .minimumInteractiveComponentSize()
+                            .testTag("gold_calc_copy_breakdown")
+                    ) {
+                        Icon(
+                            imageVector = if (copiedBreakdown) Icons.Outlined.Check else Icons.Outlined.Description,
+                            contentDescription = if (copiedBreakdown) strings.copiedMessage else strings.copyBreakdownAction,
+                            tint = if (copiedBreakdown) breakdownColors.profit else MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    IconButton(
+                        onClick = {
+                            val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+                            val text = "${strings.totalLabel}: $copyTotalText ${strings.tomanUnit}"
+                            cm?.setPrimaryClip(ClipData.newPlainText(strings.totalLabel, text))
+                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            copied = true
+                        },
+                        modifier = Modifier
+                            .minimumInteractiveComponentSize()
+                            .testTag("gold_calc_copy")
+                    ) {
+                        Icon(
+                            imageVector = if (copied) Icons.Outlined.Check else Icons.Outlined.ContentCopy,
+                            contentDescription = if (copied) strings.copiedMessage else strings.copyAction,
+                            tint = if (copied) breakdownColors.profit else MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
                 }
             }
 
@@ -589,5 +628,39 @@ private fun AmountLine(
                 textAlign = TextAlign.End
             )
         }
+    }
+}
+
+/**
+ * Formats a readable multi-line gold purchase invoice summary for clipboard copy.
+ */
+internal fun formatGoldPurchaseBreakdown(
+    quote: GoldPurchaseQuote,
+    weightGrams: Double,
+    karat: GoldKarat,
+    gramPriceToman: Double,
+    strings: GoldCalculatorStrings,
+    usePersianDigits: Boolean
+): String {
+    fun fmt(amount: Double): String = "${NumberFormatters.formatPrice(amount, usePersianDigits)} ${strings.tomanUnit}"
+    val weightText = NumberFormatters.applyDigits(
+        NumberFormatters.formatConverterAmount(weightGrams, false),
+        usePersianDigits
+    )
+    val karatText = when (karat) {
+        GoldKarat.K18 -> strings.karat18
+        GoldKarat.K24 -> strings.karat24
+    }
+    return buildString {
+        appendLine(strings.title)
+        appendLine("${strings.weightLabel}: $weightText ($karatText)")
+        appendLine("${strings.goldValueLabel}: ${fmt(quote.goldValueToman)} (${fmt(gramPriceToman)}/g)")
+        if (quote.wageToman > 0.0) appendLine("${strings.wageTotalLabel}: ${fmt(quote.wageToman)}")
+        if (quote.profitToman > 0.0) appendLine("${strings.profitTotalLabel}: ${fmt(quote.profitToman)}")
+        if (quote.taxToman > 0.0) appendLine("${strings.taxTotalLabel}: ${fmt(quote.taxToman)}")
+        if (weightGrams > 0.0 && quote.totalToman.isFinite()) {
+            appendLine("${strings.perGramLabel}: ${fmt(quote.totalToman / weightGrams)}")
+        }
+        append("${strings.totalLabel}: ${fmt(quote.totalToman)}")
     }
 }

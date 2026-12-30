@@ -264,7 +264,7 @@ internal fun SettingsUpdatesAndLiveConfigSection(
                             }
 
                             if (isDownloadingThis) {
-                                val downloading = updateDownloadState as AppUpdateDownloadState.Downloading
+                                val downloading = updateDownloadState
                                 val fraction = downloading.progressFraction
                                 if (fraction != null) {
                                     LinearProgressIndicator(

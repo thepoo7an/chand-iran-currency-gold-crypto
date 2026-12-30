@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Security
+- **CI:** همهٔ GitHub Actionهای `.github/workflows/` حالا به SHA کامل کامیت سنجاق شده‌اند و تگ دقیق نسخه
+  در کامنت کنار هر خط آمده است (همان نسخه‌های اصلی قبلی). Dependabot هم SHA و هم کامنت را به‌روز نگه می‌دارد.
+  هشدارهای CodeQL از نوع `actions/unpinned-tag` با این تغییر بسته می‌شوند. خود برنامه تغییری نکرده است.
+
 ## [1.10.0] - 2026-12-29
 
 نسخهٔ ۱٫۱۰ اولین نسخه‌ای است که **ماشین‌حساب خرید طلا** را دارد: وزن، عیار، اجرت، سود و مالیات را می‌گیرد و

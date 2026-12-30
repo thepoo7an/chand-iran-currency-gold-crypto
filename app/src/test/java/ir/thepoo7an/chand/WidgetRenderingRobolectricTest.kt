@@ -101,9 +101,10 @@ class WidgetRenderingRobolectricTest {
         predicate: (List<String>) -> Boolean
     ): List<String> {
         var latestTexts = emptyList<String>()
+        // Virtual time only: advancing the paused main looper runs whatever the widget pipeline posted, so
+        // no wall-clock wait is needed between attempts.
         repeat(50) {
             shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(150))
-            Thread.sleep(40L)
             shadowOf(Looper.getMainLooper()).idle()
             val view = shadowAppWidgetManager.getViewFor(appWidgetId)
             if (view != null) {

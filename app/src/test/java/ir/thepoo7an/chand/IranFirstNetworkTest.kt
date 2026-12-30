@@ -221,14 +221,15 @@ class IranFirstNetworkTest {
 
     @Test
     fun `a foreign read timeout costs one attempt, end to end`() = runBlocking {
-        // The policy function is pinned above; this proves the retry loop actually asks it with the measured
-        // attempt time, through the real transport.
+        // The policy function is pinned above; this proves the retry loop actually asks it, through the real
+        // transport. A read timeout's verdict does not depend on how long the attempt took (only an
+        // UnknownHostException is judged by its measured time - the instant-DNS test below covers that), so
+        // the interceptor fails at once instead of stalling the test thread for a fixed time first.
         val attempts = AtomicInteger(0)
         val stallingClient = NetworkConfig.sharedClient.newBuilder()
             .addInterceptor(
                 Interceptor {
                     attempts.incrementAndGet()
-                    Thread.sleep(300)
                     throw SocketTimeoutException("Read timed out")
                 }
             )

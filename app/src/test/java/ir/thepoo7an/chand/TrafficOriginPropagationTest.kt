@@ -18,7 +18,6 @@ import ir.thepoo7an.chand.network.traffic.TrafficOperationKind
 import ir.thepoo7an.chand.network.traffic.TrafficOperationOutcome
 import ir.thepoo7an.chand.network.traffic.TrafficOperationSample
 import ir.thepoo7an.chand.network.traffic.TrafficOrigin
-import java.util.Collections
 import java.util.concurrent.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
@@ -61,7 +60,7 @@ class TrafficOriginPropagationTest {
     @get:Rule
     val server = MockWebServer()
 
-    private val events = Collections.synchronizedList(mutableListOf<TrafficEvent>())
+    private val events = AwaitableList<TrafficEvent>()
 
     @Before
     fun installRecorder() {
@@ -380,42 +379,37 @@ class TrafficOriginPropagationTest {
     // ------------------------------------------------------------------ helpers
 
     private fun counterEvents(): List<TrafficEvent.Counter> =
-        synchronized(events) { events.filterIsInstance<TrafficEvent.Counter>().toList() }
+        events.snapshot().filterIsInstance<TrafficEvent.Counter>()
 
     private fun awaitCounters(predicate: (TrafficCounter) -> Boolean) {
-        val deadline = System.currentTimeMillis() + 5_000L
-        while (System.currentTimeMillis() < deadline) {
-            if (counterEvents().any { predicate(it.counter) }) return
-            Thread.sleep(10L)
+        val seen = events.awaitSnapshot { snapshot ->
+            snapshot.any { it is TrafficEvent.Counter && predicate(it.counter) }
         }
-        throw AssertionError("counter never arrived; saw ${counterEvents().map { it.counter }}")
+        if (seen.none { it is TrafficEvent.Counter && predicate(it.counter) }) {
+            throw AssertionError(
+                "counter never arrived; saw ${seen.filterIsInstance<TrafficEvent.Counter>().map { it.counter }}"
+            )
+        }
     }
 
     private fun awaitCalls(count: Int): List<NetworkTrafficSample> {
         awaitEvents(count) { it is TrafficEvent.Call }
-        return synchronized(events) {
-            events.filterIsInstance<TrafficEvent.Call>().map { it.sample }
-        }
+        return events.snapshot().filterIsInstance<TrafficEvent.Call>().map { it.sample }
     }
 
     private fun awaitOperations(count: Int): List<TrafficOperationSample> {
         awaitEvents(count) { it is TrafficEvent.Operation }
-        return synchronized(events) {
-            events.filterIsInstance<TrafficEvent.Operation>().map { it.record }
-        }
+        return events.snapshot().filterIsInstance<TrafficEvent.Operation>().map { it.record }
     }
 
     /**
      * The transport reports a call when both halves of its measurement have arrived, which happens on
      * OkHttp's threads just after the caller's future completes - so a test has to wait rather than race.
+     * The wait is woken by each recorded event; it does not poll.
      */
     private fun awaitEvents(count: Int, predicate: (TrafficEvent) -> Boolean) {
-        val deadline = System.currentTimeMillis() + 5_000L
-        while (System.currentTimeMillis() < deadline) {
-            if (synchronized(events) { events.count(predicate) } >= count) return
-            Thread.sleep(10L)
-        }
-        val seen = synchronized(events) { events.size }
-        throw AssertionError("expected $count event(s), saw $seen")
+        val seen = events.awaitSnapshot { snapshot -> snapshot.count(predicate) >= count }
+        if (seen.count(predicate) >= count) return
+        throw AssertionError("expected $count event(s), saw ${seen.size}")
     }
 }

@@ -32,7 +32,7 @@ jobs:
     steps:
 
       - name: Checkout repository
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           # Nothing after the checkout needs the job token; keep it out of .git/config.
           persist-credentials: false
@@ -101,7 +101,7 @@ jobs:
     steps:
 
       - name: Checkout repository
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           # Nothing after the checkout needs the job token; keep it out of .git/config.
           persist-credentials: false
@@ -117,7 +117,7 @@ jobs:
       # file path and zero jobs), which is how a stray `with:` once stopped every release build.
 
       - name: Set up JDK 21
-        uses: actions/setup-java@v6
+        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
         with:
           distribution: temurin
           java-version: '21'
@@ -125,7 +125,7 @@ jobs:
       # Caches the Gradle 9.9.4 distribution and dependency caches; the build itself runs through the
       # checked-in wrapper, so CI and a local build use the exact same Gradle version.
       - name: Set up Gradle (wrapper version cache)
-        uses: gradle/actions/setup-gradle@v6
+        uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6.5.0
         with:
           gradle-version: '9.9.4'
 
@@ -342,7 +342,7 @@ jobs:
 
       - name: Upload test reports
         if: always()
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: chand-ci-test-reports
           path: |
@@ -362,7 +362,7 @@ jobs:
     steps:
 
       - name: Checkout repository
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           # Nothing after the checkout needs the job token; keep it out of .git/config.
           persist-credentials: false
@@ -378,7 +378,7 @@ jobs:
       # file path and zero jobs), which is how a stray `with:` once stopped every release build.
 
       - name: Set up JDK 21
-        uses: actions/setup-java@v6
+        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
         with:
           distribution: temurin
           java-version: '21'
@@ -386,7 +386,7 @@ jobs:
       # Caches the Gradle 9.9.4 distribution and dependency caches; the build itself runs through the
       # checked-in wrapper, so CI and a local build use the exact same Gradle version.
       - name: Set up Gradle (wrapper version cache)
-        uses: gradle/actions/setup-gradle@v6
+        uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6.5.0
         with:
           gradle-version: '9.9.4'
 
@@ -399,7 +399,7 @@ jobs:
 
       - name: Upload lint reports
         if: always()
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: chand-ci-lint-reports
           path: |
@@ -417,7 +417,7 @@ jobs:
     steps:
 
       - name: Checkout repository
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           # Nothing after the checkout needs the job token; keep it out of .git/config.
           persist-credentials: false
@@ -433,7 +433,7 @@ jobs:
       # file path and zero jobs), which is how a stray `with:` once stopped every release build.
 
       - name: Set up JDK 21
-        uses: actions/setup-java@v6
+        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
         with:
           distribution: temurin
           java-version: '21'
@@ -441,7 +441,7 @@ jobs:
       # Caches the Gradle 9.9.4 distribution and dependency caches; the build itself runs through the
       # checked-in wrapper, so CI and a local build use the exact same Gradle version.
       - name: Set up Gradle (wrapper version cache)
-        uses: gradle/actions/setup-gradle@v6
+        uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6.5.0
         with:
           gradle-version: '9.9.4'
 
@@ -525,7 +525,7 @@ jobs:
 
       - name: Upload R8 mapping (release build)
         if: always()
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: chand-ci-mapping
           path: app/build/outputs/mapping/githubRelease/mapping.txt

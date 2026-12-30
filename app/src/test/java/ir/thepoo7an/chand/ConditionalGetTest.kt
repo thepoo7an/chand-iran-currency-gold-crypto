@@ -82,16 +82,18 @@ class ConditionalGetTest {
 
     @Test
     fun `a 304 keeps the payload's own receive time, never the moment it was revalidated`(): Unit = runBlocking {
-        enqueueFullPayload(etag = "\"v1\"")
-        enqueueNotModified()
+        // The payload says when it was produced; the 304 arrives a day later with its own Date. Both stamps are
+        // fixed, so the test no longer has to wait for the wall clock to move to tell them apart.
+        enqueueFullPayload(etag = "\"v1\"", date = PAYLOAD_DATE_HEADER)
+        enqueueNotModified(date = REVALIDATION_DATE_HEADER)
 
         val first = fetch() as NetworkOutcome.Success<String>
         // The clock the app uses for freshness must not move just because the provider said "unchanged".
-        Thread.sleep(1_100)
         val second = fetch() as NetworkOutcome.Success<String>
 
+        assertEquals("the payload keeps the Date it was served with", PAYLOAD_DATE_MILLIS, first.receivedAtMillis)
         assertEquals(first.receivedAtMillis, second.receivedAtMillis)
-        assertTrue("the payload is older than the revalidation", second.receivedAtMillis <= first.receivedAtMillis)
+        assertTrue("the payload is older than the revalidation", second.receivedAtMillis < REVALIDATION_DATE_MILLIS)
     }
 
     @Test
@@ -143,17 +145,20 @@ class ConditionalGetTest {
 
     // ------------------------------------------------------------------ fixtures
 
-    private fun enqueueFullPayload(etag: String?) {
+    private fun enqueueFullPayload(etag: String?, date: String? = null) {
         val response = MockResponse()
             .setResponseCode(200)
             .addHeader("Content-Type", "application/json")
             .setBody(payload)
         if (etag != null) response.addHeader("ETag", etag)
+        if (date != null) response.addHeader("Date", date)
         server.enqueue(response)
     }
 
-    private fun enqueueNotModified() {
-        server.enqueue(MockResponse().setResponseCode(304))
+    private fun enqueueNotModified(date: String? = null) {
+        val response = MockResponse().setResponseCode(304)
+        if (date != null) response.addHeader("Date", date)
+        server.enqueue(response)
     }
 
     private suspend fun fetch(): NetworkOutcome<String> =
@@ -168,4 +173,11 @@ class ConditionalGetTest {
             events.filterIsInstance<TrafficEvent.Counter>()
                 .count { it.counter == TrafficCounter.CONDITIONAL_NOT_MODIFIED }
         }
+
+    private companion object {
+        const val PAYLOAD_DATE_HEADER = "Tue, 01 Dec 2026 10:00:00 GMT"
+        const val PAYLOAD_DATE_MILLIS = 1_796_119_200_000L
+        const val REVALIDATION_DATE_HEADER = "Wed, 02 Dec 2026 10:00:00 GMT"
+        const val REVALIDATION_DATE_MILLIS = 1_796_205_600_000L
+    }
 }
