@@ -1,0 +1,71 @@
+# Owner-only workflow. Do not edit, disable or delete it without @thepoo7an's explicit approval.
+#
+# Keeps the repository's About box (description, homepage, topics, Discussions) equal to
+# .github/repo-metadata.json, and stops pull requests from changing owner-protected files or the
+# protected README header block without the owner's `owner-approved-metadata` label.
+name: Repo metadata guard
+
+on:
+  schedule:
+    - cron: "23 */6 * * *"
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - ".github/repo-metadata.json"
+      - ".github/workflows/repo-metadata-guard.yml"
+      - "scripts/repo_metadata_guard.py"
+  pull_request:
+    types: [opened, synchronize, reopened, labeled, unlabeled]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: repo-metadata-guard-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  protected-files:
+    name: Owner-protected metadata unchanged
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Self-test the guard
+        run: python3 scripts/repo_metadata_guard.py --self-test
+
+      - name: Check protected files and README header
+        env:
+          PR_LABELS: ${{ join(github.event.pull_request.labels.*.name, ',') }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: python3 scripts/repo_metadata_guard.py check-pr "$BASE_SHA" "$HEAD_SHA"
+
+  about-box:
+    name: About box matches repo-metadata.json
+    if: github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Enforce About box
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          # Optional fine-grained token (this repository only, Administration: Read and write).
+          # Without it the guard only reports drift in an issue.
+          REPO_ADMIN_TOKEN: ${{ secrets.REPO_ADMIN_TOKEN }}
+        run: python3 scripts/repo_metadata_guard.py enforce

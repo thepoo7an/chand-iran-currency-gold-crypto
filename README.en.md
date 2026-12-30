@@ -1,3 +1,5 @@
+<!-- owner-protected:header:start -->
+<!-- Logo, title, tagline and badges are owner-protected: change them only with @thepoo7an's approval. -->
 <div align="center">
 
 <img src="docs/store-listing/icon-512.png" width="104" height="104" alt="Nerkhnama logo" />
@@ -37,6 +39,7 @@ Built with **Kotlin**, **Jetpack Compose** and **Jetpack Glance** • Black **AM
     <img src="https://github.com/thepoo7an/chand-iran-currency-gold-crypto/actions/workflows/release-apk.yml/badge.svg" alt="Release APKs" />
   </a>
 </p>
+<!-- owner-protected:header:end -->
 
 [⬇️ Download APK](#download) • [🆕 Recent changes](#whats-new) • [📸 Screenshots](#screenshots) • [✨ Features](#features) • [🛡 Security & permissions](#security) • [🛠 Build from source](#build)
 

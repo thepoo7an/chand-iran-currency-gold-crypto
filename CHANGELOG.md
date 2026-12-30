@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Repository
+- **محافظت از مشخصات مخزن:** توضیح، تاپیک‌ها، وب‌سایت و Discussions حالا در `.github/repo-metadata.json`
+  ثبت شده‌اند و گردش‌کار `Repo metadata guard` هر ۶ ساعت آن‌ها را با GitHub مقایسه می‌کند؛ تغییر بدون اجازه
+  با توکن مالک برگردانده می‌شود یا در یک ایشو گزارش می‌شود. سربرگ README (لوگو، عنوان، نشان‌ها)، این فایل
+  و `AGENTS.md` محافظت‌شده‌اند و هر PR که بدون برچسب `owner-approved-metadata` تغییرشان دهد رد می‌شود.
+  `AGENTS.md` قوانین ایجنت‌های هوش مصنوعی را ثبت می‌کند. برنامه تغییری نکرده است.
+  *Owner-protected repository metadata: About box source of truth, a 6-hourly guard and a PR check.*
+
 ## [1.11.0] - 2026-12-30
 ### Security
 - **سبد دارایی دیگر در پشتیبان ابری گوگل نیست:** اندروید پشتیبان را فایل‌به‌فایل می‌گیرد و سبد دارایی
