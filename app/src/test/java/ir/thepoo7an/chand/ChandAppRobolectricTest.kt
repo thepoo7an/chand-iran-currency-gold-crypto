@@ -13,13 +13,16 @@ import ir.thepoo7an.chand.ui.strings.EnStrings
 import ir.thepoo7an.chand.ui.strings.FaStrings
 import kotlinx.coroutines.runBlocking
 import org.junit.After
+import org.junit.AfterClass
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
+import org.junit.BeforeClass
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import java.net.ServerSocket
 
 /**
  * Single true cold-start smoke test running the real [ChandApplication] and [MainActivity].
@@ -31,6 +34,42 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [36], application = ChandApplication::class)
 class ChandAppRobolectricTest {
+
+    /**
+     * The real startup refreshes the market, syncs the live config and checks for updates, all against the
+     * real providers and GitHub. On a CI runner that meant live HTTP calls (with their 25-45 s timeouts and
+     * retries) still running on `Dispatchers.IO` while this test - and the classes after it in the same
+     * worker - carried on, which is the one place in the suite that depended on the outside network.
+     *
+     * For this class only, every outgoing HTTP(S) request is routed to a local port nobody listens on, so
+     * each call is refused at once and the app takes its ordinary offline path. Nothing in the app changes;
+     * the previous proxy settings are restored after the class.
+     */
+    companion object {
+        private val PROXY_PROPERTIES = listOf("http.proxyHost", "http.proxyPort", "https.proxyHost", "https.proxyPort")
+        private val savedProxyProperties = mutableMapOf<String, String?>()
+
+        @JvmStatic
+        @BeforeClass
+        fun routeNetworkToAClosedLocalPort() {
+            val closedPort = ServerSocket(0).use { it.localPort }
+            PROXY_PROPERTIES.forEach { savedProxyProperties[it] = System.getProperty(it) }
+            System.setProperty("http.proxyHost", "127.0.0.1")
+            System.setProperty("http.proxyPort", closedPort.toString())
+            System.setProperty("https.proxyHost", "127.0.0.1")
+            System.setProperty("https.proxyPort", closedPort.toString())
+        }
+
+        @JvmStatic
+        @AfterClass
+        fun restoreProxySettings() {
+            PROXY_PROPERTIES.forEach { key ->
+                val previous = savedProxyProperties[key]
+                if (previous == null) System.clearProperty(key) else System.setProperty(key, previous)
+            }
+            savedProxyProperties.clear()
+        }
+    }
 
     @get:Rule
     val composeRule = createAndroidComposeRule<MainActivity>()
