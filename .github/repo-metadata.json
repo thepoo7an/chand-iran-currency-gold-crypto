@@ -1,0 +1,28 @@
+{
+  "_comment": "Source of truth for the repository's About box. Owner-only: change it only with @thepoo7an's explicit approval. The repo-metadata-guard workflow puts GitHub back to these values when anything else changes them.",
+  "description": "Nerkhnama (نرخ‌نما) — AMOLED live Iran currency, gold, coin, crude oil & crypto rates in Toman. Zero ads. Widgets.",
+  "homepage": "",
+  "has_discussions": true,
+  "topics": [
+    "android",
+    "android-app",
+    "kotlin",
+    "jetpack-compose",
+    "jetpack-glance",
+    "material3",
+    "android-widget",
+    "iran",
+    "persian",
+    "farsi",
+    "toman",
+    "exchange-rates",
+    "currency-converter",
+    "gold-price",
+    "cryptocurrency-prices",
+    "crypto",
+    "jalali",
+    "amoled",
+    "no-ads",
+    "open-source"
+  ]
+}
