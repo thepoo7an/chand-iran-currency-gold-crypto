@@ -29,6 +29,7 @@ out of scope.
 | Live configuration (`chand-live-config.json`) | HTTPS-only, DNS-host validation (no credentials in URL, no IP literals, no loopback/private/link-local hosts), numeric range clamping, `USD` cannot be disabled, and a mandatory **ECDSA P-256 signature** over a canonical payload verified against a pinned public key before anything is applied. Signatures reject tampered configs, unknown key ids and (once a trust store is configured) unsigned documents. |
 | Market data providers | No credentials are sent; prices are cross-checked across sources with divergence flagging, and stale/implausible quotes are excluded from consensus. |
 | FileProvider | Exposes only `cache/updates/`, `exported="false"`, per-URI read grants for the installer intent. |
+| Android backup (`allowBackup="true"`) | Kept on deliberately: restoring theme, language, pins, watchlist and alerts after a reinstall is a feature. Rules work per file, so the **portfolio lives in its own DataStore** (`chand_portfolio`) that cloud backup never includes; only device-to-device transfer carries it (`data_extraction_rules.xml`; `requireFlags="deviceToDeviceTransfer"` on API 28-30; left out entirely on API 24-27). The app holds no credentials, tokens or keys, so the settings file in a backup reveals preferences only. Holdings stored by 1.10.0 and earlier are moved out of the settings file on first launch. `BackupRulesTest` and `PortfolioStoreMigrationTest` pin both. |
 | Permissions | `INTERNET`, `ACCESS_NETWORK_STATE`, `POST_NOTIFICATIONS`, `REQUEST_INSTALL_PACKAGES` (github flavor only), plus `WAKE_LOCK`, `RECEIVE_BOOT_COMPLETED` and `FOREGROUND_SERVICE` merged in by WorkManager for the scheduled alert checks. No analytics, ads, location, camera or storage access. |
 
 ## Automated scanning
@@ -38,6 +39,19 @@ out of scope.
 | CodeQL (`.github/workflows/codeql.yml`) | `security-extended` queries over the Kotlin/Java app (compiled with `:app:assembleGithubDebug`, same JDK 21 / Gradle 9.9.4 as CI) and over the GitHub Actions workflows. Runs on pushes to `main`, pull requests to `main` and weekly. | Security → Code scanning, and annotations on the PR |
 | Dependency review (`.github/workflows/dependency-review.yml`) | Fails a pull request that introduces a dependency with a known **high or critical** vulnerability. Needs the repository's dependency graph (Settings → Code security); while it is off the job passes with a warning. | PR checks |
 | Dependabot (`.github/dependabot.yml`) | Weekly version updates for Gradle and GitHub Actions. Dependabot **alerts / security updates** are switched on by the owner in Settings → Code security. | Pull requests / Security → Dependabot |
+
+### Triaged CodeQL alerts
+
+- `java/android/backup-enabled` - **won't fix, by design.** `allowBackup` stays `true` for settings
+  restore; the sensitive data (portfolio) is excluded from cloud backup per file, as described above.
+- `java/android/arbitrary-apk-installation` - **false positive.** The only path to the install intent
+  (`AppUpdateInstaller.launchInstallOrRequestPermission`, also used for a re-found cached APK via
+  `findAlreadyDownloadedApk`) runs `UpdateSecurityValidator.verifyDownloadedApkForInstall` first:
+  mandatory SHA-256 and exact size from verified `chand-update-metadata.json`, ZIP/APK structure,
+  package `ir.thepoo7an.chand` only, `versionCode` strictly newer than installed and equal to the
+  metadata, and every signer equal to the pinned `EXPECTED_RELEASE_CERT_SHA256` (debug cert rejected,
+  fail-closed when unpinned). Downloads are HTTPS from allow-listed hosts into app-private
+  `cacheDir/updates/`, anything failing is deleted, and store builds never install.
 
 CodeQL runs as an *advanced* setup, so CodeQL "default setup" must stay disabled for this repository.
 None of these jobs use repository secrets or publish anything.

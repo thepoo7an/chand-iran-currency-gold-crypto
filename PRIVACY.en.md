@@ -1,6 +1,6 @@
 # Nerkhnama Privacy Policy
 
-**Last updated:** 27 December 2026 (6 Dey 1405) • **Applies to:** version 1.9.0 and later
+**Last updated:** 30 December 2026 (9 Dey 1405) • **Applies to:** version 1.9.0 and later
 **فارسی:** [`PRIVACY.md`](PRIVACY.md)
 
 ---
@@ -40,7 +40,7 @@ All of the following lives in the app's own local storage (Jetpack DataStore and
   opacity and size.
 - **Price alerts and quiet hours:** thresholds you set yourself.
 - **Portfolio (optional):** the asset, quantity and average buy price you enter. This is sensitive
-  financial information and it **stays on the device only**; it is used to compute profit/loss and
+  financial information and it **stays on the device only** (it is also kept out of Google cloud backup, see section 4); it is used to compute profit/loss and
   to evaluate cost-basis alerts. The "hide balances" switch changes display only.
 - **Price cache:** last received prices, price samples (`price_samples.json`), cross-source spread
   samples, and a lightweight history so the app shows something offline and can draw charts.
@@ -83,10 +83,26 @@ itself.
 
 ## 4) Android backup
 
-The app allows Android backup, and **only user preferences** (the DataStore file) are included:
-theme, language, pins, watchlist, alerts, quiet hours and, if present, the portfolio. The price cache
-and samples are deliberately excluded ([`backup_rules.xml`](app/src/main/res/xml/backup_rules.xml),
-[`data_extraction_rules.xml`](app/src/main/res/xml/data_extraction_rules.xml)).
+The app allows Android backup so that your **settings** come back after a reinstall or on a new phone.
+Android picks whole files, not individual values, so the app keeps two separate files:
+
+| What | File | Google cloud backup | Direct phone-to-phone transfer |
+| --- | --- | --- | --- |
+| Settings: theme, language, digits, pins, watchlist, comparison, widget options, price alerts, quiet hours | `datastore/chand_prefs.preferences_pb` | Yes | Yes |
+| **Portfolio:** assets, quantities, average buy prices | `datastore/chand_portfolio.preferences_pb` | **No, never** | Yes (Android 9 and later) |
+| Price cache, samples, history, update downloads | various | No | No |
+
+Your portfolio is sensitive financial information, so it is **never** sent to cloud backup. A direct
+transfer (cable or local Wi-Fi from your old phone to the new one, no server in between) does carry it,
+on Android 12+ and, on Android 9–11, only when the system marks the transfer as device-to-device. On
+Android 7–8.1 the system cannot tell those two apart, so the portfolio is left out of both there. To
+move a portfolio anywhere else, use the in-app **JSON/CSV export** (section 7), which only goes where
+you send it. Builds up to 1.10.0 kept the portfolio in the settings file, which cloud backup did
+include; the first launch of a newer build moves it into its own file and removes it from the
+settings file, so the next cloud backup no longer contains it (the rules are in
+[`data_extraction_rules.xml`](app/src/main/res/xml/data_extraction_rules.xml),
+[`backup_rules.xml`](app/src/main/res/xml/backup_rules.xml) and
+[`xml-v28/backup_rules.xml`](app/src/main/res/xml-v28/backup_rules.xml)).
 
 That backup is performed by the operating system: if you enabled backup on your device/Google
 account, the copy goes to **your** account, not to us. Disabling Android backup means no app data is

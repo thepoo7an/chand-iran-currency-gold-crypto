@@ -45,7 +45,8 @@ class PreferencesRepository(
      * caller supplied its own store (tests, and any future import/export path).
      */
     settingsStore: DataStore<Preferences>? = null,
-    marketCacheRepository: MarketCacheRepository? = null
+    marketCacheRepository: MarketCacheRepository? = null,
+    portfolioRepository: PortfolioRepository? = null
 ) {
 
     private val dataStore: DataStore<Preferences> = settingsStore ?: context.chandDataStore
@@ -65,6 +66,21 @@ class PreferencesRepository(
             MarketCacheRepository(context, dataStore = supplied, legacyStore = supplied)
         } else {
             MarketCacheRepository(context)
+        }
+    }
+
+    /**
+     * The portfolio holdings live in their own DataStore (`chand_portfolio`) so that cloud backup, which
+     * takes whole files, can carry the settings without the user's financial position; see
+     * [PortfolioRepository]. As with the market cache, a caller that supplies its own settings store keeps
+     * the holdings in that store too.
+     */
+    private val portfolio: PortfolioRepository = portfolioRepository ?: run {
+        val supplied = settingsStore
+        if (supplied != null) {
+            PortfolioRepository(context, dataStore = supplied, legacyStore = supplied)
+        } else {
+            PortfolioRepository(context)
         }
     }
 
@@ -95,7 +111,6 @@ class PreferencesRepository(
         val DATA_SAVER_MODE = stringPreferencesKey("data_saver_mode")
         val HIDE_UNPRICED_CATEGORIES = booleanPreferencesKey("hide_unpriced_categories")
         val WIDGET_INSTANCE_ASSETS_JSON = stringPreferencesKey("widget_instance_assets_json")
-        val PORTFOLIO_HOLDINGS_JSON = stringPreferencesKey("portfolio_holdings_json")
         val ALERT_QUIET_HOURS_ENABLED = booleanPreferencesKey("alert_quiet_hours_enabled")
         val ALERT_QUIET_START_HOUR = intPreferencesKey("alert_quiet_start_hour")
         val ALERT_QUIET_END_HOUR = intPreferencesKey("alert_quiet_end_hour")
@@ -394,25 +409,14 @@ class PreferencesRepository(
         }
     }
 
-    val portfolioHoldingsFlow: Flow<List<PortfolioHolding>> = safeDataFlow
-        .map { prefs -> prefs[Keys.PORTFOLIO_HOLDINGS_JSON] }
-        .distinctUntilChanged()
-        .map { raw -> decodePortfolioHoldings(raw) }
-
-    private fun decodePortfolioHoldings(raw: String?): List<PortfolioHolding> {
-        if (raw.isNullOrBlank()) return emptyList()
-        return runCatching { json.decodeFromString<List<PortfolioHolding>>(raw) }
-            .getOrDefault(emptyList())
-            .filter { it.id.isNotBlank() && it.assetId.isNotBlank() && it.quantity.isFinite() && it.quantity > 0.0 }
-    }
+    /** Holdings, from their own store (moved out of `chand_prefs` on first use; see [PortfolioRepository]). */
+    val portfolioHoldingsFlow: Flow<List<PortfolioHolding>> = portfolio.holdingsFlow
 
     suspend fun getPortfolioHoldings(): List<PortfolioHolding> =
-        runCatching { portfolioHoldingsFlow.first() }.getOrDefault(emptyList())
+        runCatching { portfolio.getHoldings() }.getOrDefault(emptyList())
 
     suspend fun savePortfolioHoldings(holdings: List<PortfolioHolding>) {
-        val clean = holdings.filter { it.id.isNotBlank() && it.assetId.isNotBlank() && it.quantity.isFinite() && it.quantity > 0.0 }
-        val encoded = json.encodeToString(clean)
-        dataStore.edit { it[Keys.PORTFOLIO_HOLDINGS_JSON] = encoded }
+        portfolio.saveHoldings(holdings)
     }
 
     /**

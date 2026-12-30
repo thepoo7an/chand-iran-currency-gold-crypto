@@ -1,12 +1,22 @@
 <?xml version="1.0" encoding="utf-8"?>
 <data-extraction-rules>
     <!--
-      User-visible state lives in Jetpack DataStore (`files/datastore/chand_prefs.preferences_pb`),
-      not in SharedPreferences. The `file` domain entry below is what actually carries theme,
-      language, pins, watchlist, comparison selection and price alerts across restore/transfer.
+      Android 12+ (API 31+). Rules select whole files, not keys.
+
+      `files/datastore/chand_prefs.preferences_pb` holds the user's settings (theme, language, Persian
+      digits, pins, watchlist, comparison selection, widget options, price alerts, quiet hours). It goes
+      to cloud backup on purpose, so a reinstall or a new phone restores them.
+
+      `files/datastore/chand_portfolio.preferences_pb` holds the portfolio (assets, quantities, average buy
+      prices). That is sensitive financial data, so it is NOT included in cloud backup: anything not
+      listed under <cloud-backup> stays on the device. It IS included in device-to-device transfer, which
+      goes straight from the old phone to the new one without a server. The in-app JSON/CSV export is the
+      way to take the portfolio anywhere else.
+
       `sharedpref` is kept for legacy installs that still have a preferences file.
-      Ephemeral/regenerable files (`price_samples.json`, `spread_samples.json`, `files/history_cache/`)
-      and `chand_live_notice` bookkeeping are intentionally excluded to keep cloud backups minimal.
+      Ephemeral/regenerable files (`chand_market_cache`, `price_samples.json`, `spread_samples.json`,
+      `files/history_cache/`, the APK update cache) and `chand_live_notice` bookkeeping are intentionally
+      excluded. `BackupRulesTest` pins these rules.
     -->
     <cloud-backup>
         <include domain="sharedpref" path="." />
@@ -15,5 +25,6 @@
     <device-transfer>
         <include domain="sharedpref" path="." />
         <include domain="file" path="datastore/chand_prefs.preferences_pb" />
+        <include domain="file" path="datastore/chand_portfolio.preferences_pb" />
     </device-transfer>
 </data-extraction-rules>
