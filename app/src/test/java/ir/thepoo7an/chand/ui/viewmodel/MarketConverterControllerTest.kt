@@ -4,11 +4,16 @@ import ir.thepoo7an.chand.model.AssetCategory
 import ir.thepoo7an.chand.model.DataFreshness
 import ir.thepoo7an.chand.model.MarketAsset
 import ir.thepoo7an.chand.model.MarketUiState
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runTest
+import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Test
 
@@ -22,8 +27,22 @@ class MarketConverterControllerTest {
     private val toman = MarketViewModel.TOMAN_ASSET_ID
     private val market = MutableStateFlow<MarketUiState>(MarketUiState.Loading)
 
-    private fun TestScope.controller(): MarketConverterController =
-        MarketConverterController(scope = backgroundScope, uiState = market).also { it.observeSelection() }
+    private val scopes = mutableListOf<CoroutineScope>()
+
+    @After
+    fun tearDown() {
+        scopes.forEach { it.cancel() }
+    }
+
+    /**
+     * The controller gets its own scope on the test scheduler (not `backgroundScope`, whose tasks
+     * `advanceUntilIdle` does not wait for), so every step below runs its collectors deterministically.
+     */
+    private fun TestScope.controller(): MarketConverterController {
+        val scope = CoroutineScope(SupervisorJob() + StandardTestDispatcher(testScheduler))
+        scopes += scope
+        return MarketConverterController(scope = scope, uiState = market).also { it.observeSelection() }
+    }
 
     @Test
     fun `starts on dollar to toman with 100 and passes the saved pair through while loading`() = runTest {
