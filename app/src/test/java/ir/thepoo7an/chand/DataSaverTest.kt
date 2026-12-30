@@ -350,14 +350,21 @@ class DataSaverTest {
         updatedAtMillis = 1_796_400_000_000L
     )
 
-    private fun awaitCondition(timeoutMs: Long = 5_000L, predicate: () -> Boolean) {
-        val deadline = System.currentTimeMillis() + timeoutMs
-        while (System.currentTimeMillis() < deadline) {
-            testDispatcher.scheduler.runCurrent()
-            if (predicate()) return
-            Thread.sleep(10L)
-        }
-        testDispatcher.scheduler.runCurrent()
+    /**
+     * Runs the test dispatcher until [predicate] holds. The repository and DataStore finish on their own
+     * background threads, so this is bounded polling (see [TestWaits.awaitUntil]); it fails the test when the
+     * state never arrives instead of returning silently at a deadline.
+     */
+    private fun awaitCondition(
+        timeoutMs: Long = TestWaits.DEFAULT_TIMEOUT_MILLIS,
+        predicate: () -> Boolean
+    ) {
+        TestWaits.awaitUntil(
+            description = "the ViewModel state this step expects",
+            timeoutMillis = timeoutMs,
+            pump = { testDispatcher.scheduler.runCurrent() },
+            condition = predicate
+        )
     }
 
     private fun viewModel(mode: DataSaverMode, cost: NetworkCost): Pair<MarketViewModel, CountingRemote> {

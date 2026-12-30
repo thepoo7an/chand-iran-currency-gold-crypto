@@ -18,6 +18,8 @@ import ir.thepoo7an.chand.network.asyncWithinBudget
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeoutOrNull
+import okhttp3.Call
+import okhttp3.EventListener
 import okhttp3.Interceptor
 import okhttp3.OkHttpClient
 import okhttp3.mockwebserver.Dispatcher
@@ -35,7 +37,9 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.ParameterizedRobolectricTestRunner
 import org.robolectric.annotation.Config
+import java.io.IOException
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicLong
 
 /**
@@ -678,8 +682,28 @@ class ProviderHttpContractTest(private val case: ProviderCase) {
     fun `a call cancelled by its caller for any other reason records nothing`() {
         serve { MockResponse().setSocketPolicy(SocketPolicy.NO_RESPONSE) }
 
-        val result = runBlocking { withTimeoutOrNull(300L) { case.fetch(client(), health) } }
-        Thread.sleep(200L)
+        // Counts this test's calls that have started and not yet ended. A cancelled call finishes on OkHttp's
+        // own thread a moment after the caller gave up; waiting for that end (rather than for a fixed time)
+        // is what makes "nothing was recorded" a statement about the whole call.
+        val inFlight = AtomicInteger(0)
+        val tracked = client().newBuilder()
+            .eventListener(object : EventListener() {
+                override fun callStart(call: Call) {
+                    inFlight.incrementAndGet()
+                }
+
+                override fun callEnd(call: Call) {
+                    inFlight.decrementAndGet()
+                }
+
+                override fun callFailed(call: Call, ioe: IOException) {
+                    inFlight.decrementAndGet()
+                }
+            })
+            .build()
+
+        val result = runBlocking { withTimeoutOrNull(300L) { case.fetch(tracked, health) } }
+        TestWaits.awaitUntil("the cancelled call to finish on OkHttp's thread") { inFlight.get() == 0 }
 
         assertNull("the budget cut the call short", result)
         assertEquals(ProviderHealthRecord(providerId = case.providerId), record())
