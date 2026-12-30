@@ -3,9 +3,12 @@ package ir.thepoo7an.chand
 import ir.thepoo7an.chand.data.GoldKarat
 import ir.thepoo7an.chand.data.GoldPurchaseCalculator
 import ir.thepoo7an.chand.data.GoldPurchaseInput
+import ir.thepoo7an.chand.ui.components.converter.formatGoldPurchaseBreakdown
 import ir.thepoo7an.chand.ui.strings.GoldCalculatorStrings
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class GoldPurchaseCalculatorTest {
@@ -110,10 +113,56 @@ class GoldPurchaseCalculatorTest {
         val fa = GoldCalculatorStrings.FA
         val visible = listOf(
             fa.enterWeight, fa.noPrice, fa.invalidPercent, fa.staleBasis,
-            fa.karat18, fa.karat24, fa.disclaimer, fa.perGramLabel
+            fa.karat18, fa.karat24, fa.disclaimer, fa.perGramLabel,
+            fa.copyBreakdownAction
         )
         visible.forEach { text ->
             assertEquals("no Latin digit in: $text", false, text.any { it in '0'..'9' })
         }
+    }
+
+    @Test
+    fun `breakdown copy text includes active lines and omits zero optional fees`() {
+        val input = GoldPurchaseInput(
+            weightGrams = 10.0,
+            karat = GoldKarat.K18,
+            wagePerGramToman = 500_000.0,
+            profitPercent = 5.0,
+            taxPercent = 9.0
+        )
+        val quote = GoldPurchaseCalculator.calculate(input, gram18, gram24)!!
+        val faText = formatGoldPurchaseBreakdown(
+            quote = quote,
+            weightGrams = 10.0,
+            karat = GoldKarat.K18,
+            gramPriceToman = gram18,
+            strings = GoldCalculatorStrings.FA,
+            usePersianDigits = true
+        )
+        assertTrue(faText.contains(GoldCalculatorStrings.FA.title))
+        assertTrue(faText.contains(GoldCalculatorStrings.FA.karat18))
+        assertTrue(faText.contains(GoldCalculatorStrings.FA.wageTotalLabel))
+        assertTrue(faText.contains(GoldCalculatorStrings.FA.profitTotalLabel))
+        assertTrue(faText.contains(GoldCalculatorStrings.FA.taxTotalLabel))
+        assertTrue(faText.contains(GoldCalculatorStrings.FA.perGramLabel))
+        assertTrue(faText.contains(GoldCalculatorStrings.FA.totalLabel))
+
+        val bareQuote = GoldPurchaseCalculator.calculate(
+            GoldPurchaseInput(weightGrams = 2.0, karat = GoldKarat.K24),
+            gram18,
+            gram24
+        )!!
+        val enBare = formatGoldPurchaseBreakdown(
+            quote = bareQuote,
+            weightGrams = 2.0,
+            karat = GoldKarat.K24,
+            gramPriceToman = gram24,
+            strings = GoldCalculatorStrings.EN,
+            usePersianDigits = false
+        )
+        assertTrue(enBare.contains(GoldCalculatorStrings.EN.karat24))
+        assertFalse(enBare.contains("${GoldCalculatorStrings.EN.wageTotalLabel}:"))
+        assertFalse(enBare.contains("${GoldCalculatorStrings.EN.profitTotalLabel}:"))
+        assertFalse(enBare.contains("${GoldCalculatorStrings.EN.taxTotalLabel}:"))
     }
 }

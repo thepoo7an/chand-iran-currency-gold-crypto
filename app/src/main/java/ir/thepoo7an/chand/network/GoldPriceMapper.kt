@@ -250,7 +250,7 @@ internal object GoldPriceMapper {
             }
 
             val spotConsensus = onsConsensus
-            if (hasRealOns && spotConsensus != null && usdToman > 1_000.0) {
+            if (spotConsensus != null && usdToman > 1_000.0) {
                 val price = fallbackTheoretical
                 // A price derived from XAU × USD/Toman: its change is the ounce's, or unavailable.
                 val derivedChangePct = paxgChangePct

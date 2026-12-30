@@ -546,7 +546,7 @@ class MarketViewModel(
                 val incomingUsable = sync != null && sync.assets.isNotEmpty() &&
                     (sync.freshness != DataFreshness.UNAVAILABLE || !existingHasUsableCache)
 
-                if (incomingUsable && sync != null) {
+                if (incomingUsable) {
                     _uiState.value = MarketUiState.Ready(
                         // A revalidated payload is no longer "served from the snapshot".
                         assets = sync.assets.map { it.copy(servedFromCacheAtMillis = 0L) },

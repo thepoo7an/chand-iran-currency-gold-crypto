@@ -64,6 +64,8 @@ Built with **Kotlin**, **Jetpack Compose** and **Jetpack Glance** • Black **AM
 
 The source version is recorded in [`version.txt`](version.txt); the download badge above links to the latest published APK.
 
+- **Gold purchase calculator & sectioned Settings (`v1.10.0`):** accessible from the scale button in Converter (weight, 18K/24K karat, wage, profit, tax, quick weight chips, share bar, per-gram all-in cost, copy total & full invoice breakdown, persistent defaults across launches, stale-price warning), plus reorganized Settings with an About section linking to the repository.
+- **Unified Persian numbers, crash reports & privacy (`v1.9.0`):** consistent Persian separators/scale suffixes (`٬`, `٫`, `هزار`/`میلیون`/`میلیارد`, `٪`), unit label under card prices, in-app privacy policy entry, local last-crash viewer/copy, explicit v2/v3 APK signature checks, `composeBom` `2026.12.00` + `compileSdk` `37.1`, and `Roborazzi` screenshot tests.
 - **Comparable charts, a portfolio trend and a fuller backup (`v1.8.0`):** asset comparison trimmed to real overlapping timestamps with touch/drag scrubbing, local backup schema v2 (pins & quiet hours with preview and merge/replace), interactive offline 24H portfolio value trend (with asset coverage & collecting state), portfolio P&L alert shortcut, and removal of `Moshi`, `KSP`, and `Retrofit`.
 - **P&L alerts & sample CSV export (`v1.7.3`):** added `PROFIT_LOSS_PERCENT` alerts against recorded average buy price, honest `WorkManager` check-recency disclosure, and `CSV` export of on-device price samples.
 - **More useful network diagnostics (`v1.7.1`):** APK downloads are distinguished from update checks, `3xx` redirects are not counted as failures, and network failures are classified. The exported `ZIP` now also includes `calls.csv`.
@@ -101,7 +103,7 @@ All files attached to GitHub Releases are the `github` flavor; the `store` APK i
 <a id="screenshots"></a>
 ## 📸 Screenshots (`v1.5.0`)
 
-These screenshots were captured directly from the **v1.5.0** UI and widgets in the black **AMOLED** theme; the app has changed since then:
+The gallery below was captured from the **v1.5.0** UI and widgets in the black **AMOLED** theme. Up-to-date automated **Roborazzi** reference captures (Markets in dark & light themes, Settings, and the Gold Purchase Calculator) are maintained under [`app/src/test/screenshots/`](app/src/test/screenshots/):
 
 <table>
   <tr>

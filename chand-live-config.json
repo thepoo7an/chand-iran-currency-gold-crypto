@@ -1,26 +1,19 @@
 {
-  "configVersion": 3,
+  "configVersion": 4,
   "minAppVersionCode": 1,
   "maxAppVersionCode": null,
-  "publishedAtIso": "2026-12-16T08:15:00Z",
-  "summaryFa": "پیکربندی آنلاین پایه فعال است؛ اطلاعیهٔ زندهٔ تازه انتشار ۱٫۷٫۰ و اعلان‌ها را اعلام می‌کند و دکمهٔ پاسخ باز است.",
-  "summaryEn": "Online live configuration active — the live notice now announces 1.7.0 and its notifications, with the reply button still open.",
+  "publishedAtIso": "2026-12-30T07:40:00Z",
+  "summaryFa": "پیکربندی آنلاین پاک‌سازی شد (حذف کلیدهای قدیمی و افزودن کلیدهای فعال) و اطلاعیهٔ زندهٔ نسخهٔ ۱٫۱۰٫۰ فعال است.",
+  "summaryEn": "Online live configuration cleaned up (removed legacy endpoint keys, added active ones) with the v1.10.0 live notice.",
   "endpoints": {
-    "tgjuAjaxUrl": "",
-    "tgjuTableUrlTemplate": "",
     "wallexMarketsUrl": "",
     "wallexUdfUrlTemplate": "",
     "bitpinMarketsUrl": "",
     "nobitexOrderbookUrlTemplate": "",
     "nobitexUdfUrlTemplate": "",
-    "binanceTickerUrl": "",
-    "binanceKlinesUrlTemplate": "",
-    "coinGeckoHistoryUrlTemplate": "",
-    "frankfurterLatestUrls": [],
-    "frankfurterSeriesUrlTemplates": [],
-    "openErLatestUrl": "",
-    "goldSpotXauUrl": "",
-    "currencyCdnUrlTemplates": []
+    "nobitexStatsUrl": "",
+    "bitpinCandlesUrlTemplate": "",
+    "liveConfigMirrorUrls": []
   },
   "validation": {
     "cryptoDisagreementThresholdPct": 4.0,
@@ -37,17 +30,18 @@
     "enableCoinBubbleEstimate": true,
     "enableHistoricalCharts": true,
     "enableInAppApkUpdates": true,
+    "enableTgjuSource": true,
     "minAutoRefreshSeconds": 10
   },
   "disabledAssetIds": [],
   "assetOverrides": [],
   "extraAssets": [],
   "liveNotice": {
-    "id": "notice-2026-12-16-v170",
-    "titleFa": "نرخ‌نما ۱٫۷٫۰ آمد",
-    "titleEn": "Nerkhnama 1.7.0 is out",
-    "bodyFa": "پیام‌های ما حالا به‌صورت اعلان هم به گوشی می‌رسند — همان اعلانی که همین حالا دیدید. بدون Firebase، بدون حساب، بدون مجوز تازه: روزی دو بار بررسی می‌شود و برای هر پیام فقط یک اعلان می‌آید. در همین نسخه کلید امنیتی لایوکانفیگ هم چرخید تا ارسال پیام‌ها بعد از گم‌شدن کلید قبلی ادامه پیدا کند. اگر بازار یا دارایی یا عددی کم است، دکمهٔ زیر هنوز همان فرم است؛ هر پیام خوانده می‌شود.",
-    "bodyEn": "Our messages now also reach your phone as notifications — the one you just got. No Firebase, no account, no new permission: checked twice a day, one notification per message. This build also rotated the live-config key so messages keep flowing after the old key was lost. If a market, asset or number is missing, the button below is still the same form; every message is read.",
+    "id": "notice-2026-12-30-v1100",
+    "titleFa": "نرخ‌نما ۱٫۱۰٫۰ منتشر شد",
+    "titleEn": "Nerkhnama 1.10.0 is out",
+    "bodyFa": "ماشین‌حساب خرید طلا به صفحهٔ مبدل اضافه شد: وزن، عیار ۱۸ و ۲۴، اجرت، سود، مالیات، نوار سهم هر بخش و کپی جمع کل یا ریز فاکتور. نمایش اعداد فارسی هم یک‌دست شد و تنظیمات با بخش «درباره» و لینک مخزن بازچینی شد. بازخوردهای شما از دکمهٔ زیر خوانده می‌شود.",
+    "bodyEn": "The gold purchase calculator is now in Converter: weight, 18K/24K karat, wage, profit, tax, share breakdown bar, and copy total or full breakdown. Persian number formatting is now consistent and Settings is reorganized with an About section. Feedback sent below is read.",
     "severity": "INFO",
     "dismissible": true,
     "actionLabelFa": "نوشتن پیام",
@@ -61,16 +55,16 @@
       "category": "CONFIG"
     },
     {
-      "titleFa": "انتشار یک اطلاعیهٔ زنده: درخواست بازخورد از کاربران",
-      "titleEn": "Published a live notice asking users for feedback",
-      "category": "NOTICE"
-    },
-    {
       "titleFa": "اطلاعیهٔ انتشار ۱٫۷٫۰: اعلان پیام‌ها و چرخش کلید",
       "titleEn": "Published the 1.7.0 notice: notifications and the key rotation",
       "category": "NOTICE"
+    },
+    {
+      "titleFa": "پاک‌سازی کلیدهای قدیمی endpoints و اطلاعیهٔ انتشار ۱٫۱۰٫۰",
+      "titleEn": "Cleaned up legacy endpoint keys and published the 1.10.0 notice",
+      "category": "NOTICE"
     }
   ],
-  "signature": "MEYCIQD05c8sDKGIdLPyMwPdfqraEAKgw7pSckdHgp/k2GNhjAIhAIsXZs0qWdEiRb17PwkZ2OWrbRgmfkeRefASuN5Ztazm",
+  "signature": "",
   "keyId": "prod-2026-12"
 }
