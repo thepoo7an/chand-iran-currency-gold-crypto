@@ -14,6 +14,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
@@ -230,7 +231,8 @@ class ProviderHealthFixesTest {
                     health = registry
                 )
             }
-            while (requests.get() == 0) delay(10L)
+            // Bounded: if the request never reaches the client, fail with a timeout instead of hanging the worker.
+            withTimeout(5_000L) { while (requests.get() == 0) delay(10L) }
             call.cancelForBudget()
             call.deferred.join()
             assertTrue(call.deferred.isCancelled)
@@ -258,7 +260,8 @@ class ProviderHealthFixesTest {
                     health = registry
                 )
             }
-            while (requests.get() == 0) delay(10L)
+            // Bounded: if the request never reaches the client, fail with a timeout instead of hanging the worker.
+            withTimeout(5_000L) { while (requests.get() == 0) delay(10L) }
             call.deferred.cancel()
             call.deferred.join()
 
