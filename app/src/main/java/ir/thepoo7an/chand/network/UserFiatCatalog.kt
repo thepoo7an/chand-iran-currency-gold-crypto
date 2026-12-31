@@ -2,7 +2,8 @@ package ir.thepoo7an.chand.network
 
 import android.content.Context
 import ir.thepoo7an.chand.R
-import org.json.JSONArray
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.Json
 
 /** One fiat currency a user can search for and add (see `res/raw/fiat_catalog.json`). */
 data class UserFiatEntry(
@@ -46,25 +47,35 @@ object UserFiatCatalog {
         install(parse(json))
     }
 
-    /** Parses the bundled JSON array. Public for tests. */
+    /** Parses the bundled JSON array. Public for tests. Uses kotlinx.serialization (org.json is a stub on the JVM). */
     fun parse(json: String): List<UserFiatEntry> {
-        val array = runCatching { JSONArray(json) }.getOrNull() ?: return emptyList()
+        val rows = runCatching { codec.decodeFromString<List<Row>>(json) }.getOrNull() ?: return emptyList()
         val seen = HashSet<String>()
         return buildList {
-            for (i in 0 until array.length()) {
-                val obj = array.optJSONObject(i) ?: continue
-                val code = obj.optString("code").trim().uppercase()
+            for (row in rows) {
+                val code = row.code.trim().uppercase()
                 if (!CODE_PATTERN.matches(code) || !seen.add(code)) continue
                 add(
                     UserFiatEntry(
                         code = code,
-                        nameFa = obj.optString("nameFa").ifBlank { code },
-                        nameEn = obj.optString("nameEn").ifBlank { code },
-                        symbol = obj.optString("symbol").ifBlank { code },
-                        flag = obj.optString("flag").ifBlank { "\uD83D\uDCB1" }
+                        nameFa = row.nameFa.ifBlank { code },
+                        nameEn = row.nameEn.ifBlank { code },
+                        symbol = row.symbol.ifBlank { code },
+                        flag = row.flag.ifBlank { "\uD83D\uDCB1" }
                     )
                 )
             }
         }
     }
+
+    private val codec = Json { ignoreUnknownKeys = true }
+
+    @Serializable
+    private data class Row(
+        val code: String = "",
+        val nameFa: String = "",
+        val nameEn: String = "",
+        val symbol: String = "",
+        val flag: String = ""
+    )
 }
