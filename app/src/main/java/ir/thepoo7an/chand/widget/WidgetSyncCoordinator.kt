@@ -21,6 +21,7 @@ import ir.thepoo7an.chand.network.LiveExtrasMemo
 import ir.thepoo7an.chand.network.MarketRemoteDataSource
 import ir.thepoo7an.chand.network.NetworkAvailability
 import ir.thepoo7an.chand.network.ProviderHealth
+import ir.thepoo7an.chand.network.UserCurrencyRegistry
 import ir.thepoo7an.chand.network.traffic.NetworkTrafficRecorder
 import ir.thepoo7an.chand.network.traffic.TrafficContext
 import ir.thepoo7an.chand.network.traffic.TrafficCounter
@@ -135,6 +136,7 @@ object WidgetSyncCoordinator {
         scope.launch {
             val prefsRepo = PreferencesRepository(appContext)
             runCatching { prefsRepo.hydrateLiveConfig() }
+            runCatching { UserCurrencyRegistry.setCodes(prefsRepo.getPreferences().userFiatCodes) }
             // The schedulers read DataSaverModeHolder synchronously, so it is filled here instead of as a
             // side effect of every preferences emission.
             runCatching { prefsRepo.hydrateDataSaverMode() }
@@ -240,6 +242,8 @@ object WidgetSyncCoordinator {
                         )
                     }
                 }
+                // Widgets read the same user-added fiats as the app; the registry is process-wide.
+                runCatching { UserCurrencyRegistry.setCodes(PreferencesRepository(appContext).getPreferences().userFiatCodes) }
                 val remote = MarketRemoteDataSource(
                     health = ProviderHealth.registry,
                     extrasMemo = extrasMemo

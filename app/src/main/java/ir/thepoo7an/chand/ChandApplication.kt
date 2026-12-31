@@ -10,6 +10,8 @@ class ChandApplication : Application() {
     override fun onCreate() {
         super.onCreate()
         AppContainer.get(this).attachNetworkCaches()
+        // The bundled searchable fiat list is read synchronously by the search UI and the price path.
+        ir.thepoo7an.chand.network.UserFiatCatalog.installFromResources(this)
         WidgetSyncCoordinator.hydrateLiveConfigAsync(this)
         WidgetSyncCoordinator.registerConnectivityMonitor(this)
         WidgetSyncCoordinator.ensurePeriodicSyncIfWidgetsExist(this)

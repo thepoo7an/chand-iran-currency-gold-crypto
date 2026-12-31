@@ -37,6 +37,7 @@ import ir.thepoo7an.chand.network.ProviderHealthRecord
 import ir.thepoo7an.chand.network.ProviderHealthRegistry
 import ir.thepoo7an.chand.network.RemoteConfigService
 import ir.thepoo7an.chand.network.RemoteFetchResult
+import ir.thepoo7an.chand.network.UserCurrencyRegistry
 import ir.thepoo7an.chand.util.AppLog
 import ir.thepoo7an.chand.network.RemoteConfigSyncResult
 import ir.thepoo7an.chand.widget.WidgetSyncCoordinator
@@ -158,6 +159,9 @@ class MarketRepository(
             providerHealth?.grantManualAttempts()
         }
         prefsRepo.hydrateLiveConfig()
+        // The user's added fiats must be known before the fetch builds its rows (see UserCurrencyRegistry).
+        runCatching { UserCurrencyRegistry.setCodes(prefsRepo.getPreferences().userFiatCodes) }
+            .onFailure { AppLog.w("Could not hydrate the user's fiats", it) }
         // Both holders are process-wide and are read where no coroutine is available (widget, alerts).
         runCatching { prefsRepo.hydrateDataSaverMode() }
             .onFailure { AppLog.w("Could not hydrate the data saver mode", it) }
@@ -548,6 +552,20 @@ class MarketRepository(
 
     suspend fun setPinnedIds(assetIds: Set<String>) {
         prefsRepo.setPinnedIds(assetIds)
+    }
+
+    /**
+     * Adds a searchable fiat to the user's list and pins it, so it shows on the market screen at once.
+     * Only codes in the bundled catalog are accepted; the registry is updated before the refresh runs.
+     */
+    suspend fun addUserFiat(code: String) {
+        prefsRepo.setUserFiatCodes(prefsRepo.getPreferences().userFiatCodes + code.trim().uppercase())
+        val codes = prefsRepo.getPreferences().userFiatCodes
+        UserCurrencyRegistry.setCodes(codes)
+        val accepted = UserCurrencyRegistry.clean(setOf(code))
+        if (accepted.isNotEmpty()) {
+            prefsRepo.setPinnedIds(prefsRepo.getPreferences().pinnedIds + accepted)
+        }
     }
 
     private suspend fun evaluateAndNotifyAlerts(assets: List<MarketAsset>) {

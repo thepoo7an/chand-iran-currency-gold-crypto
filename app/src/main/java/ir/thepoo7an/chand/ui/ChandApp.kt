@@ -693,6 +693,7 @@ fun ChandApp(
                 prefs = prefs,
                 strings = strings,
                 onTogglePin = viewModel::togglePin,
+                onAddUserFiat = viewModel::addUserFiat,
                 onDismiss = { showWatchlistSheet = false }
             )
         }

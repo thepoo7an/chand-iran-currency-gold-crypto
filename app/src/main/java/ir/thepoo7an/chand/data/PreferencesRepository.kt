@@ -121,6 +121,7 @@ class PreferencesRepository(
         val GOLD_CALC_PROFIT = stringPreferencesKey("gold_calc_profit_input")
         val GOLD_CALC_TAX = stringPreferencesKey("gold_calc_tax_input")
         val GOLD_CALC_IS_24K = booleanPreferencesKey("gold_calc_is_24k")
+        val USER_FIAT_CODES = stringSetPreferencesKey("user_fiat_codes")
     }
 
     /**
@@ -174,6 +175,7 @@ class PreferencesRepository(
         val goldCalcProfitInput = prefs[Keys.GOLD_CALC_PROFIT].orEmpty()
         val goldCalcTaxInput = prefs[Keys.GOLD_CALC_TAX].orEmpty()
         val goldCalcIs24K = prefs[Keys.GOLD_CALC_IS_24K] ?: false
+        val userFiatCodes = prefs[Keys.USER_FIAT_CODES].orEmpty()
 
         AppPreferences(
             themeMode = theme,
@@ -204,7 +206,8 @@ class PreferencesRepository(
             goldCalcWageInput = goldCalcWageInput,
             goldCalcProfitInput = goldCalcProfitInput,
             goldCalcTaxInput = goldCalcTaxInput,
-            goldCalcIs24K = goldCalcIs24K
+            goldCalcIs24K = goldCalcIs24K,
+            userFiatCodes = userFiatCodes
         )
     }
 
@@ -545,6 +548,14 @@ class PreferencesRepository(
             prefs[Keys.PINNED_IDS] = updated
         }
         return updated
+    }
+
+    /** Stores the user's added fiats, cleaned the same way the registry will read them. */
+    suspend fun setUserFiatCodes(codes: Set<String>) {
+        val clean = ir.thepoo7an.chand.network.UserCurrencyRegistry.clean(codes)
+        dataStore.edit { prefs ->
+            prefs[Keys.USER_FIAT_CODES] = clean
+        }
     }
 
     suspend fun setPinnedIds(assetIds: Set<String>) {

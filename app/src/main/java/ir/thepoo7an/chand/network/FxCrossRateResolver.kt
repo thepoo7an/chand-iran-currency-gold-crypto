@@ -28,7 +28,7 @@ internal class FxCrossRateResolver(
 
     /** Every fiat code the app may derive (built-ins + live-config extras), so one dated file serves all. */
     fun allFxCodes(): Set<String> {
-        val cfg = LiveConfigRegistry.currentConfig()
+        val cfg = UserCurrencyRegistry.withUserFiats(LiveConfigRegistry.currentConfig())
         return buildSet {
             MarketPriceMapper.SUPPORTED_FIATS.forEach {
                 add((cfg.assetOverrides.firstOrNull { o -> o.id == it.id }?.fxCode ?: it.fxCode).uppercase())
@@ -40,7 +40,7 @@ internal class FxCrossRateResolver(
 
     /** The cross-rate code of a derived fiat: a live-config override, the built-in table, or its symbol. */
     fun codeFor(asset: MarketAsset): String {
-        val cfg = LiveConfigRegistry.currentConfig()
+        val cfg = UserCurrencyRegistry.withUserFiats(LiveConfigRegistry.currentConfig())
         cfg.assetOverrides.firstOrNull { it.id == asset.id }?.fxCode?.let { return it.uppercase() }
         MarketPriceMapper.SUPPORTED_FIATS.firstOrNull { it.id == asset.id }?.let { return it.fxCode.uppercase() }
         cfg.extraAssets.firstOrNull { it.id == asset.id }?.fxCode?.let { return it.uppercase() }

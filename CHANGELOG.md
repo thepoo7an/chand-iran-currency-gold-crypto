@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- **ارزهای بیشتر و جست‌وجو:** فهرست ارزهای قابل افزودن از حدود ۱۳۸ ارز فعال ISO که در جدول نرخ دلار داده‌ی
+  باز `fawazahmed0` هستند ساخته شده است. در فهرست «پیگیری» می‌توانید ارزی را جست‌وجو کنید و به فهرست خود
+  اضافه کنید؛ جست‌وجو فقط ارزهایی را نشان می‌دهد که نرخ دارند. فهرست تا ۲۰ ارز انتخابی ادامه دارد.
+  *More currencies: a bundled list of about 138 active ISO fiats, searchable in the watchlist; only currencies with a live rate are offered.*
+  راهنما: `docs/user-currencies.md`.
+
 ### Repository
 - **محافظت از مشخصات مخزن:** توضیح، تاپیک‌ها، وب‌سایت و Discussions حالا در `.github/repo-metadata.json`
   ثبت شده‌اند و گردش‌کار `Repo metadata guard` هر ۶ ساعت آن‌ها را با GitHub مقایسه می‌کند؛ تغییر بدون اجازه

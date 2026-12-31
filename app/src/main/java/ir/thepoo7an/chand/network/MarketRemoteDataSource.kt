@@ -77,8 +77,10 @@ class MarketRemoteDataSource(
         lastKnownUsdToman: Double?,
         cachedAssetsById: Map<String, MarketAsset>
     ): RemoteFetchResult = withContext(Dispatchers.IO) {
-        val liveConfig = LiveConfigRegistry.currentConfig()
-        val dedupeKey = "${lastKnownUsdToman ?: "none"}|${cachedAssetsById.size}|cfg${liveConfig.configVersion}"
+        // The user's own fiats join the config here, so every price path below (and the dedupe key) sees them.
+        val liveConfig = UserCurrencyRegistry.withUserFiats(LiveConfigRegistry.currentConfig())
+        val userFiatKey = UserCurrencyRegistry.codes().sorted().joinToString(",")
+        val dedupeKey = "${lastKnownUsdToman ?: "none"}|${cachedAssetsById.size}|cfg${liveConfig.configVersion}|fiat$userFiatKey"
         liveMarketDeduplicator.execute(dedupeKey) {
             try {
                 coroutineScope {

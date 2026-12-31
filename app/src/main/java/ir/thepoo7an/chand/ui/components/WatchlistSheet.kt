@@ -51,10 +51,12 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import ir.thepoo7an.chand.model.AppLanguage
 import ir.thepoo7an.chand.model.AppPreferences
+import ir.thepoo7an.chand.network.UserFiatCatalog
 import ir.thepoo7an.chand.model.DataFreshness
 import ir.thepoo7an.chand.model.MarketAsset
 import ir.thepoo7an.chand.ui.components.settings.SettingsGroupStrings
 import ir.thepoo7an.chand.ui.strings.ChandStrings
+import ir.thepoo7an.chand.ui.strings.UserFiatStrings
 import ir.thepoo7an.chand.ui.strings.NumberFormatters
 import ir.thepoo7an.chand.ui.theme.LocalMarketColors
 
@@ -65,6 +67,7 @@ fun WatchlistSheet(
     prefs: AppPreferences,
     strings: ChandStrings,
     onTogglePin: (String) -> Unit,
+    onAddUserFiat: (String) -> Unit = {},
     onDismiss: () -> Unit
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
@@ -72,6 +75,7 @@ fun WatchlistSheet(
     val haptic = LocalHapticFeedback.current
     val isFa = prefs.language == AppLanguage.FA
     val groupStrings = SettingsGroupStrings.forLanguage(isFa)
+    val addStrings = UserFiatStrings.forLanguage(isFa)
     var filter by remember { mutableStateOf("") }
 
     val filtered = remember(assets, filter) {
@@ -81,6 +85,25 @@ fun WatchlistSheet(
             it.nameFa.lowercase().contains(q) ||
                 it.nameEn.lowercase().contains(q) ||
                 it.symbol.lowercase().contains(q)
+        }
+    }
+
+    // Search can add a currency from the bundled list, but only one that has a price right now:
+    // a catalog code without a priced row is not offered (no placeholder rows).
+    val pricedIds = remember(assets) { assets.filter { it.priceToman > 0.0 }.map { it.id }.toSet() }
+    val addable = remember(filter, prefs.pinnedIds, pricedIds) {
+        val q = filter.trim().lowercase()
+        if (q.isEmpty()) {
+            emptyList()
+        } else {
+            UserFiatCatalog.all()
+                .filter { it.code !in prefs.pinnedIds && it.code in pricedIds }
+                .filter {
+                    it.code.lowercase().contains(q) ||
+                        it.nameFa.lowercase().contains(q) ||
+                        it.nameEn.lowercase().contains(q)
+                }
+                .take(8)
         }
     }
 
@@ -171,6 +194,64 @@ fun WatchlistSheet(
             )
 
             Spacer(modifier = Modifier.height(12.dp))
+
+            if (addable.isNotEmpty()) {
+                Text(
+                    text = addStrings.addCurrencyHeader,
+                    style = MaterialTheme.typography.labelLarge,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(bottom = 6.dp)
+                )
+                addable.forEach { entry ->
+                    Surface(
+                        shape = RoundedCornerShape(16.dp),
+                        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.4f),
+                        border = BorderStroke(1.dp, marketColors.hairline),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(bottom = 6.dp)
+                            .minimumInteractiveComponentSize()
+                            .clip(RoundedCornerShape(16.dp))
+                            .clickable {
+                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                onAddUserFiat(entry.code)
+                            }
+                            .testTag("watchlist_add_${entry.code}")
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 12.dp, vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(text = entry.flag, style = MaterialTheme.typography.titleMedium)
+                            Spacer(modifier = Modifier.width(12.dp))
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = if (isFa) entry.nameFa else entry.nameEn,
+                                    style = MaterialTheme.typography.titleSmall,
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                Text(
+                                    text = entry.code,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 1
+                                )
+                            }
+                            Icon(
+                                imageVector = Icons.Outlined.PushPin,
+                                contentDescription = addStrings.addCurrencyAction,
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.size(18.dp)
+                            )
+                        }
+                    }
+                }
+                Spacer(modifier = Modifier.height(8.dp))
+            }
 
             if (filtered.isEmpty()) {
                 Box(
