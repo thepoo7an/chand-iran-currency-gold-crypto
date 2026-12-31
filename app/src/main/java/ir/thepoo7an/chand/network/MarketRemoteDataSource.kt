@@ -97,12 +97,12 @@ class MarketRemoteDataSource(
                 // Iranian exchanges only (Wallex, Bitpin, Nobitex): every USD, gold and crypto price, change,
                 // sparkline and cross-check comes from them. The one exception (owner, 2026-12-06) is the daily
                 // USD cross rate of the other fiats, below; it never touches the dollar itself.
-                // The whole bundled catalog is asked for in the same request (one file serves every code), so the
-                // table says which catalog currencies have a rate. The "fx:" keys never match an asset id.
-                val fxCodeById = effectiveFiats.associate { it.id to it.fxCode.ifBlank { it.symbol } } +
-                    UserFiatCatalog.all().associate { "fx:${it.code}" to it.code }
+                // The bundled catalog rides along in the same request (see FxCrossRateResolver.resolve), so the table
+                // says which catalog currencies have a rate.
+                val fxCodeById = effectiveFiats.associate { it.id to it.fxCode.ifBlank { it.symbol } }
                 val knownFx = fx.bestKnown(fxCodeById, cachedAssetsById, nowMillis)
-                val fxDeferred = asyncWithinBudget { fx.resolve(fxCodeById, knownFx, nowMillis) }
+                val catalogCodes = UserFiatCatalog.all().map { it.code }.toSet()
+                val fxDeferred = asyncWithinBudget { fx.resolve(fxCodeById, knownFx, nowMillis, catalogCodes) }
                 val tgjuEnabled = liveConfig.features.enableTgjuSource
                 val tgjuBoardDeferred = if (tgjuEnabled) {
                     asyncWithinBudget { tgjuApi.fetchBoardQuotes(nowMillis) }
