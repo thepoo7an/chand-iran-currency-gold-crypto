@@ -97,7 +97,10 @@ class MarketRemoteDataSource(
                 // Iranian exchanges only (Wallex, Bitpin, Nobitex): every USD, gold and crypto price, change,
                 // sparkline and cross-check comes from them. The one exception (owner, 2026-12-06) is the daily
                 // USD cross rate of the other fiats, below; it never touches the dollar itself.
-                val fxCodeById = effectiveFiats.associate { it.id to it.fxCode.ifBlank { it.symbol } }
+                // The whole bundled catalog is asked for in the same request (one file serves every code), so the
+                // table says which catalog currencies have a rate. The "fx:" keys never match an asset id.
+                val fxCodeById = effectiveFiats.associate { it.id to it.fxCode.ifBlank { it.symbol } } +
+                    UserFiatCatalog.all().associate { "fx:${it.code}" to it.code }
                 val knownFx = fx.bestKnown(fxCodeById, cachedAssetsById, nowMillis)
                 val fxDeferred = asyncWithinBudget { fx.resolve(fxCodeById, knownFx, nowMillis) }
                 val tgjuEnabled = liveConfig.features.enableTgjuSource
@@ -178,6 +181,7 @@ class MarketRemoteDataSource(
                 val ethSpark = ethSparkDeferred.awaitBy(extrasDeadlineNanos, emptyList(), "ETH sparkline")
                 // A cross-rate fetch that misses the budget falls back to the table already known (memo/snapshot).
                 val fxTable = fxDeferred.awaitBy(extrasDeadlineNanos, knownFx, "FX cross rates")
+                fxTable?.let { UserCurrencyRegistry.setPricedCodes(it.unitsPerUsd.keys) }
 
                 // Brent comes out of the same board. `responded` keeps a failed request apart from a payload
                 // that simply had no `oil_brent` row, so the row is blamed on the provider only when it failed.

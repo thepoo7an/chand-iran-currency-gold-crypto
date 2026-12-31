@@ -30,6 +30,7 @@ class UserFiatCatalogTest {
     fun reset() {
         UserFiatCatalog.install(emptyList())
         UserCurrencyRegistry.setCodes(emptySet())
+        UserCurrencyRegistry.setPricedCodes(emptySet())
     }
 
     @Test
@@ -86,6 +87,14 @@ class UserFiatCatalogTest {
             )
         )
         assertEquals(1, UserCurrencyRegistry.withUserFiats(cfg).extraAssets.size)
+    }
+
+    @Test
+    fun pricedCodesKeepOnlyCatalogCodesTheTablePrices() {
+        UserFiatCatalog.install(UserFiatCatalog.parse(sample))
+        // EUR is a built-in (not in the catalog), ZZZ is not in the catalog, USD is not in the catalog either.
+        UserCurrencyRegistry.setPricedCodes(setOf("AZN", "EUR", "ZZZ", "usd"))
+        assertEquals(setOf("AZN"), UserCurrencyRegistry.pricedCodes())
     }
 
     @Test

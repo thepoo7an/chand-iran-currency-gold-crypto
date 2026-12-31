@@ -51,6 +51,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import ir.thepoo7an.chand.model.AppLanguage
 import ir.thepoo7an.chand.model.AppPreferences
+import ir.thepoo7an.chand.network.UserCurrencyRegistry
 import ir.thepoo7an.chand.network.UserFiatCatalog
 import ir.thepoo7an.chand.model.DataFreshness
 import ir.thepoo7an.chand.model.MarketAsset
@@ -88,16 +89,17 @@ fun WatchlistSheet(
         }
     }
 
-    // Search can add a currency from the bundled list, but only one that has a price right now:
-    // a catalog code without a priced row is not offered (no placeholder rows).
-    val pricedIds = remember(assets) { assets.filter { it.priceToman > 0.0 }.map { it.id }.toSet() }
-    val addable = remember(filter, prefs.pinnedIds, pricedIds) {
+    // Search can add a currency from the bundled list, but only one the newest cross-rate table prices
+    // (UserCurrencyRegistry.pricedCodes). Unpriced codes get no placeholder row. The set is read when the
+    // sheet opens, which is after the refresh that filled it.
+    val addable = remember(filter, prefs.pinnedIds, assets) {
+        val pricedNow = UserCurrencyRegistry.pricedCodes()
         val q = filter.trim().lowercase()
         if (q.isEmpty()) {
             emptyList()
         } else {
             UserFiatCatalog.all()
-                .filter { it.code !in prefs.pinnedIds && it.code in pricedIds }
+                .filter { it.code !in prefs.pinnedIds && it.code in pricedNow }
                 .filter {
                     it.code.lowercase().contains(q) ||
                         it.nameFa.lowercase().contains(q) ||

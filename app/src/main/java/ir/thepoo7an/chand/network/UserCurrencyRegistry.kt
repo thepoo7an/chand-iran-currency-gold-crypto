@@ -22,6 +22,17 @@ object UserCurrencyRegistry {
 
     fun codes(): Set<String> = codes
 
+    /** Catalog codes the newest cross-rate table priced (set by the refresh). Search offers only these. */
+    @Volatile
+    private var priced: Set<String> = emptySet()
+
+    fun pricedCodes(): Set<String> = priced
+
+    fun setPricedCodes(tableCodes: Set<String>) {
+        val catalog = UserFiatCatalog.all().map { it.code }.toSet()
+        priced = tableCodes.asSequence().map { it.uppercase() }.filter { it in catalog }.toSet()
+    }
+
     /** Keeps only catalog codes, upper-cases them, drops built-ins and caps the list. */
     fun setCodes(requested: Set<String>) {
         codes = clean(requested)

@@ -22,7 +22,7 @@ import sys
 from babel import Locale
 from babel.core import get_global
 
-# Keep in sync with MarketPriceMapper.SUPPORTED_FIATS (checked by UserFiatCatalogTest).
+# Keep in sync with MarketPriceMapper.SUPPORTED_FIATS. UserFiatCatalogTest checks the bundled file against the built-ins.
 BUILT_IN_FIATS = {"EUR", "AED", "GBP", "KWD", "TRY", "CAD", "CHF", "CNY", "AUD", "JPY", "SAR", "IQD", "AFN"}
 EXCLUDED = {"USD", "IRR"} | BUILT_IN_FIATS
 
