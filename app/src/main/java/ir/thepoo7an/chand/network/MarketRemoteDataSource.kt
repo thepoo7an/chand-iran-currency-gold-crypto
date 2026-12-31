@@ -77,8 +77,10 @@ class MarketRemoteDataSource(
         lastKnownUsdToman: Double?,
         cachedAssetsById: Map<String, MarketAsset>
     ): RemoteFetchResult = withContext(Dispatchers.IO) {
-        val liveConfig = LiveConfigRegistry.currentConfig()
-        val dedupeKey = "${lastKnownUsdToman ?: "none"}|${cachedAssetsById.size}|cfg${liveConfig.configVersion}"
+        // The user's own fiats join the config here, so every price path below (and the dedupe key) sees them.
+        val liveConfig = UserCurrencyRegistry.withUserFiats(LiveConfigRegistry.currentConfig())
+        val userFiatKey = UserCurrencyRegistry.codes().sorted().joinToString(",")
+        val dedupeKey = "${lastKnownUsdToman ?: "none"}|${cachedAssetsById.size}|cfg${liveConfig.configVersion}|fiat$userFiatKey"
         liveMarketDeduplicator.execute(dedupeKey) {
             try {
                 coroutineScope {
@@ -95,9 +97,12 @@ class MarketRemoteDataSource(
                 // Iranian exchanges only (Wallex, Bitpin, Nobitex): every USD, gold and crypto price, change,
                 // sparkline and cross-check comes from them. The one exception (owner, 2026-12-06) is the daily
                 // USD cross rate of the other fiats, below; it never touches the dollar itself.
+                // The bundled catalog rides along in the same request (see FxCrossRateResolver.resolve), so the table
+                // says which catalog currencies have a rate.
                 val fxCodeById = effectiveFiats.associate { it.id to it.fxCode.ifBlank { it.symbol } }
                 val knownFx = fx.bestKnown(fxCodeById, cachedAssetsById, nowMillis)
-                val fxDeferred = asyncWithinBudget { fx.resolve(fxCodeById, knownFx, nowMillis) }
+                val catalogCodes = UserFiatCatalog.all().map { it.code }.toSet()
+                val fxDeferred = asyncWithinBudget { fx.resolve(fxCodeById, knownFx, nowMillis, catalogCodes) }
                 val tgjuEnabled = liveConfig.features.enableTgjuSource
                 val tgjuBoardDeferred = if (tgjuEnabled) {
                     asyncWithinBudget { tgjuApi.fetchBoardQuotes(nowMillis) }
@@ -176,6 +181,7 @@ class MarketRemoteDataSource(
                 val ethSpark = ethSparkDeferred.awaitBy(extrasDeadlineNanos, emptyList(), "ETH sparkline")
                 // A cross-rate fetch that misses the budget falls back to the table already known (memo/snapshot).
                 val fxTable = fxDeferred.awaitBy(extrasDeadlineNanos, knownFx, "FX cross rates")
+                fxTable?.let { UserCurrencyRegistry.setPricedCodes(it.unitsPerUsd.keys) }
 
                 // Brent comes out of the same board. `responded` keeps a failed request apart from a payload
                 // that simply had no `oil_brent` row, so the row is blamed on the provider only when it failed.

@@ -28,7 +28,7 @@ internal class FxCrossRateResolver(
 
     /** Every fiat code the app may derive (built-ins + live-config extras), so one dated file serves all. */
     fun allFxCodes(): Set<String> {
-        val cfg = LiveConfigRegistry.currentConfig()
+        val cfg = UserCurrencyRegistry.withUserFiats(LiveConfigRegistry.currentConfig())
         return buildSet {
             MarketPriceMapper.SUPPORTED_FIATS.forEach {
                 add((cfg.assetOverrides.firstOrNull { o -> o.id == it.id }?.fxCode ?: it.fxCode).uppercase())
@@ -40,7 +40,7 @@ internal class FxCrossRateResolver(
 
     /** The cross-rate code of a derived fiat: a live-config override, the built-in table, or its symbol. */
     fun codeFor(asset: MarketAsset): String {
-        val cfg = LiveConfigRegistry.currentConfig()
+        val cfg = UserCurrencyRegistry.withUserFiats(LiveConfigRegistry.currentConfig())
         cfg.assetOverrides.firstOrNull { it.id == asset.id }?.fxCode?.let { return it.uppercase() }
         MarketPriceMapper.SUPPORTED_FIATS.firstOrNull { it.id == asset.id }?.let { return it.fxCode.uppercase() }
         cfg.extraAssets.firstOrNull { it.id == asset.id }?.fxCode?.let { return it.uppercase() }
@@ -67,13 +67,20 @@ internal class FxCrossRateResolver(
     suspend fun resolve(
         codeById: Map<String, String>,
         known: FxRateTable?,
-        nowMillis: Long
+        nowMillis: Long,
+        catalogCodes: Set<String> = emptySet()
     ): FxRateTable? {
         val wanted = codeById.values.map { it.uppercase() }.toSet()
         if (wanted.isEmpty()) return known
-        val covers = known != null && wanted.count { it in known.unitsPerUsd } * 2 >= wanted.size
+        // A known table covers this refresh when it has half of the fiats it is asked for and every currency
+        // the user added. The catalog is only fetched alongside; it does not decide whether a refetch happens.
+        val userCodes = UserCurrencyRegistry.codes()
+        val covers = known != null &&
+            wanted.count { it in known.unitsPerUsd } * 2 >= wanted.size &&
+            userCodes.all { it in known.unitsPerUsd }
         if (covers && FiatCrossRates.isFreshEnough(known, nowMillis)) return known
-        val latest = fxApi.fetchUsdTable(ForeignFxCrossRateService.LATEST, wanted) ?: return known
+        val fetchCodes = wanted + catalogCodes.map { it.uppercase() }
+        val latest = fxApi.fetchUsdTable(ForeignFxCrossRateService.LATEST, fetchCodes) ?: return known
         val latestDay = FiatCrossRates.epochDayOf(latest.date) ?: return known
         val prevDate = FiatCrossRates.dateOfEpochDay(latestDay - 1L)
         val previous = when {

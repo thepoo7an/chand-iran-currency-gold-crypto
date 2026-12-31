@@ -335,6 +335,14 @@ class MarketViewModel(
 
     fun togglePin(assetId: String) = settings.togglePin(assetId)
 
+    /** Adds a searchable fiat (see WatchlistSheet) and refreshes so its price appears. */
+    fun addUserFiat(code: String) {
+        viewModelScope.launch {
+            repository.addUserFiat(code)
+            refresh.refreshNow(silent = true)
+        }
+    }
+
     fun setThemeMode(mode: ThemeMode) = settings.setThemeMode(mode)
 
     fun setLanguage(language: AppLanguage) = settings.setLanguage(language)

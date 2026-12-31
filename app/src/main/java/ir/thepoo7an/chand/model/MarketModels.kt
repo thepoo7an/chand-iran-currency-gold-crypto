@@ -249,7 +249,9 @@ data class AppPreferences(
     val goldCalcWageInput: String = "",
     val goldCalcProfitInput: String = "",
     val goldCalcTaxInput: String = "",
-    val goldCalcIs24K: Boolean = false
+    val goldCalcIs24K: Boolean = false,
+    /** Fiats the user added from the searchable list (uppercase ISO codes, see UserCurrencyRegistry). */
+    val userFiatCodes: Set<String> = emptySet()
 ) {
     companion object {
         val DEFAULT_PINNED_IDS = setOf("USD", "EUR", "AED", "GBP", "GOLD_18K", "COIN_QUARTER", "COIN_HALF", "USDT", "BTC", "ETH")
